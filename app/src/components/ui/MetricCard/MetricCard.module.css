@@ -1,0 +1,27 @@
+.card{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);align-content:start;padding:18px 20px 16px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 2px 4px #16352604;min-width:0;color:var(--ink);text-decoration:none;text-align:left;width:100%;transition:border-color .16s,box-shadow .16s}
+a.card:hover,button.card:hover{border-color:#b3cdc3;box-shadow:0 4px 16px #104f3c09}
+.label{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:550;color:#4d5f5b}
+.icon{display:grid;place-items:center;border-radius:9px;background:color-mix(in srgb,var(--hue) 11%,white);color:var(--hue);width:30px;height:30px;flex:none;font-style:normal}
+.labelText{min-width:0;overflow-wrap:anywhere}
+.arrow{margin-left:auto;color:#7b8c86}
+.value{font-size:clamp(23px,1.92vw,33px);letter-spacing:-1.05px;font-weight:700;line-height:1.22;min-width:0}
+.sm .value{font-size:calc(clamp(23px,1.92vw,33px) * .82)}
+.xs .value{font-size:calc(clamp(23px,1.92vw,33px) * .66);overflow-wrap:anywhere}
+.unavailable .value{font-size:clamp(18px,1.5vw,22px);letter-spacing:-.4px;color:var(--muted);font-weight:600;line-height:1.7}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:27px}
+.foot>:first-child{flex:0 1 auto;min-width:0;white-space:normal}
+@media(max-width:1280px){.card{padding:15px}.label{gap:7px;font-size:13px}.arrow{width:13px}.value{font-size:clamp(21px,1.85vw,28px)}.sm .value{font-size:calc(clamp(21px,1.85vw,28px) * .82)}.xs .value{font-size:calc(clamp(21px,1.85vw,28px) * .66)}}
+@media(max-width:1100px){.arrow{display:none}.card{padding:14px}.value{font-size:2.3vw}.sm .value{font-size:calc(2.3vw * .82)}.xs .value{font-size:calc(2.3vw * .66)}}
+@media(max-width:900px){.label{font-size:12px;gap:5px}.icon{width:25px;height:25px}.icon svg{width:15px;height:15px}.card{padding:12px}}
+@media(max-width:767px){
+ .card{padding:14px 12px;gap:8px}
+ .label{font-size:12px;gap:7px}
+ .value,.sm .value,.xs .value{letter-spacing:-.7px}
+ .value{font-size:clamp(17px,4.8vw,25px)}
+ .sm .value{font-size:calc(clamp(17px,4.8vw,25px) * .82)}
+ .xs .value{font-size:calc(clamp(17px,4.8vw,25px) * .66)}
+ .unavailable .value{font-size:16px}
+ .foot{min-height:22px}
+}
+@media(max-width:400px){.card{padding:11px}.label{gap:4px;font-size:11px}.icon{width:22px;height:22px}.icon svg{width:13px;height:13px}}
+@media(max-width:355px){.value{font-size:16px}.sm .value{font-size:14px}.xs .value{font-size:12px}.icon{display:none}}

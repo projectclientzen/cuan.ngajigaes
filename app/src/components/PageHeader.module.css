@@ -1,0 +1,5 @@
+.title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:25px}
+.title p{margin-top:5px;font-size:14px}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+@media(max-width:1100px){.title{margin-bottom:20px}}
+@media(max-width:767px){.title{display:block;margin-bottom:16px}.title p{font-size:13px}.title h1{font-size:29px}.actions:not(:empty){margin-top:15px;justify-content:space-between;gap:7px}}

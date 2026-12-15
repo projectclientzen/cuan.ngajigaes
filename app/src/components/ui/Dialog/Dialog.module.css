@@ -1,0 +1,16 @@
+.dialog{width:min(472px,94vw);max-width:94vw;border:none;border-radius:20px;max-height:88dvh;box-shadow:0 26px 88px #082e2b26;padding:0;color:var(--ink);background:#fff;overflow:auto;overscroll-behavior:contain}
+.lg{width:min(640px,94vw)}
+.dialog::backdrop{background:#0c29265c;backdrop-filter:blur(3px)}
+.dialog[open]{animation:pop .16s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+.head{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 22px;border-bottom:1px solid var(--line);background:#fff}
+.head h2{overflow-wrap:anywhere}
+.close{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;border-radius:8px;position:relative}
+.close:hover{background:#f2f6f4}
+.body{padding:18px 24px 25px;overflow-wrap:anywhere}
+.body small{display:block;margin-top:5px}
+@media(max-width:767px){
+ .head,.body{padding:16px}
+ .close::after{content:"";position:absolute;inset:-5px}
+ .full{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}
+}

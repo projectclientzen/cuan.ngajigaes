@@ -1,0 +1,116 @@
+{
+  "revision": "demo-1",
+  "simulation": true,
+  "as_of": "2026-12-15T23:59:00+07:00",
+  "scope": {
+    "store_id": "demo",
+    "timezone": "Asia/Jakarta",
+    "currency": "IDR"
+  },
+  "filters": {
+    "from": "2026-12-01",
+    "to": "2026-12-15"
+  },
+  "sources": {
+    "scalev": {
+      "status": "live",
+      "last_success_at": "2026-12-15T23:59:00+07:00"
+    },
+    "meta": {
+      "status": "live",
+      "last_success_at": "2026-12-15T23:30:00+07:00"
+    },
+    "woowa": {
+      "status": "connected",
+      "last_success_at": "2026-12-15T23:58:00+07:00"
+    }
+  },
+  "level": "ad",
+  "unattributed_paid_orders": 85,
+  "items": [
+    {
+      "ad_id": "AD-001",
+      "name": "Konsisten 1 Halaman",
+      "campaign_name": "Baca Setiap Hari",
+      "product_id": "product-0",
+      "spend": "4065000",
+      "impressions": 178321,
+      "link_clicks": 4716,
+      "frequency": 1.8,
+      "frequency_previous": 1.7,
+      "paid_orders": 174,
+      "paid_revenue": "17226000",
+      "cpa_paid": "23362"
+    },
+    {
+      "ad_id": "AD-002",
+      "name": "Cara Bersuci",
+      "campaign_name": "Ibadah Praktis",
+      "product_id": "product-1",
+      "spend": "2553000",
+      "impressions": 115533,
+      "link_clicks": 2672,
+      "frequency": 2.1,
+      "frequency_previous": 1.9,
+      "paid_orders": 100,
+      "paid_revenue": "7900000",
+      "cpa_paid": "25530"
+    },
+    {
+      "ad_id": "AD-003",
+      "name": "Siap Menikah",
+      "campaign_name": "Kelas Keluarga",
+      "product_id": "product-2",
+      "spend": "2050000",
+      "impressions": 94888,
+      "link_clicks": 2339,
+      "frequency": 1.7,
+      "frequency_previous": 1.6,
+      "paid_orders": 77,
+      "paid_revenue": "11473000",
+      "cpa_paid": "26623"
+    },
+    {
+      "ad_id": "AD-004",
+      "name": "Cerita Seorang Istri",
+      "campaign_name": "Keluarga Muslim",
+      "product_id": "product-3",
+      "spend": "2614000",
+      "impressions": 117746,
+      "link_clicks": 1555,
+      "frequency": 3.7,
+      "frequency_previous": 2.4,
+      "paid_orders": 54,
+      "paid_revenue": "4806000",
+      "cpa_paid": "48407"
+    },
+    {
+      "ad_id": "AD-005",
+      "name": "Bekal ke Tanah Suci",
+      "campaign_name": "Persiapan Umroh",
+      "product_id": "product-4",
+      "spend": "1082000",
+      "impressions": 48894,
+      "link_clicks": 1121,
+      "frequency": 2.3,
+      "frequency_previous": 2,
+      "paid_orders": 33,
+      "paid_revenue": "2277000",
+      "cpa_paid": "32788"
+    },
+    {
+      "ad_id": "AD-006",
+      "name": "Tanya Jawab Keluarga",
+      "campaign_name": "Keluarga Muslim",
+      "product_id": "product-3",
+      "spend": "365000",
+      "impressions": 16504,
+      "link_clicks": 392,
+      "frequency": 2.6,
+      "frequency_previous": 2.1,
+      "paid_orders": 0,
+      "paid_revenue": "0",
+      "cpa_paid": null
+    }
+  ]
+}

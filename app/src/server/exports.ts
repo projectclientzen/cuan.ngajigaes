@@ -1,0 +1,108 @@
+import { z } from "zod";
+import { CSV_BOM, toCsv, type CsvCell } from "@/domain/csv";
+import { can } from "@/domain/permissions";
+import type { AuthContext } from "./auth";
+import { errorJson } from "./auth";
+import { buildAdsInsights } from "./ads";
+import { buildEnvelope, loadContext } from "./dataset";
+import { buildOverview } from "./overview";
+import { parseOrderQuery, selectOrders } from "./orders";
+import { parseBody, parsePeriod } from "./params";
+import type { Envelope } from "@/types/api";
+
+const bodySchema = z.object({
+  kind: z.enum(["orders", "ads", "overview"]),
+  filters: z.record(z.string(), z.unknown()).default({}),
+});
+
+const clean = (s: string) => s.replace(/[\r\n]+/g, " ");
+
+function metaRows(env: Envelope, scope: string): string[] {
+  const meta = env.sources.meta;
+  return [
+    `# Cakupan: ${clean(scope)} · toko ${env.scope.store_id}`,
+    `# Revisi: ${env.revision}`,
+    `# Waktu data: ${env.as_of}`,
+    `# Status Meta: ${meta.status === "stale" ? "tertunda" : "normal"}`,
+    `# Data simulasi: ${env.simulation ? "ya" : "tidak"}`,
+  ];
+}
+
+const statusLabel = { paid: "Lunas", pending: "Menunggu", refunded: "Refund", cancelled: "Batal" } as const;
+const num = (s: string | null): CsvCell => (s === null ? null : Number(s));
+
+/** Ekspor CSV. Cakupan dan penyamaran identik dengan endpoint daftar karena memakai builder yang sama. */
+export async function exportCsv(ctx: AuthContext, req: Request): Promise<Response> {
+  const body = await parseBody(req, bodySchema);
+  if (!body.ok) return body.response;
+  const { kind, filters } = body.value;
+  const needed = { orders: "orders.read", ads: "ads.read", overview: "overview.read" } as const;
+  if (!can(ctx.role, needed[kind])) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
+
+  let from: string;
+  let to: string;
+  let scope: string;
+  let rows: CsvCell[][];
+  let dataRows: number;
+  let head: string[];
+
+  if (kind === "orders") {
+    const q = parseOrderQuery(filters);
+    if (!q.ok) return q.response;
+    const { ds, st } = await loadContext();
+    const sel = selectOrders(ctx, ds, q.value.filter);
+    const env = buildEnvelope(ctx, ds, st, { from: q.value.period.from, to: q.value.period.to, ...q.value.echo });
+    ({ from, to } = q.value.period);
+    scope = `order ${from} s.d. ${to}, ${Object.entries(q.value.echo).map(([k, v]) => `${k}=${v}`).join(", ")}`;
+    head = metaRows(env, scope);
+    dataRows = sel.rows.length;
+    rows = [
+      ["ID order", "Tanggal", "Status", "Produk", "Nilai", "Kontak", "ID iklan"],
+      ...sel.rows.map((r) => [r.id, r.date, statusLabel[r.status], r.product_name, Number(r.amount), r.contact_label, r.ad_id]),
+    ];
+  } else if (kind === "ads") {
+    const p = parsePeriod(filters);
+    if (!p.ok) return p.response;
+    const res = await buildAdsInsights(ctx, p.value);
+    ({ from, to } = p.value);
+    scope = `iklan ${from} s.d. ${to}`;
+    head = metaRows(res, scope);
+    dataRows = res.rows.length;
+    rows = [
+      ["ID iklan", "Iklan", "Kampanye", "Produk", "Belanja", "Impresi", "Klik tautan", "CTR (%)", "CPC", "CPM", "Frekuensi", "Order lunas", "Omzet teratribusi", "CPA", "ROAS", "Evaluasi"],
+      ...res.rows.map((r) => [
+        r.id, r.name, r.campaign, r.product_name, Number(r.spend), r.impressions, r.link_clicks,
+        r.ctr === null ? null : Number(r.ctr.toFixed(2)), num(r.cpc), num(r.cpm), r.frequency,
+        r.paid_orders, Number(r.attributed_revenue), num(r.cpa), r.roas === null ? null : Number(r.roas.toFixed(2)), r.evaluation,
+      ]),
+    ];
+  } else {
+    const p = parsePeriod(filters);
+    if (!p.ok) return p.response;
+    const res = await buildOverview(ctx, p.value);
+    ({ from, to } = p.value);
+    scope = `ringkasan ${from} s.d. ${to}, pembanding ${p.value.compare}`;
+    head = metaRows(res, scope);
+    dataRows = res.series.length;
+    const m = res.metrics;
+    const label: Record<string, string> = { paid_revenue: "Omzet lunas", paid_orders: "Order lunas", ad_spend: "Belanja iklan", gross_profit: "Laba kotor", operating_profit: "Laba operasional" };
+    rows = [
+      ["Metrik", "Periode ini", "Periode sebelumnya", "Status"],
+      ...(Object.keys(label) as (keyof typeof m)[]).map((k) => [label[k]!, m[k].value === null ? null : Number(m[k].value), res.previous[k] === null ? null : Number(res.previous[k]), m[k].state + (m[k].reason ? `:${m[k].reason}` : "")]),
+      [],
+      ["Tanggal", "Omzet lunas", "Order lunas", "Belanja iklan", "Laba kotor", "Laba operasional"],
+      ...res.series.map((s) => [s.date, Number(s.paid_revenue), s.paid_orders, Number(s.ad_spend), num(s.gross_profit), num(s.operating_profit)]),
+    ];
+  }
+
+  const csv = CSV_BOM + head.join("\r\n") + "\r\n" + toCsv(rows);
+  return new Response(csv, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="NgajiGaes-simulasi-${kind}-${from}_${to}.csv"`,
+      "Cache-Control": "private, no-store",
+      "X-Export-Rows": String(dataRows),
+    },
+  });
+}

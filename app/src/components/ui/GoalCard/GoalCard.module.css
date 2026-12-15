@@ -1,0 +1,26 @@
+.goal{position:relative;overflow:hidden;min-height:337px;padding:23px 25px;border-radius:var(--radius);background:linear-gradient(122deg,#064c42,#0b604f 76%,#156d59);color:#fff;min-width:0}
+.goal::before{position:absolute;content:"";width:280px;height:280px;right:-146px;top:-160px;border-radius:50%;background:repeating-radial-gradient(transparent 0 9px,#ddfff50f 10px 11px);pointer-events:none}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;position:relative;z-index:1;min-height:34px}
+.head h2{color:#fff;overflow-wrap:anywhere}
+.edit{position:relative;display:inline-flex;align-items:center;justify-content:center;height:30px;width:30px;flex:none;border-radius:8px;background:#ffffff1c;border:1px solid #ffffff22;color:#fff}
+.edit:hover{background:#ffffff35}
+.big{font-size:45px;font-weight:620;letter-spacing:-1.5px;line-height:1.16;margin:16px 0 5px;position:relative;z-index:1}
+.big em{font-style:normal;font-size:.78em;margin-left:2px}
+.line{color:#fff;font-size:14px;font-weight:600;position:relative;z-index:1;overflow-wrap:anywhere}
+.line span{color:#c9e3d9;font-weight:400}
+.track{height:8px;background:#ffffff30;border-radius:10px;overflow:hidden;margin:16px 0;position:relative;z-index:1}
+.track i{display:block;height:100%;border-radius:inherit;background:#a7e3b3}
+.daily{display:flex;align-items:center;gap:5px;font-size:13px;color:#d3eae1;position:relative;z-index:1}
+.daily b{color:#fff}
+.daily svg{margin-right:2px}
+.mosque{position:absolute;inset:auto 0 -1px;width:100%;height:35%;pointer-events:none;background:url(/target.svg) 0 0/100% 100% no-repeat}
+.empty{position:relative;z-index:1;margin-top:18px;display:grid;gap:8px;justify-items:start;max-width:80%}
+.emptyTitle{font-size:24px;font-weight:620;letter-spacing:-.6px;line-height:1.2}
+.empty p{color:#d3eae1;font-size:13px}
+.set{display:inline-flex;align-items:center;height:36px;padding:0 14px;margin-top:4px;border-radius:10px;background:#fff;color:#064c42;font-weight:650;font-size:13px;text-decoration:none}
+.set:hover{background:#e6f5ef}
+@media(max-width:1280px){.goal{padding-left:18px;padding-right:18px}}
+@media(max-width:900px){.line span{display:block}.big{font-size:38px;margin-top:10px}.track{margin:11px 0}}
+@media(max-width:767px){.goal{min-height:306px;padding:17px 20px}.big{font-size:38px;margin-top:10px}.line span{display:inline}.line{font-size:13px}.mosque{height:36%}.edit::after{content:"";position:absolute;inset:-7px}}
+@media(max-width:400px){.line{font-size:12px}}
+@media(max-width:355px){.line{font-size:11px}}

@@ -1,0 +1,5 @@
+.notice{display:flex;gap:10px;align-items:flex-start;border-radius:10px;padding:13px 15px;margin-top:18px;font-size:13px;line-height:1.58;overflow-wrap:anywhere}
+.notice svg{margin-top:2px}
+.info{background:#edf5f2;color:#3e574e}
+.amber{background:#fff1d5;color:#7a4a08}
+.red{background:#fcebe8;color:#8f3324}

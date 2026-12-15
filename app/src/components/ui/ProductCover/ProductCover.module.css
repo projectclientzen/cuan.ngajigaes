@@ -1,0 +1,4 @@
+.cover{background:linear-gradient(96deg,#ffffff22 3%,#0003 5%,transparent 10%,#fff1),var(--book);width:31px;height:41px;border-radius:2px 4px 4px 2px;font:600 12px var(--serif);color:#ffefbd;display:grid;place-items:center;align-content:center;flex:none;box-shadow:inset 0 -2px #0002,0 1px 3px #0001;font-style:normal}
+.cover small{font-size:8px;color:#ffdf97}
+@media(max-width:767px){.cover{width:26px;height:36px}}
+@media(max-width:355px){.cover{display:none}}

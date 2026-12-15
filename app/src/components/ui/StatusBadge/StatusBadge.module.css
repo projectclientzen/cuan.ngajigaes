@@ -1,0 +1,9 @@
+.badge{display:inline-flex;align-items:center;gap:3px;border-radius:6px;font-size:12px;padding:3px 8px;font-weight:650;white-space:nowrap;width:max-content;max-width:100%;line-height:1.4}
+.badge svg{stroke-width:2.2}
+.green{background:#e5f6ee;color:#047953}
+.amber{background:#fff2da;color:#98600e}
+.red{background:#fcebe8;color:#aa4130}
+.blue{background:#e8f1ff;color:#3f67a9}
+.gray{background:#edf1ef;color:#5a6b65}
+@media(max-width:767px){.badge{font-size:11px;padding:3px 6px}}
+@media(max-width:400px){.badge{font-size:10px}}

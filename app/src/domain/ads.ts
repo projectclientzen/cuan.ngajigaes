@@ -1,0 +1,183 @@
+import type { AdEvaluation } from "@/types/api";
+import { clampToData, type DayRange, type InsightFact, type OrderFact } from "./metrics";
+
+export interface AdFact {
+  id: number;
+  name: string;
+  product: number;
+  campaign: string;
+  frequency: number;
+  prevFreq: number;
+}
+
+/** Evaluasi (dan frekuensi) hanya matang untuk 1–15 Des 2026. */
+export const ADS_EVAL_RANGE: DayRange = { from: 15, to: 29 };
+export const AD_RULES = { minPaid: 10, roasOk: 3.5, cpaUp: 1.2, ctrDown: 0.8, freqUp: 1.2 } as const;
+
+export const isEvalRange = (r: DayRange): boolean => r.from === ADS_EVAL_RANGE.from && r.to === ADS_EVAL_RANGE.to;
+
+/** "AD-001" untuk indeks 0. */
+export const adApiId = (index: number): string => "AD-" + String(index + 1).padStart(3, "0");
+
+/** "AD-001" → 0; null bila format salah. */
+export function parseAdId(id: string): number | null {
+  const m = /^AD-(\d{3})$/.exec(id);
+  return m ? Number(m[1]) - 1 : null;
+}
+
+export interface AdPeriodStats {
+  spend: number;
+  impressions: number;
+  clicks: number;
+  paid: number;
+  revenue: number;
+  ctr: number | null;
+  cpc: number | null;
+  cpm: number | null;
+  /** null bila 0 order lunas. */
+  cpa: number | null;
+  /** null bila belanja 0. */
+  roas: number | null;
+}
+
+/** Statistik satu iklan; order dicocokkan dengan `ad === id` (0 valid, bukan truthiness). */
+export function adPeriodStats(
+  adId: number,
+  orders: readonly OrderFact[],
+  insights: readonly InsightFact[],
+  range: DayRange,
+): AdPeriodStats {
+  const c = clampToData(range);
+  let spend = 0;
+  let impressions = 0;
+  let clicks = 0;
+  let paid = 0;
+  let revenue = 0;
+  if (c) {
+    for (const i of insights) {
+      if (i.ad === adId && i.day >= c.from && i.day <= c.to) {
+        spend += i.spend;
+        impressions += i.impressions;
+        clicks += i.linkClicks;
+      }
+    }
+    for (const o of orders) {
+      if (o.status === "Lunas" && o.ad === adId && o.day >= c.from && o.day <= c.to) {
+        paid++;
+        revenue += o.amount;
+      }
+    }
+  }
+  return {
+    spend,
+    impressions,
+    clicks,
+    paid,
+    revenue,
+    ctr: impressions > 0 ? (clicks / impressions) * 100 : null,
+    cpc: clicks > 0 ? spend / clicks : null,
+    cpm: impressions > 0 ? (1000 * spend) / impressions : null,
+    cpa: paid > 0 ? Math.round(spend / paid) : null,
+    roas: spend > 0 ? revenue / spend : null,
+  };
+}
+
+export interface AdsTotals {
+  spend: number;
+  attributedPaid: number;
+  attributedRevenue: number;
+  roas: number | null;
+  cpa: number | null;
+  /** Belanja iklan yang tidak menghasilkan order lunas teratribusi. */
+  spendWithoutOrders: number;
+  /** Order lunas tanpa atribusi iklan (tetap dihitung di omzet). */
+  unattributedPaid: number;
+}
+
+export function adsTotals(
+  ads: readonly AdFact[],
+  orders: readonly OrderFact[],
+  insights: readonly InsightFact[],
+  range: DayRange,
+): AdsTotals {
+  const c = clampToData(range);
+  let spend = 0;
+  let attributedPaid = 0;
+  let attributedRevenue = 0;
+  let unattributedPaid = 0;
+  if (c) {
+    for (const i of insights) if (i.day >= c.from && i.day <= c.to) spend += i.spend;
+    for (const o of orders) {
+      if (o.status !== "Lunas" || o.day < c.from || o.day > c.to) continue;
+      if (o.ad === null) unattributedPaid++;
+      else {
+        attributedPaid++;
+        attributedRevenue += o.amount;
+      }
+    }
+  }
+  const spendWithoutOrders = ads.reduce((s, a) => {
+    const st = adPeriodStats(a.id, orders, insights, range);
+    return st.paid === 0 ? s + st.spend : s;
+  }, 0);
+  return {
+    spend,
+    attributedPaid,
+    attributedRevenue,
+    roas: spend > 0 ? attributedRevenue / spend : null,
+    cpa: attributedPaid > 0 ? Math.round(spend / attributedPaid) : null,
+    spendWithoutOrders,
+    unattributedPaid,
+  };
+}
+
+export interface EvalInput {
+  metaStale: boolean;
+  evalRange: boolean;
+  paid: number;
+  cpa: number | null;
+  prevCpa: number | null;
+  ctr: number | null;
+  prevCtr: number | null;
+  frequency: number | null;
+  prevFrequency: number | null;
+  roas: number | null;
+}
+
+const f1 = (v: number) => v.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+
+/** Aturan mengikuti adStatus prototipe. Hasil hanya saran; tidak mengubah iklan. */
+export function evaluateAd(i: EvalInput): { evaluation: AdEvaluation; note: string } {
+  if (i.metaStale) return { evaluation: "held", note: "Data Meta tertunda. Evaluasi ditahan sampai sinkronisasi selesai." };
+  if (i.paid < AD_RULES.minPaid) {
+    return {
+      evaluation: "insufficient",
+      note:
+        i.paid === 0
+          ? "Belum ada order lunas teratribusi; belanja tetap tercatat."
+          : `Baru ${i.paid} order lunas teratribusi; minimal ${AD_RULES.minPaid} untuk dinilai.`,
+    };
+  }
+  if (!i.evalRange) {
+    return { evaluation: "insufficient", note: "Evaluasi hanya tersedia untuk rentang 1–15 Des 2026 (frekuensi dan pembanding matang)." };
+  }
+  if (
+    i.cpa !== null &&
+    i.prevCpa !== null &&
+    i.ctr !== null &&
+    i.prevCtr !== null &&
+    i.frequency !== null &&
+    i.prevFrequency !== null &&
+    i.cpa >= AD_RULES.cpaUp * i.prevCpa &&
+    i.ctr <= AD_RULES.ctrDown * i.prevCtr &&
+    i.frequency >= AD_RULES.freqUp * i.prevFrequency
+  ) {
+    const ctrDown = Math.round(100 * (1 - i.ctr / i.prevCtr));
+    return {
+      evaluation: "fatigue",
+      note: `Frekuensi naik dari ${f1(i.prevFrequency)} ke ${f1(i.frequency)} dan CTR turun ${ctrDown}%. Periksa materi dan audiens sebelum menaikkan anggaran.`,
+    };
+  }
+  if (i.roas !== null && i.roas >= AD_RULES.roasOk) return { evaluation: "ok", note: "ROAS internal di atas ambang 3,5×." };
+  return { evaluation: "watch", note: "ROAS internal di bawah 3,5×. Pantau sebelum mengubah anggaran." };
+}

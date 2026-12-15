@@ -1,0 +1,16 @@
+.page{min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:#f6f8f7}
+.panel{width:100%;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 2px 4px #16352604;padding:32px 28px}
+.brand{display:flex;align-items:center;gap:9px;color:#0c483d;font:600 23px var(--serif);letter-spacing:-.9px;margin-bottom:26px}
+.panel h1{font-size:28px;letter-spacing:-.9px}
+.panel>p{margin-top:8px}
+.note{display:flex;gap:10px;align-items:flex-start;border-radius:10px;padding:12px 14px;margin:20px 0;font-size:13px;line-height:1.58;background:#fff6df;color:#81591f}
+.primary,.secondary{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;border-radius:10px;font-weight:600;font-size:13.5px;text-align:center}
+.primary{color:#fff;background:var(--green);border:1px solid var(--green)}
+.primary:hover:not(:disabled){background:#084d41}
+.secondary{background:#fff;border:1px solid #dbe4df}
+.secondary:hover:not(:disabled){background:#f0f6f3;border-color:#bfcfc9}
+.others{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+.others h2{font-size:13px;letter-spacing:0;margin-bottom:4px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.error{margin-top:14px;border-radius:10px;padding:12px 14px;background:#fcebe8;color:#aa4130;font-size:13px}
+@media(max-width:480px){.panel{padding:26px 20px}}

@@ -1,0 +1,28 @@
+.wrap{min-width:0}
+.table{display:block;width:100%;border-collapse:collapse}
+.table thead,.table tbody{display:block}
+.caption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.row{position:relative;display:grid;grid-template-columns:var(--cols);align-items:center;gap:12px;width:100%;background:#fff;border-top:1px solid #edf0ee;padding:11px 23px;font-size:13px;text-align:left}
+.row>*{min-width:0;font-weight:400;overflow-wrap:anywhere;text-align:inherit}
+.head{color:var(--muted);font-weight:550;background:#f8faf9;font-size:12px;padding-top:9px;padding-bottom:9px}
+.head>*{font-weight:550}
+.tall{padding-top:18px;padding-bottom:18px}
+.end{text-align:right;justify-self:end;font-variant-numeric:tabular-nums}
+.chev{color:#778882;display:flex;justify-content:flex-end}
+.link:hover{background:#f6faf8}
+.stretch{display:block;color:inherit;text-decoration:none;text-align:left;width:100%}
+.stretch::after{content:"";position:absolute;inset:0}
+.stretch:focus-visible{outline:none}
+.stretch:focus-visible::after{outline:3px solid #59bfa6;outline-offset:-3px;border-radius:4px}
+.wrap small{display:block;margin-top:3px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 22px;border-top:1px solid #edf0ee}
+.pagerText{margin:0}
+.pagerActions{display:flex;align-items:center;gap:8px}
+@media(max-width:1100px){.row{font-size:12px;padding:14px;gap:8px;grid-template-columns:var(--cols-1100,var(--cols))}.tall{padding-top:14px;padding-bottom:14px}}
+@media(max-width:900px){.row{padding-left:15px;padding-right:15px;gap:6px;grid-template-columns:var(--cols-900,var(--cols-1100,var(--cols)))}}
+@media(max-width:767px){.row{font-size:12px;grid-template-columns:var(--cols-767,var(--cols-900,var(--cols)));gap:5px}.chev{display:none}.pager{flex-wrap:wrap;padding:15px}.pagerActions{gap:4px}}
+@media(max-width:400px){.row{padding:11px;grid-template-columns:var(--cols-400,var(--cols-767,var(--cols)))}}
+@media(max-width:1100px){.row>[data-hide="1100"]{display:none}}
+@media(max-width:900px){.row>[data-hide="900"]{display:none}}
+@media(max-width:767px){.row>[data-hide="767"]{display:none}}
+@media(max-width:400px){.row>[data-hide="400"]{display:none}}

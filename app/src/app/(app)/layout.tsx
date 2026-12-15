@@ -1,0 +1,34 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { AppShell, type ShellSource } from "@/components/shell/AppShell";
+import { safeNext } from "@/domain/redirect";
+import { fmtTime } from "@/domain/format";
+import { currentContext } from "@/server/auth";
+import { buildMe, getShellSources } from "@/server/me";
+
+const NAMES = { scalev: "Scalev", meta: "Meta Ads", woowa: "WooWa" } as const;
+
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  const ctx = await currentContext();
+  if (!ctx) {
+    const next = safeNext((await headers()).get("x-next-path"));
+    redirect(`/masuk?next=${encodeURIComponent(next)}`);
+  }
+  const [me, src] = await Promise.all([buildMe(ctx), getShellSources()]);
+  const sources: ShellSource[] = (Object.keys(NAMES) as (keyof typeof NAMES)[]).map((k) => {
+    const s = src[k];
+    const warn = s.status === "stale" || s.status === "error";
+    return { name: NAMES[k], warn, note: warn ? "Tertunda" : s.last_success_at ? fmtTime(s.last_success_at) : "—" };
+  });
+  return (
+    <AppShell
+      user={{ name: me.user.name, initials: me.user.initials, roleLabel: me.user.role_label }}
+      simulation={me.simulation}
+      pipelineCount={me.nav_counts?.pipeline}
+      sources={sources}
+    >
+      {children}
+    </AppShell>
+  );
+}

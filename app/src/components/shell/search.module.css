@@ -1,0 +1,6 @@
+.dialog{width:min(472px,94vw);border:none;border-radius:20px;max-height:88dvh;box-shadow:0 26px 88px #082e2b26;padding:14px;color:var(--ink);margin-top:12vh}
+.dialog::backdrop{background:#0c29265c;backdrop-filter:blur(3px)}
+.list{list-style:none;margin:10px 0 0;padding:0}
+.item{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px;border-radius:10px;font-weight:550;color:#51635f}
+.item:hover,.item:focus-visible{background:#e2f3ed;color:#00634f}
+.empty{padding:14px 12px}

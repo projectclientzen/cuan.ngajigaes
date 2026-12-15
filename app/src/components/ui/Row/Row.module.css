@@ -1,0 +1,10 @@
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:15px 0;border-bottom:1px solid #ebefed;color:inherit;text-decoration:none;text-align:left;font-size:14px}
+.row:last-child{border-bottom:0}
+.label{min-width:0;overflow-wrap:anywhere}
+.label small{display:block;margin-top:2px}
+.value{text-align:right;max-width:64%;font-weight:620;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;display:inline-flex;align-items:center;justify-content:flex-end}
+.value svg{margin-left:6px}
+.subtotal{color:var(--green);font-weight:700}
+.subtotal .value{font-weight:700}
+.action:hover{background:#f6faf8}
+@media(max-width:767px){.row{font-size:13px}}

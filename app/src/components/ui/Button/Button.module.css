@@ -1,0 +1,24 @@
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap;border-radius:10px;font-weight:600;font-size:13.5px;text-decoration:none;text-align:center;transition:background .16s,color .16s,box-shadow .16s,border-color .16s}
+.btn svg{stroke-width:1.8}
+.secondary,.primary{height:41px;padding:0 15px;border:1px solid #dbe4df;background:#fff;color:var(--ink);box-shadow:0 1px 2px #173e2a08}
+.secondary:hover{background:#f0f6f3;border-color:#bfcfc9}
+.primary{color:#fff;background:var(--green);border-color:var(--green)}
+.primary:hover{background:#084d41}
+.link{display:inline-flex;font-size:13px;color:var(--green);gap:6px;font-weight:650;border-radius:6px}
+.link:hover{text-decoration:underline}
+.small{height:32px;font-size:12px;border-radius:8px;padding:0 10px}
+.link.small{height:auto;padding:0;font-size:12.5px}
+.danger{color:#ae3827}
+.wide{display:flex;width:100%;margin-top:16px}
+.btn:disabled{opacity:.46;cursor:default}
+.btn:disabled:hover{background:#fff}
+.primary:disabled:hover{background:var(--green)}
+@media(max-width:767px){
+ .btn::after{content:"";position:absolute;left:0;right:0;top:-2px;bottom:-2px}
+ .small::after{top:-6px;bottom:-6px}
+ .link::after{top:-13px;bottom:-13px;left:-4px;right:-4px}
+ .wide{min-height:44px}
+ .small{font-size:11px;padding:0 9px}
+}
+@media(max-width:400px){.btn{padding-left:10px;padding-right:10px}.link{padding:0}}
+@media(max-width:355px){.small{padding:0 6px}}
