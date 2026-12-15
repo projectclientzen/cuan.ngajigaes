@@ -4,7 +4,7 @@ import { Bell, ChevronDown, ChevronRight, LogOut, Menu, PanelsTopLeft, Search, X
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BrandMark } from "./BrandMark";
+import { Wordmark } from "./Wordmark";
 import { NAV_GROUPS, navForPath } from "./nav";
 import { SearchDialog } from "./SearchDialog";
 import styles from "./shell.module.css";
@@ -76,8 +76,7 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
       <aside id="side" className={styles.side} aria-label="Navigasi utama">
         <div className={styles.brand}>
           <Link href="/ringkasan" className={styles.brandLink}>
-            <BrandMark />
-            <b>NgajiGaes</b>
+            <Wordmark height={30} />
           </Link>
           <button ref={closeBtn} type="button" className={`${styles.icon} ${styles.close}`} aria-label="Tutup menu" onClick={closeDrawer}>
             <X size={18} aria-hidden="true" />
@@ -149,8 +148,7 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
             <strong aria-current="page">{page?.label ?? "Ringkasan"}</strong>
           </nav>
           <div className={styles.mbrand}>
-            <BrandMark size={27} />
-            NgajiGaes
+            <Wordmark height={22} />
           </div>
           <div className={styles.grow} />
           <button type="button" className={styles.search} onClick={() => setSearchOpen(true)} aria-label="Cari menu, produk" aria-keyshortcuts="Meta+K Control+K">

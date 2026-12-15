@@ -70,5 +70,5 @@
  .profile,.nav{min-height:44px}
  .icon{width:44px;height:44px}
 }
-@media(max-width:400px){.mbrand svg{display:none}.mbrand{font-size:17px}.icon{width:40px}}
+@media(max-width:400px){.mbrand img{height:17px;width:auto}.icon{width:40px}}
 @media(max-width:355px){.main{padding-left:10px;padding-right:10px}.demo{font-size:9.5px}.header{padding:0 8px;gap:3px}}

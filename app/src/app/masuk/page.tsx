@@ -1,7 +1,7 @@
 import { Info } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { BrandMark } from "@/components/shell/BrandMark";
+import { Wordmark } from "@/components/shell/Wordmark";
 import { safeNext } from "@/domain/redirect";
 import { currentContext } from "@/server/auth";
 import { getEnv } from "@/server/env";
@@ -20,8 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <div className={styles.page}>
       <main className={styles.panel}>
         <div className={styles.brand}>
-          <BrandMark />
-          NgajiGaes
+          <Wordmark height={32} />
         </div>
         <h1>Masuk ke NgajiGaes</h1>
         {simulation ? (
