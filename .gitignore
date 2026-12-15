@@ -1,0 +1,22 @@
+# dependencies & build
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# test artefacts
+test-results/
+playwright-report/
+blob-report/
+
+# handoff bundles (duplikat isi folder)
+*.zip
+
+# os
+.DS_Store

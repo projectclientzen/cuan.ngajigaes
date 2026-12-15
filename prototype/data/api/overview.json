@@ -1,0 +1,334 @@
+{
+  "revision": "demo-1",
+  "simulation": true,
+  "as_of": "2026-12-15T23:59:00+07:00",
+  "scope": {
+    "store_id": "demo",
+    "timezone": "Asia/Jakarta",
+    "currency": "IDR"
+  },
+  "filters": {
+    "from": "2026-12-01",
+    "to": "2026-12-15"
+  },
+  "sources": {
+    "scalev": {
+      "status": "live",
+      "last_success_at": "2026-12-15T23:59:00+07:00"
+    },
+    "meta": {
+      "status": "live",
+      "last_success_at": "2026-12-15T23:30:00+07:00"
+    },
+    "woowa": {
+      "status": "connected",
+      "last_success_at": "2026-12-15T23:58:00+07:00"
+    }
+  },
+  "metrics": {
+    "paid_revenue": {
+      "value": "52007000",
+      "state": "complete"
+    },
+    "paid_orders": {
+      "value": 523,
+      "state": "complete"
+    },
+    "gross_profit": {
+      "value": "45731000",
+      "state": "complete"
+    },
+    "ad_spend": {
+      "value": "12729000",
+      "state": "complete"
+    },
+    "operating_profit": {
+      "value": "28176825",
+      "state": "complete"
+    }
+  },
+  "previous": {
+    "paid_revenue": "41688000",
+    "paid_orders": 432,
+    "gross_profit": "36504000",
+    "ad_spend": "10160000",
+    "operating_profit": "21776800"
+  },
+  "series": [
+    {
+      "date": "2026-11-16",
+      "paid_revenue": "2179000",
+      "paid_orders": 21,
+      "gross_profit": "1927000",
+      "ad_spend": "568000",
+      "operating_profit": "1069525"
+    },
+    {
+      "date": "2026-11-17",
+      "paid_revenue": "2574000",
+      "paid_orders": 26,
+      "gross_profit": "2262000",
+      "ad_spend": "623000",
+      "operating_profit": "1339650"
+    },
+    {
+      "date": "2026-11-18",
+      "paid_revenue": "2266000",
+      "paid_orders": 24,
+      "gross_profit": "1978000",
+      "ad_spend": "633000",
+      "operating_profit": "1053350"
+    },
+    {
+      "date": "2026-11-19",
+      "paid_revenue": "2841000",
+      "paid_orders": 29,
+      "gross_profit": "2493000",
+      "ad_spend": "692000",
+      "operating_profit": "1494975"
+    },
+    {
+      "date": "2026-11-20",
+      "paid_revenue": "2433000",
+      "paid_orders": 27,
+      "gross_profit": "2109000",
+      "ad_spend": "655000",
+      "operating_profit": "1158175"
+    },
+    {
+      "date": "2026-11-21",
+      "paid_revenue": "3237000",
+      "paid_orders": 33,
+      "gross_profit": "2841000",
+      "ad_spend": "741000",
+      "operating_profit": "1784075"
+    },
+    {
+      "date": "2026-11-22",
+      "paid_revenue": "2869000",
+      "paid_orders": 31,
+      "gross_profit": "2497000",
+      "ad_spend": "721000",
+      "operating_profit": "1469275"
+    },
+    {
+      "date": "2026-11-23",
+      "paid_revenue": "2235000",
+      "paid_orders": 25,
+      "gross_profit": "1935000",
+      "ad_spend": "584000",
+      "operating_profit": "1060125"
+    },
+    {
+      "date": "2026-11-24",
+      "paid_revenue": "2484000",
+      "paid_orders": 26,
+      "gross_profit": "2172000",
+      "ad_spend": "639000",
+      "operating_profit": "1235900"
+    },
+    {
+      "date": "2026-11-25",
+      "paid_revenue": "3205000",
+      "paid_orders": 35,
+      "gross_profit": "2785000",
+      "ad_spend": "760000",
+      "operating_profit": "1709875"
+    },
+    {
+      "date": "2026-11-26",
+      "paid_revenue": "2930000",
+      "paid_orders": 30,
+      "gross_profit": "2570000",
+      "ad_spend": "700000",
+      "operating_profit": "1561750"
+    },
+    {
+      "date": "2026-11-27",
+      "paid_revenue": "2792000",
+      "paid_orders": 28,
+      "gross_profit": "2456000",
+      "ad_spend": "628000",
+      "operating_profit": "1523200"
+    },
+    {
+      "date": "2026-11-28",
+      "paid_revenue": "2771000",
+      "paid_orders": 29,
+      "gross_profit": "2423000",
+      "ad_spend": "674000",
+      "operating_profit": "1444725"
+    },
+    {
+      "date": "2026-11-29",
+      "paid_revenue": "3377000",
+      "paid_orders": 33,
+      "gross_profit": "2981000",
+      "ad_spend": "774000",
+      "operating_profit": "1887575"
+    },
+    {
+      "date": "2026-11-30",
+      "paid_revenue": "3495000",
+      "paid_orders": 35,
+      "gross_profit": "3075000",
+      "ad_spend": "768000",
+      "operating_profit": "1984625"
+    },
+    {
+      "date": "2026-12-01",
+      "paid_revenue": "2457000",
+      "paid_orders": 23,
+      "gross_profit": "2181000",
+      "ad_spend": "673000",
+      "operating_profit": "1211575"
+    },
+    {
+      "date": "2026-12-02",
+      "paid_revenue": "2642000",
+      "paid_orders": 28,
+      "gross_profit": "2306000",
+      "ad_spend": "765000",
+      "operating_profit": "1239950"
+    },
+    {
+      "date": "2026-12-03",
+      "paid_revenue": "2544000",
+      "paid_orders": 26,
+      "gross_profit": "2232000",
+      "ad_spend": "717000",
+      "operating_profit": "1216400"
+    },
+    {
+      "date": "2026-12-04",
+      "paid_revenue": "3427000",
+      "paid_orders": 33,
+      "gross_profit": "3031000",
+      "ad_spend": "806000",
+      "operating_profit": "1904325"
+    },
+    {
+      "date": "2026-12-05",
+      "paid_revenue": "2800000",
+      "paid_orders": 30,
+      "gross_profit": "2440000",
+      "ad_spend": "757000",
+      "operating_profit": "1378000"
+    },
+    {
+      "date": "2026-12-06",
+      "paid_revenue": "3722000",
+      "paid_orders": 38,
+      "gross_profit": "3266000",
+      "ad_spend": "954000",
+      "operating_profit": "1983950"
+    },
+    {
+      "date": "2026-12-07",
+      "paid_revenue": "3136000",
+      "paid_orders": 34,
+      "gross_profit": "2728000",
+      "ad_spend": "881000",
+      "operating_profit": "1533600"
+    },
+    {
+      "date": "2026-12-08",
+      "paid_revenue": "2921000",
+      "paid_orders": 29,
+      "gross_profit": "2573000",
+      "ad_spend": "788000",
+      "operating_profit": "1476975"
+    },
+    {
+      "date": "2026-12-09",
+      "paid_revenue": "3605000",
+      "paid_orders": 35,
+      "gross_profit": "3185000",
+      "ad_spend": "882000",
+      "operating_profit": "1977875"
+    },
+    {
+      "date": "2026-12-10",
+      "paid_revenue": "4299000",
+      "paid_orders": 41,
+      "gross_profit": "3807000",
+      "ad_spend": "919000",
+      "operating_profit": "2545525"
+    },
+    {
+      "date": "2026-12-11",
+      "paid_revenue": "3923000",
+      "paid_orders": 37,
+      "gross_profit": "3479000",
+      "ad_spend": "852000",
+      "operating_profit": "2293925"
+    },
+    {
+      "date": "2026-12-12",
+      "paid_revenue": "3802000",
+      "paid_orders": 38,
+      "gross_profit": "3346000",
+      "ad_spend": "845000",
+      "operating_profit": "2170950"
+    },
+    {
+      "date": "2026-12-13",
+      "paid_revenue": "4066000",
+      "paid_orders": 44,
+      "gross_profit": "3538000",
+      "ad_spend": "973000",
+      "operating_profit": "2228350"
+    },
+    {
+      "date": "2026-12-14",
+      "paid_revenue": "3991000",
+      "paid_orders": 39,
+      "gross_profit": "3523000",
+      "ad_spend": "905000",
+      "operating_profit": "2283225"
+    },
+    {
+      "date": "2026-12-15",
+      "paid_revenue": "4672000",
+      "paid_orders": 48,
+      "gross_profit": "4096000",
+      "ad_spend": "1012000",
+      "operating_profit": "2732200"
+    }
+  ],
+  "target": {
+    "month": "2026-12",
+    "basis": "paid_revenue",
+    "value": "80000000",
+    "daily_required": "1749563"
+  },
+  "recommendations": {
+    "enabled": true,
+    "reasons": []
+  },
+  "permissions": [
+    "overview.read",
+    "orders.read",
+    "ads.read",
+    "finance.read"
+  ],
+  "links": {
+    "paid_orders": "#data",
+    "ad_spend": "#iklan",
+    "operating_profit": "#keuangan"
+  },
+  "actions": [
+    {
+      "kind": "open_tasks",
+      "count": 6
+    },
+    {
+      "kind": "review_ad",
+      "id": "AD-004"
+    },
+    {
+      "kind": "ready_product",
+      "id": "product-5"
+    }
+  ]
+}

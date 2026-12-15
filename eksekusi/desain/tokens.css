@@ -1,0 +1,48 @@
+/* Keep paths relative to this file or rewrite them when copying fonts. */
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../prototype/assets/dm-opxhTg.ttf") format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../../prototype/assets/dm-kJxhTg.ttf") format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../prototype/assets/dm-fJthTg.ttf") format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../prototype/assets/dm-RZthTg.ttf") format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../../prototype/assets/dm-IpthTg.ttf") format('truetype');
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../prototype/assets/fraunces.ttf") format('truetype');
+}
+
+:root{--ink:#192e2b;--muted:#6c7d7a;--green:#066552;--teal:#07836a;--line:#e2e8e5;--bg:#f6f8f7;--nav:220px;--gap:20px;--radius:17px;--serif:Fraunces,Georgia,serif;--shade:#edf6f2}
+@media(max-width:1280px){:root{--nav:199px;--gap:15px}}
+@media(max-width:1100px){:root{--nav:228px}}
+@media(max-width:767px){:root{--gap:13px;--radius:14px}}
