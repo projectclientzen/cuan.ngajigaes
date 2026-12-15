@@ -200,6 +200,13 @@ describe("POST /exports", () => {
     expect(r.headers.get("x-export-rows")).toBe(String(list.total_count));
   });
 
+  it("orders: kata kunci q tidak bisa membentuk sel rumus di baris meta", async () => {
+    const text = await (await exp({ kind: "orders", filters: { q: 'x;=HYPERLINK("http://evil","k")' } })).text();
+    const scope = lines(text).find((l) => l.startsWith("# Cakupan:"))!;
+    expect(scope).not.toContain(";");
+    expect(scope).not.toContain('"');
+  });
+
   it("orders: masking identik dengan daftar; pengamat ditolak; kind tanpa izin ditolak", async () => {
     actAs("marketing");
     const text = await (await exp({ kind: "orders", filters: { status: "paid" } })).text();

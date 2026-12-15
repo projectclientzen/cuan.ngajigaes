@@ -70,6 +70,7 @@ function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
 export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promise<OverviewResponse> {
   const { ds, st } = await loadContext();
   const finance = can(ctx.role, "finance.read");
+  const showSpend = can(ctx.role, "ads.read");
   const stale = st.metaStale;
   const prevRange = p.previous && clampToData(p.previous);
   const cur = summarize(ds.orders, ds.insights, ds.finance, p.range);
@@ -79,14 +80,14 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
   const metrics: Record<OverviewMetricKey, Metric<string | number>> = {
     paid_revenue: { value: money(cur.revenue), state: "complete" },
     paid_orders: { value: cur.count, state: "complete" },
-    ad_spend: { value: money(cur.spend), state: dep },
+    ad_spend: showSpend ? { value: money(cur.spend), state: dep } : HIDDEN,
     gross_profit: finance ? { value: money(cur.gross), state: "complete" } : HIDDEN,
     operating_profit: finance ? { value: money(cur.profit), state: dep } : HIDDEN,
   };
   const previous: OverviewResponse["previous"] = {
     paid_revenue: prev ? money(prev.revenue) : null,
     paid_orders: prev ? prev.count : null,
-    ad_spend: prev ? money(prev.spend) : null,
+    ad_spend: prev && showSpend ? money(prev.spend) : null,
     gross_profit: prev && finance ? money(prev.gross) : null,
     operating_profit: prev && finance ? money(prev.profit) : null,
   };
@@ -97,11 +98,10 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     paid_revenue: money(s.revenue),
     paid_orders: s.count,
     gross_profit: finance ? money(s.gross) : null,
-    ad_spend: money(s.spend),
+    ad_spend: showSpend ? money(s.spend) : null,
     operating_profit: finance ? money(s.profit) : null,
   }));
 
-  const showSpend = can(ctx.role, "ads.read");
   const top = productBreakdown(ds.products, ds.ads, ds.orders, ds.insights, p.range)
     .slice(0, 4)
     .map((r) => ({

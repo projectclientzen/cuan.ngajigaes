@@ -4,7 +4,7 @@
 .tile:last-child{border:0}
 .tile dt{color:var(--muted);font-size:14px;line-height:1.55}
 .tile dd{margin:0}
-.value{display:block;font-size:clamp(21px,1.8vw,30px);letter-spacing:-.7px;margin:5px 0;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+.value{display:block;font-size:clamp(21px,1.8vw,30px);letter-spacing:-.7px;margin:10px 0 14px;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
 .sm .value{font-size:calc(clamp(21px,1.8vw,30px) * .82)}
 .xs .value{font-size:calc(clamp(21px,1.8vw,30px) * .66)}
 .none{color:var(--muted);font-weight:600;font-size:clamp(16px,1.3vw,20px)!important}
@@ -12,3 +12,4 @@
 @media(max-width:1280px){.tile{padding:0 16px}}
 @media(max-width:900px){.tile{padding:0 12px}.tile dt{font-size:12px}.value{font-size:19px}.sm .value{font-size:16px}.xs .value{font-size:13px}.note{font-size:11px}}
 @media(max-width:767px){.tiles{padding:16px 4px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;row-gap:20px}.tile:nth-child(even){border:0}}
+@media(max-width:767px){.value{margin:12px 0 18px}}

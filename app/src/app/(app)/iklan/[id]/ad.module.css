@@ -1,0 +1,9 @@
+.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.audience{margin:13px 0}
+.rows{margin-top:14px}
+.decide{margin-top:18px}
+.decide small{display:block;margin-top:8px}
+.saved{margin:0 0 4px}
+.orderMeta{margin-top:12px}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}

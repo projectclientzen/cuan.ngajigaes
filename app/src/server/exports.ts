@@ -15,7 +15,8 @@ const bodySchema = z.object({
   filters: z.record(z.string(), z.unknown()).default({}),
 });
 
-const clean = (s: string) => s.replace(/[\r\n]+/g, " ");
+// Baris meta harus tetap satu sel: buang pemisah, kutip dan baris baru agar teks pengguna (q) tidak jadi sel rumus.
+const clean = (s: string) => s.replace(/[\r\n;"\t]+/g, " ");
 
 function metaRows(env: Envelope, scope: string): string[] {
   const meta = env.sources.meta;
@@ -91,7 +92,7 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
       ...(Object.keys(label) as (keyof typeof m)[]).map((k) => [label[k]!, m[k].value === null ? null : Number(m[k].value), res.previous[k] === null ? null : Number(res.previous[k]), m[k].state + (m[k].reason ? `:${m[k].reason}` : "")]),
       [],
       ["Tanggal", "Omzet lunas", "Order lunas", "Belanja iklan", "Laba kotor", "Laba operasional"],
-      ...res.series.map((s) => [s.date, Number(s.paid_revenue), s.paid_orders, Number(s.ad_spend), num(s.gross_profit), num(s.operating_profit)]),
+      ...res.series.map((s) => [s.date, Number(s.paid_revenue), s.paid_orders, num(s.ad_spend), num(s.gross_profit), num(s.operating_profit)]),
     ];
   }
 

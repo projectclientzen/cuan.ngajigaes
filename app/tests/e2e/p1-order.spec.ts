@@ -75,11 +75,11 @@ test.describe("F02 Penjelajah data dan detail order", () => {
     const fs = await import("node:fs/promises");
     const teks = (await fs.readFile(path, "utf8")).replace(/^﻿/, "");
     const baris = teks.split(/\r?\n/).filter((b) => b.trim() !== "" && !b.startsWith("#"));
-    const idx = baris.findIndex((b) => /(^|,)"?(ID|ID order|order_id)"?(,|$)/i.test(b));
+    const idx = baris.findIndex((b) => /(^|[,;])"?(ID|ID order|order_id)"?([,;]|$)/i.test(b));
     expect(idx).toBeGreaterThanOrEqual(0);
     const data = baris.slice(idx + 1);
     expect(data).toHaveLength(523);
-    const ids = new Set(data.map((b) => (b.split(",")[0] ?? "").replace(/"/g, "")));
+    const ids = new Set(data.map((b) => (b.split(/[,;]/)[0] ?? "").replace(/"/g, "")));
     expect(ids.size).toBe(523);
   });
 });

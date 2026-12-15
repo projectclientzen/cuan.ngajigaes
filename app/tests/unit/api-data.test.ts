@@ -91,6 +91,11 @@ describe("GET /overview", () => {
     const o = await body<OverviewResponse>(await getOverview(get("/overview")));
     expect(o.target).toBeNull();
     expect(o.priorities.map((p) => p.kind)).toEqual(["open_tasks", "ready_product"]);
+    // Belanja iklan butuh ads.read: tidak boleh bocor lewat KPI, pembanding, seri atau produk.
+    expect(o.metrics.ad_spend).toEqual({ value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" });
+    expect(o.previous.ad_spend).toBeNull();
+    expect(o.series.every((s) => s.ad_spend === null)).toBe(true);
+    expect(o.top_products.every((t) => t.spend === null)).toBe(true);
   });
 
   it("422 untuk periode tidak valid", async () => {

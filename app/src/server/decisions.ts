@@ -4,7 +4,7 @@ import { toWibIso, isIsoDate } from "@/domain/metrics";
 import type { DecisionResponse } from "@/types/api";
 import { errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, getClock, loadContext } from "./dataset";
-import { addDecision, hashPayload, idemKey } from "./demo-state";
+import { addDecision, hashPayload, idemKey, rememberIdem } from "./demo-state";
 import { parseBody, unprocessable } from "./params";
 
 const reviewAt = z.string().refine((s) => isIsoDate(s) || (/^\d{4}-\d{2}-\d{2}T/.test(s) && !Number.isNaN(Date.parse(s))), "review_at harus YYYY-MM-DD atau waktu ISO");
@@ -49,6 +49,6 @@ export async function postDecision(ctx: AuthContext, req: Request): Promise<Resp
     decided_at: toWibIso(getClock().now()),
   });
   const res: DecisionResponse = { ...buildEnvelope(ctx, ds, st, DEFAULT_FILTERS), decision: rec };
-  st.idempotency.set(k, { hash, status: 201, body: res });
+  rememberIdem(st, k, { hash, status: 201, body: res });
   return json(res, { status: 201 });
 }

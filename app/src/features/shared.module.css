@@ -1,0 +1,23 @@
+.forbidden{display:flex;gap:14px;align-items:flex-start;padding:26px 28px}
+.forbidden svg{color:#8a6a1e;margin-top:3px}
+.forbidden h2{margin-bottom:6px}
+.stack{display:grid;gap:var(--gap);min-width:0}
+.errorBox{display:grid;gap:12px;justify-items:start}
+.field{display:block;margin-top:16px;font-size:13px;font-weight:600}
+.field:first-child{margin-top:0}
+.field>span.lbl{display:block}
+.field input,.field textarea{display:block;font-weight:400;margin-top:6px}
+.field textarea{resize:vertical;min-height:88px}
+.err{display:block;margin-top:6px;font-size:12.5px;font-weight:500;color:#aa4130}
+.invalid{border-color:#c8553d!important}
+.hint{display:block;margin-top:5px;font-size:12px;font-weight:400;color:var(--muted)}
+.fieldset{border:0;margin:0;padding:0;min-width:0}
+.fieldset legend{font-size:13px;font-weight:600;padding:0;margin-bottom:6px}
+.radios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.radio{position:relative;display:flex;align-items:center;justify-content:center;min-height:42px;border:1px solid #cdd9d5;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;background:#fff;padding:0 8px;text-align:center}
+.radio input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0;margin:0;border:0;pointer-events:none}
+.field select{display:block;margin-top:6px;font-weight:400;min-height:42px;width:100%;border:1px solid #cdd9d5;border-radius:9px;background:#fff;padding:9px 12px}
+.radio:has(input:checked){border-color:var(--green);background:#e8f4ef;color:var(--green)}
+.radio:has(input:focus-visible){outline:3px solid #59bfa6;outline-offset:2px}
+.sub{margin-top:8px}
+.skelRow{display:grid;gap:12px}

@@ -83,7 +83,8 @@ export interface OverviewPoint {
   paid_orders: number;
   /** null untuk peran tanpa finance.read. */
   gross_profit: Money | null;
-  ad_spend: Money;
+  /** null untuk peran tanpa ads.read. */
+  ad_spend: Money | null;
   operating_profit: Money | null;
 }
 
@@ -152,7 +153,7 @@ export interface OverviewResponse extends Envelope {
   previous: Record<OverviewMetricKey, Money | number | null>;
   /** Periode pembanding dan periode ini digabung per tanggal (urut naik). */
   series: OverviewPoint[];
-  target: TargetSummary | null;
+  target: TargetDetail | null;
   top_products: TopProduct[];
   priorities: Priority[];
   /** enabled=false bila ada alasan penahan (mis. META_STALE). */

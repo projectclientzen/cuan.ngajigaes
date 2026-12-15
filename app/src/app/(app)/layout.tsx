@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { ToastProvider } from "@/components/ui";
 import { AppShell, type ShellSource } from "@/components/shell/AppShell";
 import { safeNext } from "@/domain/redirect";
 import { fmtTime } from "@/domain/format";
@@ -28,7 +29,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       pipelineCount={me.nav_counts?.pipeline}
       sources={sources}
     >
-      {children}
+      <ToastProvider>{children}</ToastProvider>
     </AppShell>
   );
 }

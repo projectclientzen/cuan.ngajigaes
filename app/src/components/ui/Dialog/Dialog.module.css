@@ -2,7 +2,7 @@
 .lg{width:min(640px,94vw)}
 .dialog::backdrop{background:#0c29265c;backdrop-filter:blur(3px)}
 .dialog[open]{animation:pop .16s ease-out}
-@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:.85;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
 .head{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 22px;border-bottom:1px solid var(--line);background:#fff}
 .head h2{overflow-wrap:anywhere}
 .close{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;border-radius:8px;position:relative}

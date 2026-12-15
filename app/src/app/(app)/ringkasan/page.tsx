@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
-import { StagePlaceholder } from "@/components/StagePlaceholder";
+import { Suspense } from "react";
+import { sessionPermissions } from "@/features/guard";
+import { RingkasanView } from "./RingkasanView";
 
 export const metadata: Metadata = { title: "Ringkasan bisnis" };
 
-export default function Page() {
-  return <StagePlaceholder title="Ringkasan bisnis" stage="P1" note="Ringkasan pemilik dikerjakan pada tahap P1." />;
+export default async function Page() {
+  const permissions = await sessionPermissions();
+  return (
+    <Suspense>
+      <RingkasanView permissions={permissions} />
+    </Suspense>
+  );
 }

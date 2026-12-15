@@ -1,0 +1,6 @@
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.summary{margin:0 0 14px;font-size:13px}
+.summary b{color:var(--ink)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 2px 4px #16352604;overflow:hidden;min-width:0}
+.cust{overflow-wrap:anywhere}
+@media(max-width:767px){.toolbar{display:grid;grid-template-columns:minmax(0,1fr)}.toolbar>:first-child{justify-self:start}}

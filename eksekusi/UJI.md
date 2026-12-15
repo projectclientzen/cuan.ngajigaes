@@ -32,7 +32,7 @@ Isi status dengan Belum diuji, Lulus, Gagal atau Terhambat. Isi bukti dengan lin
 | U20 | P5 | Ubah jeda 60 menjadi 90 menit ketika pelanggan lama sedang menunggu | Pelanggan lama mengikuti 60 menit, yang baru 90 menit. Keduanya berhenti jika lunas sebelum pengingat | Belum diuji | — |
 | U21 | P5 | Jeda alur, cabut izin, lalu lanjutkan | Pesan dibatalkan, alasan dapat ditelusuri. Mengembalikan versi sebelumnya tidak menghidupkan pesan | Belum diuji | — |
 | U22 | P6 | Webhook WooWa masuk dua kali atau tidak memiliki bukti status sampai | Balasan yang sama hanya tercatat sekali. Status tanpa bukti tetap tidak diketahui | Belum diuji | — |
-| U23 | P4 | Akses Meta gagal saat Scalev masih menerima order | Omzet dan CRM tetap aktif. Tampilkan waktu Meta terakhir, tandai laba sementara dan tahan rekomendasi | Belum diuji | — |
+| U23 | P4 | Akses Meta gagal saat Scalev masih menerima order | Omzet dan CRM tetap aktif. Tampilkan waktu Meta terakhir, tandai laba sementara dan tahan rekomendasi | Belum diuji | Simulasi saja: skenario Meta tertunda di /pengaturan; omzet tetap, laba sementara, saran ditahan (lihat F06). Konektor Meta asli belum ada |
 | U24 | P4 | Sinkron Meta dijalankan ulang setelah pemulihan CSV | Belanja yang sama tercatat sekali. Sertakan iklan tanpa order. Cocokkan biaya dengan Ads Manager | Belum diuji | — |
 | U25 | P4 | Laporan lengkap | Cocokkan tujuh hari tutup dengan Ads Manager pada akun dan zona waktu yang sama. Simulasikan halaman kedua gagal. Total parsial tidak boleh menggantikan total lengkap sebelumnya. | Belum diuji | — |
 | U26 | P4 | Tingkat laporan | Ambil jangkauan dan frekuensi tujuh hari langsung pada tingkat yang dipilih. Menambah data rentang atau membuka tingkat kampanye tidak mengubah total belanja harian. | Belum diuji | — |
@@ -44,21 +44,21 @@ Isi status dengan Belum diuji, Lulus, Gagal atau Terhambat. Isi bukti dengan lin
 
 | ID | Tahap | Skenario | Hasil wajib | Status | Bukti |
 |---|---|---|---|---|---|
-| F01 | P1 | Pemilik membuka ringkasan | Menemukan gap, kebutuhan harian, penyebab dan bukti transaksi dalam dua menit | Belum diuji | — |
-| F02 | P1 | Klik 24 order dengan beberapa item | Muncul 24 ID unik. Ekspor sesuai cakupan. Kembali mempertahankan filter dan posisi | Belum diuji | — |
+| F01 | P1 | Pemilik membuka ringkasan | Menemukan gap, kebutuhan harian, penyebab dan bukti transaksi dalam dua menit | Lulus lokal (simulasi) | lokal demo 16 Des 2026, `npm run test:e2e` 67/67 · `tests/e2e/p1-ringkasan.spec.ts` (angka kontrol Rp52.007.000, 523 order, 65,0%, Rp1.749.563/hari, tren sebagai tabel, ganti periode, muat ulang) · `bukti/P1/ringkasan-*.png`. Batas dua menit belum diuji dengan pengguna |
+| F02 | P1 | Klik 24 order dengan beberapa item | Muncul 24 ID unik. Ekspor sesuai cakupan. Kembali mempertahankan filter dan posisi | Lulus lokal (simulasi) | lokal demo 16 Des 2026, `npm run test:e2e` 67/67 · `tests/e2e/p1-order.spec.ts` (ID unik, ekspor 523 baris sesuai filter, kembali mempertahankan tab/halaman, detail order) · `bukti/P1/data-*.png`, `detail-order-*.png`. Data demo satu item per order; kasus multi-item menunggu P2/P3 |
 | F03 | P3 | Target Rp90 juta, aktual Rp42 juta di hari 15/30 | 46,67%, tertinggal Rp3 juta, perlu Rp3,2 juta per hari. Akhir bulan aman dari pembagian nol | Belum diuji | — |
 | F04 | P3 | Paid lalu settled, refund lintas bulan | Pendapatan satu kali, dana berubah status, refund masuk pada bulan refund | Belum diuji | — |
 | F05 | P4 | Iklan A dan B pada contoh FE07 | Total Rp500 ribu, 6 paid, CPA Rp83.333, ROAS 1,20×. Iklan tanpa paid tetap terlihat | Belum diuji | — |
-| F06 | P4 | Meta gagal, Scalev menerima order | Omzet berubah tanpa refresh, waktu Meta tetap akurat, laba sementara dan kenaikan budget ditahan | Belum diuji | — |
+| F06 | P4 | Meta gagal, Scalev menerima order | Omzet berubah tanpa refresh, waktu Meta tetap akurat, laba sementara dan kenaikan budget ditahan | Belum diuji | Simulasi saja: `tests/e2e/p1-meta-tertunda.spec.ts` (banner 21.30 WIB, badge Sementara, keputusan iklan ditahan) · `bukti/P1/meta-tertunda-*.png`. Omzet real-time (SSE) dan Meta asli belum ada |
 | F07 | P4 | Tingkat iklan berganti | Reach serta frekuensi sesuai tingkat dan periode, biaya tidak ganda. Atribusi ambigu ditandai | Belum diuji | — |
 | F08 | P3 | Produk aktif menguji materi | Tampil di kedua filter terkait, tanpa menghitung ulang biaya | Belum diuji | — |
 | F09 | P5 | Editor via keyboard dan sentuh | Dapat menyusun, menyimpan, membuka ulang, menyambung cabang dan memperbaiki kesalahan tanpa harus menyeret | Belum diuji | — |
 | F10 | P5 | Simulasi pembayaran dan STOP | Jalur benar disorot, pesan dibatalkan, tidak ada panggilan produksi atau perubahan CRM | Belum diuji | — |
 | F11 | P5 | Revisi 60 menit ke 90 menit | Versi lama dan baru terlihat di Pantau. Timer lama tidak berubah. Konflik edit tidak menimpa draf | Belum diuji | — |
 | F12 | P6 | Broadcast dan klik ganda | Jumlah calon sesuai alasan pengecualian. Hanya satu pekerjaan terbentuk. Status tak diketahui tidak ditandai sampai | Belum diuji | — |
-| F13 | P2 | CS membuka URL keuangan atau ekspor toko lain | Akses ditolak tanpa data sensitif di respons, penyimpanan atau cache | Belum diuji | — |
+| F13 | P2 | CS membuka URL keuangan atau ekspor toko lain | Akses ditolak tanpa data sensitif di respons, penyimpanan atau cache | Belum diuji | Sebagian lokal: batas peran di API dan halaman diuji (`tests/unit/api-*.test.ts`, `tests/e2e/p1-akses.spec.ts`, `bukti/P1/akses-ditolak-*.png`). Isolasi antartoko menunggu P2 |
 | F14 | P2 | SSE putus dan tersambung kembali | Perubahan dikejar sekali, filter dan draf bertahan, indikator kembali sehat setelah berhasil | Belum diuji | — |
-| F15 | P1 | Layar 320, 390, 768, 1280 dan 1440 piksel | Tidak ada teks terpotong atau scroll horizontal seluruh halaman. Tabel dan kanvas tetap dapat digunakan | Belum diuji | — |
+| F15 | P1 | Layar 320, 390, 768, 1280 dan 1440 piksel | Tidak ada teks terpotong atau scroll horizontal seluruh halaman. Tabel dan kanvas tetap dapat digunakan | Lulus lokal (simulasi) | lokal demo 16 Des 2026, `npm run test:e2e` 67/67 · `tests/e2e/p1-responsif.spec.ts` 320/390/768/1024/1280/1440 tanpa scroll horizontal, menu ponsel buka/Escape · `bukti/P1/*-390.png`, `*-1440.png` |
 | F16 | P3 | Data nol, null, sementara dan parsial | Keempat kondisi terlihat berbeda di kartu, grafik, tabel dan ekspor | Belum diuji | — |
 
 ## Hermes dan Meta

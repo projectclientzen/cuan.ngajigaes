@@ -2,6 +2,7 @@ import { Pencil, Target } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 import { pct as fmtPct, rp } from "@/domain/format";
+import { VisuallyHidden } from "../VisuallyHidden/VisuallyHidden";
 import { goalPct, trackWidth } from "./goal";
 import styles from "./GoalCard.module.css";
 
@@ -21,11 +22,13 @@ export interface GoalCardProps {
   onEdit?: () => void;
   /** Dipakai dari komponen server (tautan ke form ubah target). */
   editHref?: string;
+  /** Ikon pensil hanya hiasan (halaman sudah punya tombol "Ubah target" lain): disembunyikan dari pembaca layar dan urutan Tab. */
+  decorativeEdit?: boolean;
   className?: string;
 }
 
 /** Kartu target bulanan hijau berilustrasi masjid. Tinggi awal 337 px (306 px di ponsel). */
-export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = false, onEdit, editHref, className }: GoalCardProps) {
+export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = false, onEdit, editHref, decorativeEdit = false, className }: GoalCardProps) {
   const headingId = useId();
   const cls = [styles.goal, className ?? ""].filter(Boolean).join(" ");
   const hasGoal = goal != null && goal > 0;
@@ -43,7 +46,14 @@ export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = f
               <Pencil size={14} aria-hidden="true" />
             </Link>
           ) : (
-            <button type="button" className={styles.edit} aria-label="Ubah target" onClick={onEdit}>
+            <button
+              type="button"
+              className={styles.edit}
+              aria-label={decorativeEdit ? undefined : "Ubah target"}
+              aria-hidden={decorativeEdit ? true : undefined}
+              tabIndex={decorativeEdit ? -1 : undefined}
+              onClick={onEdit}
+            >
               <Pencil size={14} aria-hidden="true" />
             </button>
           )
@@ -52,8 +62,11 @@ export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = f
       {hasGoal && value != null ? (
         <>
           <div className={styles.big}>
-            {fmtPct(value).slice(0, -1)}
-            <em>%</em>
+            <VisuallyHidden>{fmtPct(value)}</VisuallyHidden>
+            <span aria-hidden="true">
+              {fmtPct(value).slice(0, -1)}
+              <em>%</em>
+            </span>
           </div>
           <p className={styles.line}>
             {actual != null ? rp(actual) : "—"} <span>dari {rp(goal as number)}</span>

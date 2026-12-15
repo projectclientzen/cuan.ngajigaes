@@ -62,6 +62,8 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
 
   async function logout() {
     await fetch("/api/v1/session", { method: "DELETE" });
+    // Kata kunci pencarian (bisa nama pelanggan) tidak boleh terbawa ke peran berikutnya di tab yang sama.
+    window.sessionStorage.clear();
     router.replace("/masuk");
     router.refresh();
   }

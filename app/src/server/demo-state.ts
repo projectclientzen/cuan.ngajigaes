@@ -97,5 +97,13 @@ export function latestDecision(s: DemoState, adId: string): DecisionRecord | nul
 }
 
 // Idempotensi per operasi + pengguna + toko.
+const IDEM_MAX = 500;
+
+/** Simpan hasil idempotensi; entri tertua dibuang agar memori demo tidak tumbuh tanpa batas. */
+export function rememberIdem(s: DemoState, key: string, entry: IdemEntry): void {
+  s.idempotency.set(key, entry);
+  if (s.idempotency.size > IDEM_MAX) s.idempotency.delete(s.idempotency.keys().next().value!);
+}
+
 export const idemKey = (op: string, userId: string, storeId: string, key: string): string => `${op}|${userId}|${storeId}|${key}`;
 export const hashPayload = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");

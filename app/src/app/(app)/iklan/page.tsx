@@ -1,8 +1,25 @@
 import type { Metadata } from "next";
-import { StagePlaceholder } from "@/components/StagePlaceholder";
+import { Suspense } from "react";
+import { PageHeader } from "@/components/PageHeader";
+import { sessionPermissions } from "@/features/guard";
+import { Forbidden } from "@/features/ui";
+import { IklanView } from "./IklanView";
 
 export const metadata: Metadata = { title: "Performa iklan" };
 
-export default function Page() {
-  return <StagePlaceholder title="Performa iklan" stage="P1" note="Performa iklan dikerjakan pada tahap P1." />;
+export default async function Page() {
+  const permissions = await sessionPermissions();
+  if (!permissions.includes("ads.read")) {
+    return (
+      <>
+        <PageHeader title="Performa iklan" />
+        <Forbidden what="data performa iklan" />
+      </>
+    );
+  }
+  return (
+    <Suspense>
+      <IklanView />
+    </Suspense>
+  );
 }

@@ -1,6 +1,6 @@
 # NgajiGaes Dashboard (app)
 
-Aplikasi web internal NgajiGaes. Tahap saat ini: **P0** (fondasi, shell, sesi demo). Seluruh data masih **simulasi**; tidak ada panggilan ke Scalev, Meta atau WooWa.
+Aplikasi web internal NgajiGaes. Tahap saat ini: **P0–P1 selesai lokal** (ringkasan, penjelajah data, detail order, iklan, detail iklan + catat keputusan, target, pengaturan, skenario Meta tertunda). Seluruh data masih **simulasi**; tidak ada panggilan ke Scalev, Meta atau WooWa.
 
 ## Stack (versi terpasang)
 
@@ -22,7 +22,7 @@ cd app
 npm ci
 cp .env.example .env.local   # isi SESSION_SECRET (min 32 karakter), mis. openssl rand -base64 32
 npx playwright install chromium   # hanya untuk e2e
-npm run dev                  # http://localhost:3100
+npm run dev                  # http://localhost:3100 (hanya 127.0.0.1)
 ```
 
 Skrip: `dev`, `build`, `start` (port 3100), `lint`, `typecheck`, `test` (vitest, `tests/unit`), `test:e2e` (Playwright, `tests/e2e`, menjalankan `npm run start`, jadi `npm run build` dulu).
@@ -43,7 +43,9 @@ Masuk dari `/masuk` dengan tombol **Masuk ke simulasi** (Pemilik) atau peran lai
 ## Struktur
 
 ```text
-src/app/              rute: masuk/, (app)/<halaman>, api/v1/{me,session}; globals.css (token, font, badge)
+src/app/              rute: masuk/, (app)/<halaman>, api/v1/* (overview, orders, ads/insights, targets, decisions, exports, integrations, demo/meta-stale); globals.css
+src/features/         klien halaman: useApi, PeriodFilter, ExportButton, TargetDialog, BackLink, guard
+src/components/ui/    komponen desain (galeri dev di /dev/komponen)
 src/components/       shell/ (AppShell, nav, pencarian ⌘K), PageHeader, StagePlaceholder (CSS Modules)
 src/domain/           format (id-ID, WIB), clock, permissions, redirect (safeNext)
 src/server/           env, session (iron-session), auth (requireSession/requirePermission/json), me, repo/
@@ -64,7 +66,8 @@ public/               fonts (DM Sans, Fraunces) + lisensi OFL/Lucide, ngajigaes.
 
 ## Belum selesai / pekerjaan lanjutan
 
-- Isi halaman ringkasan, iklan, data, pengaturan (P1), keuangan, target, produk (P3), kontak, pipeline (P5), broadcast (P6): sekarang `StagePlaceholder`.
-- Lonceng notifikasi dinonaktifkan sampai panel notifikasi ada. Pencarian ⌘K baru mencari menu (produk dan ID order menyusul bersama API).
-- Rate-limit `POST /api/v1/session` dan autentikasi nyata/MFA (P2).
-- Kotak Integrasi membaca `getShellSources()` (`src/server/me.ts`); terapkan skenario Meta tertunda di sana.
+- Keuangan, produk (P3), kontak, pipeline (P5), broadcast (P6) masih `StagePlaceholder`.
+- Target, keputusan iklan dan skenario Meta tersimpan in-memory (hilang saat restart); PostgreSQL di P2.
+- Konektor Scalev/Meta/WooWa belum ada; semua sumber berlabel simulasi.
+- P2: rate-limit `POST /api/v1/session`, autentikasi nyata/MFA, isolasi toko, SSE, pencarian order lewat body bukan query string.
+- Lonceng notifikasi nonaktif; pencarian ⌘K baru mencari menu.

@@ -172,7 +172,7 @@ export function evaluateAd(i: EvalInput): { evaluation: AdEvaluation; note: stri
     i.ctr <= AD_RULES.ctrDown * i.prevCtr &&
     i.frequency >= AD_RULES.freqUp * i.prevFrequency
   ) {
-    const ctrDown = Math.round(100 * (1 - i.ctr / i.prevCtr));
+    const ctrDown = f1(100 * (1 - i.ctr / i.prevCtr));
     return {
       evaluation: "fatigue",
       note: `Frekuensi naik dari ${f1(i.prevFrequency)} ke ${f1(i.frequency)} dan CTR turun ${ctrDown}%. Periksa materi dan audiens sebelum menaikkan anggaran.`,

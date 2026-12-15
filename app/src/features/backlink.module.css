@@ -1,0 +1,3 @@
+.back{display:inline-flex;align-items:center;gap:7px;margin-bottom:14px;font-size:13px;font-weight:650;color:var(--green);text-decoration:none;position:relative}
+.back:hover{text-decoration:underline}
+@media(max-width:767px){.back::after{content:"";position:absolute;inset:-12px -6px}}

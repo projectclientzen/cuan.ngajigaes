@@ -1,13 +1,13 @@
 # Status implementasi NgajiGaes
 
-**Titik mulai** · Desain prototipe disetujui. Aplikasi baru belum dibangun. Tugas berikutnya P0 dan P1. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
+**Saat ini (16 Des 2026)** · P0 dan P1 selesai lokal dengan data simulasi di `app/`. Menunggu tinjauan visual pemilik sebelum P2. Tidak ada konektor asli, deploy atau push. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
 
 Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, menambah bukti dan menulis tindakan berikutnya. Status lokal dapat berupa Belum mulai, Berjalan, Terhambat atau Selesai lokal. Verifikasi eksternal dan izin rilis dicatat terpisah.
 
 | Tahap | Hasil | Status lokal | Bukti, penghambat dan langkah selanjutnya |
 |---|---|---|---|
-| P0 | Fondasi, UI dan sesi demo | Belum mulai | Periksa paket, buat aplikasi di app/ |
-| P1 | Ringkasan → order → iklan | Belum mulai | Gunakan data sintetis dan kedua ukuran layar |
+| P0 | Fondasi, UI dan sesi demo | Selesai lokal | Next.js 16 + TS di `app/`, sesi demo 5 peran, RBAC server, shell sesuai desain. Bukti `bukti/P0/`, tes smoke |
+| P1 | Ringkasan → order → iklan | Selesai lokal (simulasi) | /ringkasan, /data, /data/[id], /iklan, /iklan/[id], /target, /pengaturan + Meta tertunda. lint, typecheck, 138 tes unit, build, 67/67 e2e lulus. Bukti `bukti/P1/` (1440 & 390). Berikutnya: tinjauan pemilik, lalu P2 |
 | P2 | PostgreSQL, akses, Scalev, SSE | Belum mulai | Uji dengan dua toko terisolasi |
 | P3 | Keuangan, target, produk, eksperimen | Belum mulai | Cocokkan nilai kontrol |
 | P4 | Meta Ads Insights | Belum mulai | Siapkan adaptor dan kegagalan parsial |
@@ -36,3 +36,14 @@ Salin blok ini saat pekerjaan dimulai. Jangan sertakan kredensial atau identitas
 - ID tes, lingkungan, bukti dan kasus yang belum lulus
 - Kendala spesifik, bagian yang masih simulasi dan langkah berikutnya
 
+
+### 16 Des 2026 · P0–P1
+
+- **Tujuan**: P0 fondasi dan P1 alur ringkasan → order → iklan sampai dapat didemokan lokal.
+- **Keputusan**: Next.js 16.5 App Router, React 19, TypeScript 5.9 strict, CSS Modules + token (tanpa Tailwind/chart lib), iron-session, zod, vitest, Playwright. State demo in-memory per proses (`src/server/demo-state.ts`), pindah ke PostgreSQL di P2. `APP_MODE=live` menolak jalan tanpa konektor; rute demo 404 di live.
+- **Keamanan**: server dev/start hanya di `127.0.0.1`; izin diperiksa di setiap rute API, `Cache-Control: private, no-store`; ekspor CSV terlindung dari rumus; belanja iklan disembunyikan untuk peran tanpa `ads.read`; logout menghapus kata kunci pencarian dari sessionStorage.
+- **Perintah**: `cd app && npm ci && npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` → semua lulus (138 unit, 67 e2e).
+- **Jalankan**: `cd app && npm run dev` → http://localhost:3100/masuk → "Masuk ke simulasi".
+- **Beda dari desain**: detail iklan berupa halaman `/iklan/[id]` (desain: modal); /data menambah baris ringkasan jumlah & omzet; /target menambah riwayat revisi; selisih jarak 5–7 px di beberapa panel.
+- **Masih simulasi**: Scalev, Meta Ads, WooWa, target & keputusan (in-memory, hilang saat restart). Halaman Keuangan, Produk, Kontak, Pipeline, Broadcast masih placeholder (P3–P6).
+- **Ditunda ke P2**: pencarian order pindah dari query string API ke body; laju target mode live memisah hari berjalan; rate-limit login dan autentikasi nyata.
