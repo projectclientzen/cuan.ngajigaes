@@ -273,7 +273,10 @@ function effect(s: State, p: DPipeline, t: DToken, deal: DDeal, e: Effect, now: 
     if (deal.stage === "menang" || deal.stage === "hilang" || deal.stage === e.stage) return;
     deal.history.push({ prev: deal.stage, next: e.stage, at: now, reason: e.reason ?? "Diubah oleh alur", source: "flow" });
     deal.stage = e.stage;
-    if (e.stage === "hilang") (deal.closedAt = now), (deal.lossReason = e.lossReason ?? "Ditutup oleh alur");
+    if (e.stage === "hilang") {
+      deal.closedAt = now;
+      deal.lossReason = e.lossReason ?? "Ditutup oleh alur";
+    }
   } else if (e.type === "offer") {
     const origin = deal.resultOrder ?? deal.originOrder;
     if (!origin) return;
@@ -364,8 +367,7 @@ function seedPipelines(s: State): void {
     s.pipelines.set(id, p);
     return p;
   };
-  const [p0, p1, p2, p3, p4, p5] = s.products;
-  void [p0, p5];
+  const [, p1, , p3, p4] = s.products;
   const assignee = CS_USER;
   mk("Pengingat pembayaran", "payment_reminder", buildTemplate("payment_reminder", { assignee_id: assignee }), "active", "payment_reminder");
   mk("Checkout terhenti", "checkout_recovery", buildTemplate("checkout_recovery", { assignee_id: assignee }), "draft", "checkout_recovery");
@@ -921,7 +923,10 @@ export function moveDealStage(ctx: AuthContext, rawId: string, input: z.output<t
   if (d.stage === input.stage) return { stage: d.stage, changed: false };
   d.history.push({ prev: d.stage, next: input.stage, at: s.clock, reason: input.reason, source: "manual" });
   d.stage = input.stage;
-  if (input.stage === "hilang") (d.closedAt = s.clock), (d.lossReason = input.loss_reason ?? null);
+  if (input.stage === "hilang") {
+    d.closedAt = s.clock;
+    d.lossReason = input.loss_reason ?? null;
+  }
   void ctx;
   return { stage: d.stage, changed: true };
 }

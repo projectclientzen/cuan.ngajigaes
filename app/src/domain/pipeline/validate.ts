@@ -154,7 +154,11 @@ export function validateDefinition(def: Definition): Issue[] {
     const q = [trigger.step_key];
     while (q.length) {
       const k = q.pop()!;
-      for (const to of out.get(k)?.values() ?? []) if (!reach.has(to)) (reach.add(to), q.push(to));
+      for (const to of out.get(k)?.values() ?? []) {
+        if (reach.has(to)) continue;
+        reach.add(to);
+        q.push(to);
+      }
     }
     for (const s of def.steps) {
       if (!reach.has(s.step_key) && s.kind !== "trigger") err("UNREACHABLE", s.step_key, `${STEP_KIND_LABEL[s.kind]} "${s.label}" tidak terhubung dari pemicu (blok yatim).`);
