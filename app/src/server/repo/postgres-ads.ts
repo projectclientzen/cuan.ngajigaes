@@ -50,6 +50,11 @@ export function createAdsReader(o: AdsReaderOptions) {
   }
 
   return {
+    /** UUID iklan toko menurut urutan ID API (AD-001 = indeks 0). Dipakai agar materi eksperimen punya kunci asing ke iklan. */
+    async adIds(storeUuid: string): Promise<string[]> {
+      return (await adList(storeUuid)).map((a) => a.id);
+    },
+
     async ads(storeUuid: string, productIndex: ReadonlyMap<string, number>): Promise<RawAd[]> {
       const list = await adList(storeUuid);
       if (list.length === 0) return [];

@@ -1,11 +1,11 @@
 // Sumber keuangan mode demo: turunan dari dataset sintetis P1 (HPP per unit, fee persen, beban harian) ditambah
 // biaya manual yang tersimpan di memori proses. Pencairan bank tidak disimulasikan (null) agar tidak mengarang dana.
-import { classOfCategory, emptyDay, type DayAgg, type MissingCost, type OperatingCategory, type VariableCategory } from "@/domain/finance";
-import { clampToData, dateToDay, dayToDate, DATA_DAYS } from "@/domain/metrics";
-import { loadDataset } from "../dataset";
+import { classOfCategory, costOnDate, emptyDay, type DayAgg, type MissingCost, type OperatingCategory, type VariableCategory } from "@/domain/finance";
+import { clampToData, dateToDay, dayToDate, wibDate, DATA_DAYS } from "@/domain/metrics";
+import { getClock, loadDataset, type Dataset } from "../dataset";
 import { demoState } from "../demo-state";
 import { publishFixtureChange } from "../live";
-import type { CostRow, ExpenseRow, FinanceSource } from "./source";
+import type { CostRow, CostVersion, ExpenseRow, FinanceSource, ProductCostFacts } from "./source";
 
 interface ManualExpense extends ExpenseRow {
   seq: number;
@@ -13,13 +13,15 @@ interface ManualExpense extends ExpenseRow {
 interface DemoFinance {
   seq: number;
   expenses: ManualExpense[];
+  /** HPP berversi per indeks produk (menurun menurut berlaku). Terisi malas dari parameter simulasi. */
+  costs: Map<number, CostVersion[]> | null;
 }
 
 const g = globalThis as { __ngDemoFinance?: Map<string, DemoFinance> };
 const stateOf = (storeId: string): DemoFinance => {
   const m = (g.__ngDemoFinance ??= new Map());
   let s = m.get(storeId);
-  if (!s) m.set(storeId, (s = { seq: 0, expenses: [] }));
+  if (!s) m.set(storeId, (s = { seq: 0, expenses: [], costs: null }));
   return s;
 };
 
@@ -30,11 +32,35 @@ export function resetDemoFinance(): void {
 
 const SIM_NOTE = "Turunan data simulasi";
 
+/**
+ * HPP berversi demo. Awalnya satu versi per produk (nilai parameter simulasi, berlaku 1 Nov 2026) sehingga angka kontrol
+ * tidak berubah. Struktur dan aturan pemilihan versi sama dengan sumber PostgreSQL (cost_versions).
+ */
+function demoCosts(storeId: string, ds: Dataset): Map<number, CostVersion[]> {
+  const st = stateOf(storeId);
+  if (!st.costs) {
+    st.costs = new Map(
+      ds.products.map((p) => [
+        p.id,
+        [{ id: `sim-cost-${p.id}`, effective_at: "2026-11-01T00:00:00+07:00", unit_cost: ds.finance.unitCost, zero_confirmed: false, reason: "Nilai simulasi seragam" }],
+      ]),
+    );
+  }
+  return st.costs;
+}
+
+/** Untuk tes: ganti riwayat HPP satu produk demo (versi menurun menurut berlaku). */
+export async function setDemoCostVersions(storeId: string, productIndex: number, versions: CostVersion[]): Promise<void> {
+  const ds = await loadDataset(storeId);
+  demoCosts(storeId, ds).set(productIndex, [...versions].sort((a, b) => (a.effective_at < b.effective_at ? 1 : -1)));
+}
+
 export function createDemoFinanceSource(): FinanceSource {
   return {
     async daily(ctx, from, to) {
       const ds = await loadDataset(ctx.storeId);
       const fin = ds.finance;
+      const costs = demoCosts(ctx.storeId, ds);
       const manual = stateOf(ctx.storeId).expenses.filter((e) => !e.voided);
       const out: DayAgg[] = [];
       for (let d = dateToDay(from); d <= dateToDay(to); d++) {
@@ -50,7 +76,10 @@ export function createDemoFinanceSource(): FinanceSource {
             else {
               day.paidOrders++;
               day.paidRevenue += o.amount;
-              day.hppGross += fin.unitCost;
+              // HPP menurut versi yang berlaku pada tanggal bayar; produk tanpa versi dihitung "HPP kosong", bukan nol.
+              const v = costOnDate(costs.get(o.product) ?? [], o.date);
+              if (v) day.hppGross += v.unit_cost;
+              else day.itemsMissingCost++;
               // Biaya transaksi per order (angka pesanan kelipatan 40 sehingga selalu bulat; round tetap menjaga bilangan bulat).
               day.variable.transaction_fee = (day.variable.transaction_fee ?? 0) + Math.round(o.amount * fin.feeRate);
             }
@@ -76,8 +105,30 @@ export function createDemoFinanceSource(): FinanceSource {
       return out;
     },
 
-    async missingCosts(): Promise<MissingCost[]> {
-      return []; // HPP simulasi seragam untuk semua produk
+    async missingCosts(ctx, from, to): Promise<MissingCost[]> {
+      const ds = await loadDataset(ctx.storeId);
+      const costs = demoCosts(ctx.storeId, ds);
+      const by = new Map<number, number>();
+      for (const o of ds.orders) {
+        if (o.status !== "Lunas" || o.day < dateToDay(from) || o.day > dateToDay(to) || clampToData({ from: o.day, to: o.day }) === null) continue;
+        if (!costOnDate(costs.get(o.product) ?? [], o.date)) by.set(o.product, (by.get(o.product) ?? 0) + 1);
+      }
+      return [...by].map(([id, items]) => ({ sku: `SIM-DEMO-${id}`, name: ds.productById.get(id)?.name ?? "Produk", items })).sort((a, b) => b.items - a.items || (a.sku < b.sku ? -1 : 1));
+    },
+
+    async productCosts(ctx, from, to) {
+      const ds = await loadDataset(ctx.storeId);
+      const costs = demoCosts(ctx.storeId, ds);
+      const out = new Map<number, ProductCostFacts>(ds.products.map((p) => [p.id, { versions: costs.get(p.id) ?? [], cogs: 0, missing_items: 0 }]));
+      for (const o of ds.orders) {
+        if (o.status !== "Lunas" || o.day < dateToDay(from) || o.day > dateToDay(to) || clampToData({ from: o.day, to: o.day }) === null) continue;
+        const f = out.get(o.product);
+        if (!f) continue;
+        const v = costOnDate(f.versions, o.date);
+        if (v) f.cogs += v.unit_cost;
+        else f.missing_items++;
+      }
+      return out;
     },
 
     async expenses(ctx, q) {
@@ -149,9 +200,11 @@ export function createDemoFinanceSource(): FinanceSource {
 
     async costs(ctx) {
       const ds = await loadDataset(ctx.storeId);
+      const costs = demoCosts(ctx.storeId, ds);
+      const today = wibDate(getClock().now());
       const rows: CostRow[] = ds.products.map((p) => {
-        const v = { id: `sim-cost-${p.id}`, effective_at: "2026-11-01T00:00:00+07:00", unit_cost: ds.finance.unitCost, zero_confirmed: false, reason: "Nilai simulasi seragam" };
-        return { product_id: `product-${p.id}`, sku: `SIM-DEMO-${p.id}`, name: p.name, current: v, versions: [v] };
+        const versions = costs.get(p.id) ?? [];
+        return { product_id: `product-${p.id}`, sku: `SIM-DEMO-${p.id}`, name: p.name, current: costOnDate(versions, today), versions };
       });
       return { rows, editable: false };
     },

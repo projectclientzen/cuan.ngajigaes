@@ -331,3 +331,27 @@ export function allocateProportional<K>(total: number, weights: readonly { key: 
   if (rest !== 0) out.set(weights[largest]!.key, out.get(weights[largest]!.key)! + rest);
   return out;
 }
+
+// ---------- HPP berversi ----------
+
+/** Satu versi HPP. `effective_at` berformat ISO dengan offset WIB (mis. 2026-11-01T00:00:00+07:00). */
+export interface CostVersionLike {
+  effective_at: string;
+  unit_cost: number;
+  zero_confirmed: boolean;
+}
+
+/**
+ * HPP yang berlaku pada tanggal bisnis WIB: versi terbaru yang berlaku pada atau sebelum tanggal itu.
+ * null = belum ada versi (dibedakan dari nol yang dikonfirmasi). Dipakai demo, yang hanya mengenal tanggal
+ * bayar. PostgreSQL membandingkan jam bayar penuh (efektif <= paid_at); pada tanggal berlaku keduanya
+ * sama karena versi selalu mulai 00.00 WIB.
+ */
+export function costOnDate<T extends Pick<CostVersionLike, "effective_at">>(versions: readonly T[], date: IsoDate): T | null {
+  let best: T | null = null;
+  for (const v of versions) {
+    if (v.effective_at.slice(0, 10) > date) continue;
+    if (best === null || v.effective_at > best.effective_at) best = v;
+  }
+  return best;
+}

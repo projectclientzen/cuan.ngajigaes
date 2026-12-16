@@ -43,13 +43,10 @@ test.describe("Produk dan eksperimen (P3)", () => {
     await expect(page.getByRole("link", { name: /Belanja iklan/ })).toContainText("Rp12.729.000");
   });
 
-  test("SKU Scalev belum terpetakan terlihat dengan nilai", async ({ page }) => {
+  test("demo: tidak ada SKU belum terpetakan (omzet per produk sudah sama dengan omzet toko)", async ({ page }) => {
     await page.goto("/produk");
-    const panel = page.getByRole("region", { name: "SKU Scalev belum terpetakan" });
-    await expect(panel).toBeVisible();
-    await expect(panel.getByText("SCV-VAR-7781")).toBeVisible();
-    await expect(panel.getByText("Tanpa ID varian")).toBeVisible();
-    await expect(panel.getByText("Rp553.000")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Produk/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "SKU Scalev belum terpetakan" })).toHaveCount(0);
   });
 
   test("detail produk: cek kesiapan, bundel, HPP, eksperimen; ubah status dan PIC", async ({ page }) => {

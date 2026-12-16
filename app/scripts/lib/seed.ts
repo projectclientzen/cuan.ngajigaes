@@ -160,6 +160,17 @@ export interface SeedSummary {
   orders: Record<string, number>;
 }
 
+/** Hubungkan materi eksperimen seed ke iklan hasil sinkron (fungsi dari migrasi 0600). */
+async function linkMaterialAds(url: string): Promise<void> {
+  const c = new Client({ connectionString: url });
+  await c.connect();
+  try {
+    await c.query("select ng_link_material_ads()");
+  } finally {
+    await c.end();
+  }
+}
+
 export async function seedTestData(url: string, passwords: Record<string, string>): Promise<SeedSummary> {
   const hashes = new Map<string, string>();
   for (const u of SEED_USERS) {
@@ -281,5 +292,7 @@ export async function seedTestData(url: string, passwords: Record<string, string
   }
   // P4: akun iklan, biaya harian, reach dan jejak klik lewat jalur sinkron sintetis (bukan INSERT langsung).
   await seedMetaSimulation(url);
+  // P3 x P4: materi eksperimen (ad_ref dari seed) dihubungkan ke iklan hasil sinkron lewat kunci asing.
+  await linkMaterialAds(url);
   return summary;
 }

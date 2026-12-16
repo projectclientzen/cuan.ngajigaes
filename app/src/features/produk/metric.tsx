@@ -9,6 +9,10 @@ const WHY: Record<string, string> = {
   NO_AD_LINKED: "Belum dikaitkan ke iklan",
   NO_DATA_IN_WINDOW: "Belum ada data pada jendela tes",
   META_STALE: "Sementara: Meta tertunda",
+  META_PARTIAL: "Sementara: sinkron Meta parsial",
+  META_ACCESS_ERROR: "Sementara: akses Meta gagal",
+  META_UNAVAILABLE: "Sementara: data Meta belum tersedia",
+  COST_MISSING: "HPP belum diisi",
 };
 
 export const whyText = (reason?: string): string => (reason ? (WHY[reason] ?? reason) : "Belum tersedia");

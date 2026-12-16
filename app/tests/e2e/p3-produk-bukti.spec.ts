@@ -36,7 +36,7 @@ test.describe("Bukti P3 produk dan eksperimen", () => {
   });
 
   test("daftar produk", async ({ page }) => {
-    await ambil(page, "produk", "/produk", () => expect(page.getByText("SCV-VAR-7781")).toBeVisible());
+    await ambil(page, "produk", "/produk", () => expect(page.getByRole("row", { name: /Fiqih Thaharah/ })).toBeVisible());
   });
   test("tab diuji (produk aktif ikut tampil)", async ({ page }) => {
     await ambil(page, "produk-diuji", "/produk?tab=testing", () => expect(page.getByRole("row", { name: /Fiqih Thaharah/ })).toBeVisible());
