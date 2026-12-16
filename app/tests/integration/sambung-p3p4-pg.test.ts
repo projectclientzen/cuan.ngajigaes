@@ -11,7 +11,7 @@ import { migrate } from "../../scripts/lib/migrate";
 import { seedTestData, SEED_USERS } from "../../scripts/lib/seed";
 import { withDatabase } from "../../src/server/db/url";
 import { loginWithPassword } from "../../src/server/auth-login";
-import type { FinanceResponse } from "../../src/types/api";
+import type { AdCsvImportsResponse, FinanceResponse } from "../../src/types/api";
 import type { ExperimentDetailResponse, ExperimentListResponse, ProductDetailResponse, ProductListResponse } from "../../src/types/produk";
 import { fakeSession, get, MFA_KEY, newPool, send, useTestMode } from "./auth-helpers";
 
@@ -62,6 +62,8 @@ const routes = async () => ({
   experiment: await import("../../src/app/api/v1/experiments/[id]/route"),
   action: (await import("../../src/app/api/v1/experiments/[id]/[action]/route")).POST,
   finance: (await import("../../src/app/api/v1/finance/route")).GET,
+  imports: await import("../../src/app/api/v1/ads/imports/route"),
+  approve: (await import("../../src/app/api/v1/ads/imports/[id]/approve/route")).POST,
 });
 
 const STORE = "(select id from stores where code = 'store-demo')";
@@ -324,5 +326,65 @@ describe("materi eksperimen terhubung ke iklan nyata (0600)", () => {
         `insert into experiment_materials (store_id, experiment_id, label, ad_id) values (${STORE}, (select id from experiments where store_id = ${STORE} limit 1), 'hantu', gen_random_uuid())`,
       ),
     ).rejects.toMatchObject({ code: "23503" });
+  });
+});
+
+describe("impor CSV cadangan lewat API untuk UI /iklan (P4)", () => {
+  it("daftar, ajukan oleh marketing, setujui oleh pemilik; pemohon tidak boleh menyetujui sendiri; CS ditolak", async () => {
+    const r = await routes();
+    const ad = await pool.query<{ ad_ext: string }>(
+      `select a.ad_ext from ads a join ad_store_links l on l.account_id = a.account_id and l.store_id = ${STORE} order by length(a.ad_ext), a.ad_ext limit 1`,
+    );
+    const csv = `Ad ID,Day,Amount spent (IDR),Impressions,Link clicks\n${ad.rows[0]!.ad_ext},2026-12-10,123000,1000,40\n`;
+    const post = (reason = "API Meta gagal sejak 14 Des") =>
+      r.imports.POST(send("POST", "/ads/imports", { account_ext: "1200000001", csv, reason, file_name: "export-ads-manager.csv" }));
+
+    await loginAs(MARKETING);
+    const empty = await body<AdCsvImportsResponse>(await r.imports.GET(get("/ads/imports")));
+    expect(empty.imports).toEqual([]);
+    expect(empty).toMatchObject({ can_request: true, can_approve: false });
+    expect(empty.accounts.map((a) => a.account_ext)).toEqual(["1200000001"]);
+
+    const made = await post();
+    expect(made.status).toBe(201);
+    const { source_id } = await body<{ source_id: string }>(made);
+    const list = await body<AdCsvImportsResponse>(await r.imports.GET(get("/ads/imports")));
+    expect(list.imports).toHaveLength(1);
+    expect(list.imports[0]).toMatchObject({ id: source_id, status: "pending_approval", rows: 1, file_name: "export-ads-manager.csv", requested_by_me: true, starts_on: "2026-12-10" });
+    // belum mengubah angka laporan
+    const spend = async () => Number((await pool.query<{ s: string }>("select coalesce(sum(spend),0)::text as s from ad_insights where report_date = '2026-12-10'")).rows[0]!.s);
+    const spendBefore = await spend();
+    // marketing tidak boleh menyetujui
+    expect((await r.approve(send("POST", `/ads/imports/${source_id}/approve`), { params: Promise.resolve({ id: source_id }) })).status).toBe(403);
+    // berkas yang sama = replay, bukan sumber kedua
+    expect((await post()).status).toBe(200);
+
+    await loginAs(OWNER);
+    // Aksi sensitif (settings.write) butuh MFA segar: tanpa itu server menolak (diperiksa di bawah), lalu verifikasi disimulasikan.
+    const sid = sess.current!.sid as string;
+    const noMfa = await r.approve(send("POST", `/ads/imports/${source_id}/approve`), { params: Promise.resolve({ id: source_id }) });
+    expect(noMfa.status).toBe(403);
+    expect((await body<{ error: { code: string } }>(noMfa)).error.code).toBe("MFA_ENROLL_REQUIRED");
+    await pool.query("update auth_sessions set mfa_verified_at = now() where id = $1", [sid]);
+    const asOwner = await body<AdCsvImportsResponse>(await r.imports.GET(get("/ads/imports")));
+    expect(asOwner).toMatchObject({ can_request: true, can_approve: true });
+    expect(asOwner.imports[0]).toMatchObject({ requested_by_me: false, requested_by: "Rani" });
+    const ok = await r.approve(send("POST", `/ads/imports/${source_id}/approve`), { params: Promise.resolve({ id: source_id }) });
+    if (ok.status !== 200) throw new Error("setujui: " + ok.status + " " + (await ok.text()));
+    expect(await spend()).not.toBe(spendBefore);
+    const after = await body<AdCsvImportsResponse>(await r.imports.GET(get("/ads/imports")));
+    expect(after.imports[0]).toMatchObject({ status: "active", approved_by: "Mas Zen" });
+
+    // pemilik yang mengajukan sendiri tidak bisa menyetujui
+    const csv2 = csv.replace("123000", "5000");
+    const own = await r.imports.POST(send("POST", "/ads/imports", { account_ext: "1200000001", csv: csv2, reason: "Koreksi sendiri", file_name: "kedua.csv" }));
+    expect(own.status).toBe(201);
+    const id2 = (await body<{ source_id: string }>(own)).source_id;
+    const same = await r.approve(send("POST", `/ads/imports/${id2}/approve`), { params: Promise.resolve({ id: id2 }) });
+    expect(same.status).toBe(409);
+
+    // CS tidak punya ads.read
+    await loginAs("cs@ngajigaes.test");
+    expect((await r.imports.GET(get("/ads/imports"))).status).toBe(403);
   });
 });
