@@ -28,7 +28,7 @@ export interface OutboxChange {
 export async function listOutboxSince(q: Queryable, storeUuid: string, afterRevision: number, limit = 500): Promise<OutboxChange[]> {
   const r = await rows<{ revision: string; entity_kind: OutboxKind; entity_id: string | null; committed_at: Date }>(
     q,
-    "select revision::text, entity_kind, entity_id, committed_at from change_outbox where store_id = $1 and revision > $2 order by revision limit $3",
+    "select revision::text, entity_kind, entity_id, committed_at from change_outbox where store_id = $1 and revision > $2 order by change_outbox.revision limit $3",
     [storeUuid, afterRevision, limit],
   );
   return r.map((x) => ({ revision: toSafeInt(x.revision), kind: x.entity_kind, entityId: x.entity_id, committedAt: x.committed_at.toISOString() }));
