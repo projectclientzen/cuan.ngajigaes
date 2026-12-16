@@ -1,6 +1,6 @@
 # Status implementasi NgajiGaes
 
-**Saat ini (16 Des 2026)** · P0, P1 dan P2 selesai lokal dengan data simulasi di `app/`. P2 sudah ditinjau dan digabung ke `main-g5fjx8`. P3 (keuangan, produk), P4 dan P5 dikerjakan paralel di branch `agen/*`. Tidak ada konektor asli, deploy atau push. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
+**Saat ini (16 Des 2026)** · P0, P1 dan P2 selesai lokal dengan data simulasi di `app/`. P2 sudah ditinjau dan digabung ke `main-g5fjx8`. P3 (keuangan, produk), P4 dan P5 dikerjakan paralel di branch `agen/*`. Tidak ada konektor asli, deploy atau push ke `main`. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
 
 Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, menambah bukti dan menulis tindakan berikutnya. Status lokal dapat berupa Belum mulai, Berjalan, Terhambat atau Selesai lokal. Verifikasi eksternal dan izin rilis dicatat terpisah.
 
