@@ -72,8 +72,8 @@ const toRecord = (r: Row): DecisionRecord => ({
 });
 
 const SELECT = `select d.id::text, d.ad_label, d.choice, d.reason, to_char(d.review_at, 'YYYY-MM-DD') as review_at,
-       u.name as decided_by_name, d.decided_at, d.suggestion_key, d.rule_version,
-       d.suggestion ->> 'action' as suggested_action, p.name as pic_name, d.applied
+       u.display_name as decided_by_name, d.decided_at, d.suggestion_key, d.rule_version,
+       d.suggestion ->> 'action' as suggested_action, p.display_name as pic_name, d.applied
   from ad_decisions d join users u on u.id = d.decided_by left join users p on p.id = d.pic_id`;
 
 const pgStore: DecisionStore = {
