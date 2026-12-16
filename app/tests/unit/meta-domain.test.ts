@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyOrder, type TouchInput } from "@/domain/attribution";
 import { parseAdsCsv } from "@/domain/csv-ads";
-import { boundaryMatchesWib, computeMetaHealth, localDate, roundIdr, sumDecimalToIdr, tzOffsetMinutes, type MetaAccountSnapshot } from "@/domain/meta";
+import { boundaryMatchesWib, computeMetaHealth, decimalsEqual, localDate, roundIdr, sumDecimal, sumDecimalToIdr, tzOffsetMinutes, type MetaAccountSnapshot } from "@/domain/meta";
 import { ConnectorDisabledError, safeMetaError } from "@/server/meta/errors";
 import { HttpMetaReadClient, createMetaClientForConnection } from "@/server/meta/http-client";
 import { FakeMetaSource } from "@/server/meta/source";
@@ -27,6 +27,18 @@ describe("uang: desimal presisi tetap, pembulatan sekali setelah agregasi (H09)"
     expect(sumDecimalToIdr(["203000", "120000.5000"])).toBe(323_001);
     expect(roundIdr(2.5)).toBe(3);
     expect(() => sumDecimalToIdr(["abc"])).toThrow();
+  });
+  it("sumDecimal menjumlah tanpa pembulatan dan decimalsEqual membandingkan presisi sumber", () => {
+    expect(sumDecimal(["250000.5"])).toBe("250000.5");
+    expect(sumDecimal(["250050.5", "-250000.5"])).toBe("50");
+    expect(sumDecimal(["0.1", "0.2"])).toBe("0.3");
+    expect(sumDecimal(["1.005", "1"])).toBe("2.005");
+    expect(sumDecimal(["1.0000"])).toBe("1");
+    expect(decimalsEqual("250050.5000", "250050.5")).toBe(true);
+    expect(decimalsEqual("50", "50.0000")).toBe(true);
+    expect(decimalsEqual("50", "50.1")).toBe(false);
+    expect(() => sumDecimal(["1,5"])).toThrow();
+    expect(() => sumDecimal(["1.23456"])).toThrow();
   });
   it("contoh simulasi H09: spend 300.000, 20.000 impresi, 400 klik, 6 paid, omzet 600.000", () => {
     const spend = 300_000, impr = 20_000, clicks = 400, paid = 6, rev = 600_000;

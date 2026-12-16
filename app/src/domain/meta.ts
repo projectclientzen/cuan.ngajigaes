@@ -85,16 +85,34 @@ export function roundIdr(v: number): number {
   return Math.round(v); // nominal laporan tidak negatif, jadi Math.round = setengah ke atas
 }
 
+/** Nominal desimal → satuan 1/10000 (BigInt) agar tanpa galat floating point. Menolak format selain digit[.hingga 4 desimal]. */
+export function scaledDecimal(v: string | number): bigint {
+  const s = typeof v === "number" ? v.toFixed(4) : v;
+  const m = /^(-?)(\d+)(?:\.(\d{0,4}))?$/.exec(s.trim());
+  if (!m) throw new Error(`Nominal tidak valid: ${s}`);
+  const n = BigInt(m[2]!) * 10_000n + BigInt((m[3] ?? "").padEnd(4, "0"));
+  return m[1] === "-" ? -n : n;
+}
+
+/** Jumlahkan nominal desimal, kembalikan string desimal tanpa pembulatan (maks 4 desimal). */
+export function sumDecimal(values: readonly (string | number)[]): string {
+  let scaled = 0n;
+  for (const v of values) scaled += scaledDecimal(v);
+  const sign = scaled < 0n ? "-" : "";
+  const abs = scaled < 0n ? -scaled : scaled;
+  const int = abs / 10_000n;
+  const frac = (abs % 10_000n).toString().padStart(4, "0").replace(/0+$/, "");
+  return sign + int.toString() + (frac ? "." + frac : "");
+}
+
+/** Nominal sama sampai presisi sumber (maks 4 desimal). */
+export function decimalsEqual(a: string | number, b: string | number): boolean {
+  return scaledDecimal(a) === scaledDecimal(b);
+}
+
 /** Jumlahkan nominal desimal dalam satuan 1/10000 agar tanpa galat floating point, lalu bulatkan sekali. */
 export function sumDecimalToIdr(values: readonly (string | number)[]): number {
-  let scaled = 0n;
-  for (const v of values) {
-    const s = typeof v === "number" ? v.toFixed(4) : v;
-    const m = /^(-?)(\d+)(?:\.(\d{0,4}))?\d*$/.exec(s.trim());
-    if (!m) throw new Error(`Nominal tidak valid: ${s}`);
-    const n = BigInt(m[2]!) * 10_000n + BigInt((m[3] ?? "").padEnd(4, "0"));
-    scaled += m[1] === "-" ? -n : n;
-  }
+  const scaled = values.reduce((s, v) => s + scaledDecimal(v), 0n);
   const q = scaled / 10_000n;
   const r = scaled % 10_000n;
   return Number(r * 2n >= 10_000n ? q + 1n : q);
