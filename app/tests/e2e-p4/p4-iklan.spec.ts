@@ -48,7 +48,7 @@ test.describe("F05–F07 /iklan dari PostgreSQL", () => {
     const tabel = page.getByRole("region", { name: "Performa per iklan" }).getByRole("table");
     await expect(tabel.getByRole("row")).toHaveCount(7);
     await expect(tabel.getByRole("row", { name: /Tanya Jawab Keluarga/ })).toContainText("—"); // AD-006 CPA kosong
-    await expect(tabel.getByRole("row", { name: /Cerita Seorang Istri/ })).toContainText("Cek materi");
+    await expect(tabel.getByRole("row", { name: /Cerita Seorang Istri/ })).toContainText("Fatigue");
     await expect(page.getByRole("region", { name: "Cakupan atribusi" })).toBeVisible();
     await page.screenshot({ path: `${SHOT}/iklan-1440.png`, fullPage: true });
   });

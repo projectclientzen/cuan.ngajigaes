@@ -1,4 +1,3 @@
-import { ADS_EVAL_RANGE } from "@/domain/ads";
 import {
   clampToData,
   dailySeries,
@@ -19,7 +18,7 @@ import type {
   OverviewResponse,
   Priority,
 } from "@/types/api";
-import { adRows, evaluationCounts } from "./ads";
+import { computeSuggestions } from "./saran";
 import { ctxCan, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, loadContext, type Dataset } from "./dataset";
 import { metaHold } from "./meta-hold";
@@ -28,9 +27,10 @@ import { fmtTime } from "@/domain/format";
 import { overviewProfit } from "./finance/report";
 import { buildTargetDetail } from "./targets";
 
+const ATTENTION = new Set(['budget_exhausted', 'loss_limit', 'hold_scale', 'reduce', 'fatigue']);
 const HIDDEN: Metric<string> = { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" };
 
-function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
+async function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Promise<Priority[]> {
   const out: Priority[] = [];
   const tasks = ds.tasks.length;
   if (tasks > 0 && ctxCan(ctx, "orders.read")) {
@@ -40,16 +40,19 @@ function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
     if (metaHold(ds, st).held) {
       out.push({ kind: "source_stale", title: "Sinkron iklan tertunda", subtitle: "Cek koneksi Meta Ads", tone: "red", href: "/pengaturan" });
     } else {
-      // Evaluasi matang hanya untuk 1–15 Des, apa pun periode yang sedang dilihat.
-      const rows = adRows(ds, ADS_EVAL_RANGE, false);
-      const fatigue = rows.filter((r) => r.evaluation === "fatigue");
-      const n = evaluationCounts(rows).fatigue;
+      // Saran mesin P7 (PRD 17): yang perlu tindakan = pagu habis, batas rugi, tahan scale, turunkan dan fatigue.
+      const run = await computeSuggestions(ctx, ds, st);
+      const attention = run.items
+        .filter((x) => ATTENTION.has(x.suggestion.action))
+        .sort((a, b) => a.suggestion.priority - b.suggestion.priority || Number(b.suggestion.current?.spend ?? 0) - Number(a.suggestion.current?.spend ?? 0));
+      const n = attention.length;
+      const first = attention[0];
       out.push({
         kind: "review_ad",
         title: "Periksa performa iklan",
-        subtitle: n > 0 ? `${n} materi perlu ditinjau` : "Lihat performa semua iklan",
+        subtitle: n > 0 ? `${n} iklan perlu ditinjau: ${first!.suggestion.title.toLowerCase()}` : "Tidak ada peringatan; lihat performa semua iklan",
         tone: "red",
-        href: fatigue[0] ? `/iklan/${fatigue[0].id}` : "/iklan",
+        href: first ? `/iklan/${first.suggestion.ad_id}` : "/iklan",
         count: n,
       });
     }
@@ -131,7 +134,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     // CS tidak punya targets.read: kartu target disembunyikan (null).
     target: ctxCan(ctx, "targets.read") ? await buildTargetDetail(ctx, ds, st) : null,
     top_products: top,
-    priorities: priorities(ctx, ds, st),
+    priorities: await priorities(ctx, ds, st),
     recommendations: { enabled: !stale, reasons: hold.reasons },
     previous_range: p.previous ? { from: dayToDate(p.previous.from), to: dayToDate(p.previous.to), state: prevState } : null,
   };

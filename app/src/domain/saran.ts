@@ -420,5 +420,6 @@ export function suggest(i: SaranInput, p: SaranParams): SaranResult {
   });
 }
 
-/** Satu-satunya tempat menyusun kunci saran yang stabil: aturan, iklan, hari evaluasi. */
-export const suggestionKey = (ruleVersion: string, adId: string, asOfDay: number): string => `${ruleVersion}:${adId}:${dayToDate(asOfDay)}`;
+/** Satu-satunya tempat menyusun kunci saran yang stabil: aturan, iklan, hari evaluasi dan jenis saran. */
+export const suggestionKey = (ruleVersion: string, adId: string, asOfDay: number, action: SaranAction): string =>
+  `${ruleVersion}:${adId}:${dayToDate(asOfDay)}:${action}`;

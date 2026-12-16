@@ -67,7 +67,7 @@ describe("GET /overview", () => {
     expect(o.top_products).toHaveLength(4);
     expect(o.priorities.map((p) => [p.kind, p.href])).toEqual([
       ["open_tasks", "/data?status=pending"],
-      ["review_ad", "/iklan/AD-004"],
+      ["review_ad", "/iklan/AD-006"],
       ["ready_product", "/produk"],
     ]);
     expect(o.priorities[0]!.count).toBe(6);

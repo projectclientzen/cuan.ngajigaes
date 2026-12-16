@@ -4,13 +4,14 @@ import { SquarePen } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
-import { Button, EvaluationBadge, Notice, Panel, PanelSkeleton, Row } from "@/components/ui";
+import { Button, EvaluationBadge, Notice, Panel, PanelSkeleton, Row, SuggestionBadge } from "@/components/ui";
 import { mult, num, pct, rp } from "@/domain/format";
 import type { AdDetailResponse, DecisionRecord } from "@/types/api";
 import { useApi } from "@/features/api";
 import { BackLink } from "@/features/BackLink";
 import { periodLabel, qs, readPeriod, shortDateLabel } from "@/features/period";
 import { LoadError, MetaBanner } from "@/features/ui";
+import { SuggestionPanel } from "@/features/ads/SuggestionPanel";
 import { CHOICE_LABEL, DecisionDialog } from "./DecisionDialog";
 import styles from "./ad.module.css";
 
@@ -41,13 +42,13 @@ export function AdDetailView({ id }: { id: string }) {
         <div className={styles.layout}>
           <Panel pad aria-label="Metrik iklan">
             <div className={styles.top}>
-              <EvaluationBadge evaluation={r.evaluation} />
+              {r.suggestion ? <SuggestionBadge action={r.suggestion.action} /> : <EvaluationBadge evaluation={r.evaluation} />}
               <small>Meta Ads · {r.id}</small>
             </div>
             <div className={styles.rows}>
               {held ? (
                 <Notice tone="amber">Data Meta tertunda. Evaluasi ditahan sampai sinkronisasi selesai.</Notice>
-              ) : (
+              ) : r.suggestion ? null : (
                 <Notice tone={r.evaluation === "fatigue" ? "amber" : "info"}>
                   {r.note ?? (r.paid_orders ? "Tinjau angka ini sebelum menentukan langkah selanjutnya." : "Belanja tetap tercatat walau belum ada order teratribusi.")}
                 </Notice>
@@ -69,7 +70,7 @@ export function AdDetailView({ id }: { id: string }) {
             <Row label="ROAS internal" value={r.roas === null ? "—" : mult(r.roas)} />
             {decision ? (
               <Notice>
-                {`Keputusan tersimpan · ${CHOICE_LABEL[decision.choice]} · ${decision.reason}`}
+                {`Keputusan tersimpan · ${CHOICE_LABEL[decision.choice]}${decision.applied ? " · sudah dilaksanakan manual" : ""} · ${decision.reason}`}
               </Notice>
             ) : null}
             <div className={styles.decide}>
@@ -80,6 +81,7 @@ export function AdDetailView({ id }: { id: string }) {
             </div>
           </Panel>
 
+          {r.suggestion ? <SuggestionPanel s={r.suggestion} /> : null}
           <Panel pad title="Order teratribusi" action={<small>{data.orders_total} order lunas</small>}>
             {data.orders.length === 0 ? (
               <p>Belum ada order lunas teratribusi pada periode ini. Belanja tetap tercatat.</p>
@@ -96,7 +98,7 @@ export function AdDetailView({ id }: { id: string }) {
               </div>
             ) : null}
           </Panel>
-          <DecisionDialog open={open} onClose={() => setOpen(false)} adId={r.id} adName={r.name} today={data.as_of.slice(0, 10)} onSaved={(d) => setSaved(d)} />
+          <DecisionDialog open={open} onClose={() => setOpen(false)} adId={r.id} adName={r.name} today={data.as_of.slice(0, 10)} suggestion={r.suggestion ?? null} pics={data.decision_pics ?? []} onSaved={(d) => setSaved(d)} />
         </div>
       )}
     </>
