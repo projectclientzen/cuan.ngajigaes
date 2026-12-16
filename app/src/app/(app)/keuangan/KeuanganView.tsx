@@ -30,7 +30,7 @@ import { ExpenseDetailDialog, ExpenseDialog } from "@/features/finance/ExpenseDi
 import { moneyText, parseRp, PAYOUT_STATUS, RECON_OUTCOME } from "@/features/finance/format";
 import { ReconcileDialog } from "@/features/finance/ReconcileDialog";
 import { PeriodFilter } from "@/features/PeriodFilter";
-import { qs, readPeriod } from "@/features/period";
+import { periodLabel, qs, readPeriod } from "@/features/period";
 import { LoadError, MetaBanner } from "@/features/ui";
 import styles from "./keuangan.module.css";
 
@@ -46,7 +46,7 @@ const REVALIDATE = ["order", "payment", "refund", "target", "source", "ad", "pro
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const monthName = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1] ?? m}`;
 
-const sub = (from: string, to: string) => `Laporan manajemen · ${from === to ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(to)}`}`;
+const sub = (from: string, to: string) => `Laporan manajemen · ${periodLabel(from, to)}`;
 
 export function KeuanganView() {
   const sp = useSearchParams();

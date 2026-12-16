@@ -29,7 +29,7 @@ test.describe("Keuangan (P3)", () => {
   test("laba rugi memakai angka kontrol, anggaran dan status pembayaran", async ({ page }) => {
     await page.goto("/keuangan");
     await expect(page.getByRole("heading", { level: 1, name: "Keuangan" })).toBeVisible();
-    await expect(page.getByText("Laporan manajemen · 1 Des 2026 – 15 Des 2026")).toBeVisible();
+    await expect(page.getByText("Laporan manajemen · 1 – 15 Des 2026")).toBeVisible();
     const laba = page.getByRole("region", { name: "Laba rugi" });
     const rows: [string, string][] = [
       ["Omzet lunas", "Rp52.007.000"],
