@@ -36,6 +36,10 @@ export const PERMISSIONS = [
   "pipelines.read", // lihat alur, Pantau dan simulasi
   "pipelines.edit", // ubah draf alur (tidak mengaktifkan)
   "pipelines.activate", // aktifkan, jeda, lanjut, batalkan dan kembalikan versi alur
+  "broadcasts.read", // P6: daftar, detail dan hasil broadcast (PRD frontend FE11: pemilik, CS untuk draf)
+  "broadcasts.write", // P6: buat dan ubah draf, tinjau audiens
+  "broadcasts.approve", // P6: setujui, jadwalkan, lanjutkan, pulihkan setelah henti darurat. Hanya pemilik
+  "broadcasts.control", // P6: jeda, batalkan sisa dan henti darurat (menurunkan risiko, jadi CS boleh)
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -44,7 +48,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
   // Marketing: kontak tersamarkan, tanpa keuangan penuh dan tanpa ubah target.
   marketing: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "targets.read", "export.create", "decisions.write", "contacts.read", "pipelines.read"],
   // CS: identitas penuh untuk menindaklanjuti; tanpa keuangan, status bayar atau iklan.
-  cs: ["overview.read", "orders.read", "orders.contact.read", "contacts.read", "crm.write", "pipelines.read", "pipelines.edit"],
+  cs: ["overview.read", "orders.read", "orders.contact.read", "contacts.read", "crm.write", "pipelines.read", "pipelines.edit", "broadcasts.read", "broadcasts.write", "broadcasts.control"],
   // Keuangan: laporan dan target (baca); tidak mengaktifkan alur dan tidak melihat kontak penuh.
   finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "finance.write", "targets.read", "export.create", "orders.mark_paid"],
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
@@ -78,6 +82,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "settings.write": { maxAgeSec: 10 * 60, label: "ubah pengaturan" },
   "access.manage": { maxAgeSec: 10 * 60, label: "kelola akses" },
   "pipelines.activate": { maxAgeSec: 10 * 60, label: "aktifkan atau ubah status alur" },
+  "broadcasts.approve": { maxAgeSec: 10 * 60, label: "setujui atau jadwalkan broadcast" },
   "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
   "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
 };
@@ -87,7 +92,7 @@ export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: s
 }
 
 /** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
-const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate"];
+const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control"];
 
 export function effectivePermissions(role: Role, productRestricted: boolean): Permission[] {
   const all = permissionsOf(role);

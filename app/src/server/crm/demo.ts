@@ -158,6 +158,7 @@ function state(): State {
 
 export function resetDemoCrm(): void {
   g.__ngCrmDemo = undefined;
+  flowMessages = [];
 }
 
 // ---- Peluang dan kepemilikan ----
@@ -277,6 +278,12 @@ function effect(s: State, p: DPipeline, t: DToken, deal: DDeal, e: Effect, now: 
       deal.closedAt = now;
       deal.lossReason = e.lossReason ?? "Ditutup oleh alur";
     }
+  } else if (e.type === "message") {
+    // P6: pesan alur diantrekan ke pengendali kirim (tiruan) oleh jembatan WooWa; di sini hanya dicatat.
+    flowMessages.push({
+      tokenId: t.id, pipelineId: p.id, stepKey: e.stepKey, contactId: c.id, dealId: deal.id, orderId: deal.resultOrder ?? deal.originOrder, purpose: e.purpose,
+      templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, at: now,
+    });
   } else if (e.type === "offer") {
     const origin = deal.resultOrder ?? deal.originOrder;
     if (!origin) return;
@@ -827,6 +834,7 @@ export function optOutContact(ctx: AuthContext, rawId: string, input: z.output<t
     apply(s, p, t, cancelToken(t.state, "OPT_OUT", now), now);
     cancelled++;
   }
+  optOutHook?.(c.id, now);
   const id = detUuid(`task:optout:${c.id}:${s.seq++}`);
   s.tasks.set(id, { id, contactId: c.id, dealId: null, title: "Pesan dihentikan atas permintaan", kind: "optout_note", status: "done", dueAt: null, assigneeId: userUuid(ctx.user.id), note: input.reason, createdAt: now, dedupe: null });
   return { ok: true, marketing_consent: "revoked" as const, identities_revoked: revoked, tokens_cancelled: cancelled };
@@ -929,6 +937,98 @@ export function moveDealStage(ctx: AuthContext, rawId: string, input: z.output<t
   }
   void ctx;
   return { stage: d.stage, changed: true };
+}
+
+// ---- Jembatan ke pengiriman WooWa (P6) ----
+// Menarik pesan yang dihasilkan alur dan menyediakan fakta kontak/order untuk pengendali kirim tiruan. Hanya baca,
+// kecuali revokeContact yang meniru pencabutan izin (STOP) beserta pembatalan token alur.
+
+export interface FlowMessageInfo {
+  tokenId: string; pipelineId: string; stepKey: string; contactId: string; dealId: string; orderId: string | null;
+  purpose: string; templateKey: string; templateVersion: number; offerProductId: string | null; at: Date;
+}
+let flowMessages: FlowMessageInfo[] = [];
+let optOutHook: ((contactId: string, now: Date) => void) | null = null;
+
+export function drainFlowMessages(): FlowMessageInfo[] {
+  const x = flowMessages;
+  flowMessages = [];
+  return x;
+}
+export function setOptOutHook(h: ((contactId: string, now: Date) => void) | null): void {
+  optOutHook = h;
+}
+/** Identitas keadaan CRM demo saat ini; berubah setiap reset. */
+export function crmGeneration(): object {
+  return state();
+}
+
+export function messagingBridge() {
+  const s = state();
+  const productName = (id: string) => s.products.find((p) => p.id === id)?.name ?? "produk";
+  const orderOf = (id: string) => s.orders.find((o) => o.id === id);
+  return {
+    now: () => s.clock,
+    contactIds: (): string[] => [...s.contacts.keys()],
+    nameOf: (id: string) => s.contacts.get(id)?.name ?? "",
+    consentOf: (id: string): Consent => s.contacts.get(id)?.consent ?? "none",
+    productName,
+    productIds: (): string[] => s.products.map((p) => p.id),
+    orderPaid: (id: string, now: Date): boolean => {
+      const o = orderOf(id);
+      return !!o?.paidAt && o.paidAt.getTime() <= now.getTime();
+    },
+    order: (id: string) => {
+      const o = orderOf(id);
+      return o ? { externalId: o.ext, amount: o.total } : null;
+    },
+    owns: (contactId: string, productId: string, now: Date): boolean => ownedSet(s, contactId, now).has(productId),
+    pipelinePaused: (tokenId: string): boolean => {
+      const t = s.tokens.get(tokenId);
+      return t ? s.pipelines.get(t.pipelineId)?.status === "paused" : false;
+    },
+    segment(spec: { bought_product_ids: string[]; target_product_id: string | null; paid_within_days: number | null }, now: Date) {
+      const since = spec.paid_within_days ? now.getTime() - spec.paid_within_days * 86_400_000 : -Infinity;
+      const buyers = new Set<string>();
+      const unpaid = new Set<string>();
+      for (const o of s.orders) {
+        if (o.orderedAt.getTime() > now.getTime()) continue;
+        if (o.paidAt && o.paidAt.getTime() <= now.getTime()) {
+          if (o.paidAt.getTime() >= since && (spec.bought_product_ids.length === 0 || spec.bought_product_ids.includes(o.productId))) buyers.add(o.contactId);
+        } else unpaid.add(o.contactId);
+      }
+      const offerOpen = new Set<string>();
+      for (const d of s.deals.values()) {
+        if (spec.target_product_id && d.targetProduct === spec.target_product_id && !["menang", "hilang"].includes(d.stage)) offerOpen.add(d.contactId);
+      }
+      return [...buyers].map((id) => {
+        const c = s.contacts.get(id)!;
+        let irrelevant: string | null = null;
+        if (c.tags.has("komplain")) irrelevant = "Ada komplain terbuka";
+        else if (unpaid.has(id)) irrelevant = "Ada pembayaran yang menunggu";
+        else if (offerOpen.has(id)) irrelevant = "Penawaran produk ini sedang berjalan";
+        return { contactId: id, name: c.name, consent: c.consent, ownsTarget: spec.target_product_id ? ownedSet(s, id, now).has(spec.target_product_id) : false, irrelevant };
+      });
+    },
+    /** Cabut izin promosi dan batalkan token alur yang masih bisa mengirim pesan. Mengembalikan jumlah token dibatalkan. */
+    revokeContact(contactId: string, source: string, now: Date): number {
+      const c = s.contacts.get(contactId);
+      if (!c) return 0;
+      if (c.consent !== "revoked") {
+        c.log.push({ id: detUuid(`consent:${c.id}:${s.seq++}`), purpose: "marketing", status: "revoked", source, hasProof: true, at: now });
+        c.consent = "revoked";
+      }
+      let cancelled = 0;
+      for (const t of s.tokens.values()) {
+        if (t.contactId !== c.id || isTerminal(t.state)) continue;
+        const p = s.pipelines.get(t.pipelineId)!;
+        if (reachableMessages(graphOf(versionOf(p, t.workflowId)), t.state.stepKey).length === 0) continue;
+        apply(s, p, t, cancelToken(t.state, "OPT_OUT", now), now);
+        cancelled++;
+      }
+      return cancelled;
+    },
+  };
 }
 
 // ---- Kontrol jam demo ----
