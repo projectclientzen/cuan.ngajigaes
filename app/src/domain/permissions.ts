@@ -31,15 +31,20 @@ export const PERMISSIONS = [
   "experiments.read", // P3
   "experiments.write", // P3: buat, ubah, mulai, jeda, simpulkan eksperimen
   "finance.write", // catat biaya, ubah HPP, catat rekonsiliasi pencairan (P3 Keuangan)
+  "contacts.read", // daftar dan profil kontak (identitas mengikuti orders.contact.*)
+  "crm.write", // hentikan pesan, tag, tugas dan tahap manual
+  "pipelines.read", // lihat alur, Pantau dan simulasi
+  "pipelines.edit", // ubah draf alur (tidak mengaktifkan)
+  "pipelines.activate", // aktifkan, jeda, lanjut, batalkan dan kembalikan versi alur
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const GRANTS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
   // Marketing: kontak tersamarkan, tanpa keuangan penuh dan tanpa ubah target.
-  marketing: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "targets.read", "export.create", "decisions.write"],
+  marketing: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "targets.read", "export.create", "decisions.write", "contacts.read", "pipelines.read"],
   // CS: identitas penuh untuk menindaklanjuti; tanpa keuangan, status bayar atau iklan.
-  cs: ["overview.read", "orders.read", "orders.contact.read"],
+  cs: ["overview.read", "orders.read", "orders.contact.read", "contacts.read", "crm.write", "pipelines.read", "pipelines.edit"],
   // Keuangan: laporan dan target (baca); tidak mengaktifkan alur dan tidak melihat kontak penuh.
   finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "finance.write", "targets.read", "export.create", "orders.mark_paid"],
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
@@ -72,6 +77,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "export.create": { maxAgeSec: 15 * 60, label: "ekspor data" },
   "settings.write": { maxAgeSec: 10 * 60, label: "ubah pengaturan" },
   "access.manage": { maxAgeSec: 10 * 60, label: "kelola akses" },
+  "pipelines.activate": { maxAgeSec: 10 * 60, label: "aktifkan atau ubah status alur" },
   "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
   "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
 };
@@ -81,7 +87,7 @@ export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: s
 }
 
 /** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
-const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control"];
+const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate"];
 
 export function effectivePermissions(role: Role, productRestricted: boolean): Permission[] {
   const all = permissionsOf(role);
