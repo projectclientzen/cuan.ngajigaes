@@ -6,7 +6,7 @@ import type { Metric } from "@/types/api";
 import { auditBestEffort } from "../audit";
 import { ctxCan, errorJson, guardStoreInput, type AuthContext } from "../auth";
 import { parseBody, parsePeriod } from "../params";
-import { buildProductRow, loadProduk, ownerNames, productFacts } from "./context";
+import { buildProductRow, loadProduk, ownerNames, productCostFacts, productFacts } from "./context";
 import { getExperiments } from "./experiments";
 import type { ExperimentListResponse } from "@/types/produk";
 
@@ -54,15 +54,16 @@ export async function exportProducts(ctx: AuthContext, req: Request): Promise<Re
   const p = await loadProduk(ctx);
   const names = await ownerNames(p);
   const facts = productFacts(p, period.value.range);
+  const costs = await productCostFacts(p, period.value.range);
   const rows: ProductRow[] = p.metas
     .filter((m) => p.visible.has(m.index))
-    .map((m) => buildProductRow(p, m, facts.get(m.index), names))
+    .map((m) => buildProductRow(p, m, facts.get(m.index), names, costs))
     .filter((r) => tabMatches(tab.data, r.stage, r.testing));
   const { from, to } = period.value;
   const head = [
     `# Cakupan: produk ${from} s.d. ${to}, tab ${tab.data} · toko ${ctx.storeId}`,
     `# Waktu data: ${p.now}`,
-    `# Status Meta: ${p.st.metaStale ? "tertunda" : "normal"}`,
+    `# Status Meta: ${p.metaHeld ? "tertunda" : "normal"}`,
     `# Data simulasi: ${ctx.simulation ? "ya" : "tidak"}`,
   ].map(clean);
   const out: CsvCell[][] = [

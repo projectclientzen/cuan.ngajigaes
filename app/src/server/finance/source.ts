@@ -116,10 +116,26 @@ export type ReconcileResult =
   | { ok: true; difference: number }
   | { ok: false; code: "NOT_FOUND" | "NOT_RECEIVED" | "OUTCOME_MISMATCH"; difference?: number };
 
+/** HPP satu produk pada rentang: seluruh versi, nilai barang terjual dan baris item yang HPP-nya kosong. */
+export interface ProductCostFacts {
+  /** Urut efektif menurun. */
+  versions: CostVersion[];
+  /** HPP barang terjual (order lunas pada rentang), dihitung per order menurut versi pada tanggal bayar. */
+  cogs: number;
+  /** Baris item lunas pada rentang yang tidak punya HPP. cogs hanya memuat baris yang HPP-nya diketahui. */
+  missing_items: number;
+}
+
 export interface FinanceSource {
   /** Agregat harian per order → hari. `adSpend` selalu null di sini; belanja iklan diisi oleh lapisan layanan. */
   daily(ctx: AuthContext, from: IsoDate, to: IsoDate): Promise<DayAgg[]>;
   missingCosts(ctx: AuthContext, from: IsoDate, to: IsoDate): Promise<MissingCost[]>;
+  /**
+   * HPP per produk (kunci: indeks produk pada dataset = urutan katalog toko). Setiap order dibebankan seluruhnya
+   * ke produk item pertamanya, aturan yang sama dengan omzet per produk, sehingga jumlah semua produk = HPP laporan.
+   * Semua produk toko ikut, juga yang tanpa penjualan. Pemanggil wajib menahan hasilnya untuk peran tanpa finance.read.
+   */
+  productCosts(ctx: AuthContext, from: IsoDate, to: IsoDate): Promise<Map<number, ProductCostFacts>>;
   expenses(ctx: AuthContext, q: ExpenseQuery): Promise<{ rows: ExpenseRow[]; total: number; sum: number }>;
   createExpense(ctx: AuthContext, input: ExpenseInput): Promise<CreateExpenseResult>;
   voidExpense(ctx: AuthContext, id: string, reason: string): Promise<VoidResult>;

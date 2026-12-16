@@ -128,7 +128,9 @@ describe("GET /products/{id}", () => {
     expect(d.bundle.lines.map((l) => l.component_id)).toEqual(["product-3", "product-5"]);
     expect(d.checklist.map((c) => c.key)).toEqual(["mapped", "price", "hpp", "landing", "payment", "delivery", "materials"]);
     expect(d.checklist_complete).toBe(true);
-    expect(d.cost.history_state).toBe("pending_finance");
+    expect(d.cost.source).toBe("finance");
+    expect(d.cost.versions?.length).toBe(1);
+    expect(d.cost.current_id).toBe("sim-cost-2");
     expect(d.bundle.unit_cost.value).toBe("24000");
     expect(d.recent_orders.length).toBeGreaterThan(0);
     const p3 = await detailP("product-3");
@@ -206,7 +208,7 @@ describe("eksperimen: baca", () => {
   it("daftar, filter status dan produk, dana tes", async () => {
     const l = await body<ExperimentListResponse>(await getExperiments(get("/experiments")));
     expect(l.counts).toEqual({ all: 5, draft: 1, running: 3, paused: 0, concluded: 1, cancelled: 0 });
-    expect(l.funds).toEqual({ budget: "24000000", reserved: "10000000", available: "14000000" });
+    expect(l.funds).toEqual({ budget: "24000000", reserved: "10000000", available: "14000000", source: "spend_limit" });
     expect(l.can_create).toBe(true);
     const run = await body<ExperimentListResponse>(await getExperiments(get("/experiments?status=running")));
     expect(run.rows.map((r) => r.id)).toEqual(["EXP-001", "EXP-002", "EXP-003"]);
@@ -225,7 +227,7 @@ describe("eksperimen: baca", () => {
     expect(d.results.evidence).toMatchObject({ min_orders: 20, min_days: 7 });
     expect(d.results.capacity).toMatchObject({ limit: 150, full: false });
     expect(d.results.window).toEqual({ from: "2026-12-01", to: "2026-12-15" });
-    expect(d.funds).toEqual({ budget: "24000000", reserved: "10000000", available: "14000000" });
+    expect(d.funds).toEqual({ budget: "24000000", reserved: "10000000", available: "14000000", source: "spend_limit" });
     expect(d.allowed_actions).toEqual(["pause", "conclude", "cancel"]);
     const done = await detailE("EXP-004");
     expect(done.experiment.verdict).toBe("pass");
@@ -344,7 +346,7 @@ describe("eksperimen: tindakan", () => {
     expect(sa.status).toBe(200);
     const da = await body<ExperimentDetailResponse>(sa);
     expect(da.experiment).toMatchObject({ status: "running", revision: 2, starts_on: "2026-12-15" });
-    expect(da.funds).toEqual({ budget: "24000000", reserved: "19000000", available: "5000000" });
+    expect(da.funds).toEqual({ budget: "24000000", reserved: "19000000", available: "5000000", source: "spend_limit" });
     const sb = await doAct(b.experiment.id, "start", { revision: 1 });
     expect(sb.status).toBe(409);
     expect((await body<ApiError>(sb)).error.code).toBe("FUNDS");

@@ -8,7 +8,7 @@ import { audit } from "../audit";
 import { appendOutbox } from "../db/outbox";
 import { getPool } from "../db/pool";
 import { maybeOne, pgCode, rows, toSafeInt, withTx, type Queryable } from "../db/tx";
-import type { CostRow, CostVersion, ExpenseRow, FinanceSource, FundsView, PayoutRow, TopupRow } from "./source";
+import type { CostRow, CostVersion, ExpenseRow, FinanceSource, FundsView, PayoutRow, ProductCostFacts, TopupRow } from "./source";
 
 const WIB = "Asia/Jakarta";
 
@@ -208,6 +208,45 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
         [store, from, to],
       );
       return r;
+    },
+
+    async productCosts(ctx, from, to) {
+      const store = await storeOf(ctx, db());
+      // Urutan katalog sama dengan Repository.getProducts, sehingga indeks di sini = ID produk di API.
+      const prods = await rows<{ id: string }>(
+        db(),
+        `select pm.product_id as id from product_map pm where pm.store_id = $1 order by length(pm.external_variant_id), pm.external_variant_id`,
+        [store],
+      );
+      const [vs, sold] = await Promise.all([
+        versionsOf(db(), prods.map((p) => p.id)),
+        rows<{ product_id: string | null; cogs: string; missing: number }>(
+          db(),
+          // Per order dulu (satu baris per order), lalu dibebankan ke produk item pertama (urutan external_line),
+          // aturan yang sama dengan Repository.getOrders. Tidak ada fan-out dari order_items.
+          `with ord as (
+             select o.id, o.paid_at from orders o where o.store_id = $1 and o.paid_on between $2::date and $3::date
+           ), per_order as (
+             select o.id,
+                    (select i0.product_id from order_items i0 where i0.order_id = o.id order by i0.external_line limit 1) as product_id,
+                    coalesce(sum(i.qty * x.cost) filter (where x.cost is not null), 0)::int8 as cost,
+                    (count(*) filter (where i.id is not null and x.cost is null))::int as missing
+               from ord o
+               left join order_items i on i.order_id = o.id
+               left join lateral (select ${ROW_COST} as cost) x on true
+              group by o.id
+           )
+           select product_id, coalesce(sum(cost), 0)::int8 as cogs, coalesce(sum(missing), 0)::int as missing from per_order group by product_id`,
+          [store, from, to],
+        ),
+      ]);
+      const by = new Map(sold.filter((r) => r.product_id !== null).map((r) => [r.product_id!, r]));
+      const out = new Map<number, ProductCostFacts>();
+      prods.forEach((p, i) => {
+        const r = by.get(p.id);
+        out.set(i, { versions: vs.get(p.id) ?? [], cogs: r ? toSafeInt(r.cogs) : 0, missing_items: r?.missing ?? 0 });
+      });
+      return out;
     },
 
     async expenses(ctx, q) {

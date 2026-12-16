@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { dayToDate, money, type ResolvedPeriod } from "@/domain/metrics";
+import type { Metric, Money } from "@/types/api";
 import {
   allowedSalesTargets,
   checklistItems,
-  effectiveUnitCost,
   isOpen,
   parseProductId,
   planProductPatch,
@@ -15,8 +15,9 @@ import {
 import { PRODUCT_TABS, type ProductDetailResponse, type ProductListResponse, type ProductPatchRequest, type ProductTab, type UnmappedResponse } from "@/types/produk";
 import { ctxCan, errorJson, json, type AuthContext } from "../auth";
 import { buildEnvelope } from "../dataset";
+import { getFinanceSource } from "../finance/source";
 import { parseBody, parsePeriod, queryObject, unprocessable } from "../params";
-import { buildProductRow, loadProduk, ownerNames, productFacts, isRestricted, type ProdukContext } from "./context";
+import { buildProductRow, loadProduk, ownerNames, productCostFacts, productFacts, isRestricted, currentCost, type ProdukContext } from "./context";
 
 const tabSchema = z.enum(PRODUCT_TABS);
 
@@ -25,7 +26,7 @@ function filtersOf(p: ResolvedPeriod) {
 }
 
 function recommendations(p: ProdukContext) {
-  return { enabled: !p.st.metaStale, reasons: p.st.metaStale ? ["META_STALE"] : [] };
+  return { enabled: !p.metaHeld, reasons: p.metaReasons };
 }
 
 async function unmappedSummary(p: ProdukContext) {
@@ -43,7 +44,8 @@ export async function getProducts(ctx: AuthContext, url: URL): Promise<Response>
   const p = await loadProduk(ctx);
   const names = await ownerNames(p);
   const facts = productFacts(p, period.value.range);
-  const all = p.metas.filter((m) => p.visible.has(m.index)).map((m) => buildProductRow(p, m, facts.get(m.index), names));
+  const costs = await productCostFacts(p, period.value.range);
+  const all = p.metas.filter((m) => p.visible.has(m.index)).map((m) => buildProductRow(p, m, facts.get(m.index), names, costs));
   const counts = Object.fromEntries(PRODUCT_TABS.map((t) => [t, all.filter((r) => tabMatches(t, r.stage, r.testing)).length])) as Record<ProductTab, number>;
   // Urut omzet menurun seperti desain acuan; seri mengikuti urutan katalog.
   const rows = all.filter((r) => tabMatches(tab.data, r.stage, r.testing)).sort((a, b) => Number(b.paid_revenue) - Number(a.paid_revenue));
@@ -59,27 +61,42 @@ export async function getProducts(ctx: AuthContext, url: URL): Promise<Response>
   return json(body);
 }
 
-function derivedFor(p: ProdukContext, price: number): Derived {
-  return { mapped: true, price: price > 0, hpp: p.ds.finance.unitCost > 0 };
+/** Cek kesiapan "HPP": ada versi HPP yang berlaku hari ini (Rp0 yang dikonfirmasi keuangan juga sah). Tanpa finance.read, dinilai dari keuangan tanpa membuka angkanya. */
+async function derivedFor(p: ProdukContext, index: number, price: number): Promise<Derived> {
+  const costs = await getFinanceSource().productCosts(p.ctx, p.today, p.today);
+  return { mapped: true, price: price > 0, hpp: currentCost(costs.get(index)?.versions ?? [], p.today) !== null };
 }
 
 async function detail(p: ProdukContext, meta: ProductMeta, period: ResolvedPeriod): Promise<ProductDetailResponse> {
   const { ctx } = p;
   const names = await ownerNames(p);
   const facts = productFacts(p, period.range);
-  const row = buildProductRow(p, meta, facts.get(meta.index), names);
+  const costs = await productCostFacts(p, period.range);
+  const row = buildProductRow(p, meta, facts.get(meta.index), names, costs);
   const price = Number(row.price);
-  const items = checklistItems(meta, derivedFor(p, price));
+  const derived = await derivedFor(p, meta.index, price);
+  const items = checklistItems(meta, derived);
   const complete = items.every((i) => i.done);
   const canWrite = ctxCan(ctx, "products.write") && p.visible.has(meta.index);
-  const unitCosts = () => p.ds.finance.unitCost;
+  const canCost = ctxCan(ctx, "finance.read");
+  // HPP bundel = jumlah HPP komponen yang berlaku hari ini (pembanding). Satu komponen tanpa versi = tidak tersedia.
+  const bundleCost = (): Metric<Money> => {
+    if (!canCost || !costs) return { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" };
+    let sum = 0;
+    for (const l of meta.bundle) {
+      const v = currentCost(costs.get(l.componentIndex)?.versions ?? [], p.today);
+      if (!v) return { value: null, state: "unavailable", reason: "COST_MISSING" };
+      sum += v.unit_cost * l.quantity;
+    }
+    return { value: money(sum), state: "complete" };
+  };
+  const ownCost = canCost ? (costs?.get(meta.index) ?? null) : null;
   const bundleLines = meta.bundle
     .filter((l) => p.visible.has(l.componentIndex))
     .map((l) => ({ component_id: productApiId(l.componentIndex), name: p.ds.productById.get(l.componentIndex)?.name ?? "Produk", quantity: l.quantity }));
   const usedIn = p.metas
     .filter((m) => p.visible.has(m.index) && m.bundle.some((l) => l.componentIndex === meta.index))
     .map((m) => ({ id: productApiId(m.index), name: p.ds.productById.get(m.index)?.name ?? m.sku }));
-  const canCost = ctxCan(ctx, "finance.read");
   const open = p.experiments.filter((e) => e.productIndex === meta.index && isOpen(e.status)).length;
 
   const held: Record<string, string> = {};
@@ -102,14 +119,14 @@ async function detail(p: ProdukContext, meta: ProductMeta, period: ResolvedPerio
     bundle: {
       lines: bundleLines,
       used_in: usedIn,
-      unit_cost: canCost
-        ? { value: money(effectiveUnitCost(p.ds.finance.unitCost, meta.bundle, unitCosts)), state: "complete" }
-        : { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" },
+      unit_cost: bundleCost(),
     },
     cost: {
       unit_cost: row.unit_cost,
-      source: "simulation",
-      history_state: "pending_finance",
+      source: "finance",
+      simulated: ctx.simulation,
+      versions: ownCost ? ownCost.versions.map((v) => ({ id: v.id, effective_at: v.effective_at, unit_cost: money(v.unit_cost), zero_confirmed: v.zero_confirmed, reason: v.reason })) : null,
+      current_id: ownCost ? (currentCost(ownCost.versions, p.today)?.id ?? null) : null,
     },
     experiments: p.experiments
       .filter((e) => e.productIndex === meta.index && ctxCan(ctx, "experiments.read"))
@@ -187,7 +204,7 @@ export async function patchProduct(ctx: AuthContext, id: string, req: Request): 
       bundle: b.bundle?.map((l) => ({ componentIndex: parseProductId(l.component_id) ?? -1, quantity: l.quantity })),
     },
     {
-      derived: derivedFor(p, p.ds.productById.get(meta.index)?.price ?? 0),
+      derived: await derivedFor(p, meta.index, p.ds.productById.get(meta.index)?.price ?? 0),
       openExperiments: p.experiments.filter((e) => e.productIndex === meta.index && isOpen(e.status)).length,
       all: p.metas,
       knownIndexes: new Set([...p.visible].filter((i) => i !== meta.index)),
