@@ -13,6 +13,7 @@ const schema = z.object({
   MFA_ENCRYPTION_KEY: z.string().optional(),
   WOOWA_SEND_ENABLED: flag,
   CONNECTORS_ENABLED: flag,
+  RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: z.string().optional(),
 });
 
 export type AppMode = "demo" | "test" | "live";
@@ -29,6 +30,8 @@ export interface Env {
   woowaSendEnabled: boolean;
   /** Selalu false di demo/test walau flag true. */
   connectorsEnabled: boolean;
+  /** Batas usia (jam sejak paid_at) agar order hasil rekonsiliasi masih mendapat job pascapembelian. Bawaan 24. */
+  reconcilePostpurchaseMaxAgeHours: number;
 }
 
 const g = globalThis as { __ngDevSecret?: string };
@@ -73,6 +76,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   const sessionSecret = secret || (g.__ngDevSecret ??= randomBytes(32).toString("base64"));
   const simulation = mode !== "live";
   const mfaKey = parseMfaKey(e.MFA_ENCRYPTION_KEY, sessionSecret);
+  const ageRaw = e.RECONCILE_POSTPURCHASE_MAX_AGE_HOURS?.trim();
+  const maxAge = ageRaw ? Number(ageRaw) : 24;
+  if (!Number.isFinite(maxAge) || maxAge <= 0 || maxAge > 24 * 30) {
+    throw new Error("RECONCILE_POSTPURCHASE_MAX_AGE_HOURS harus angka lebih dari 0 dan paling banyak 720.");
+  }
   return {
     mode,
     simulation,
@@ -81,6 +89,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     mfaKey,
     woowaSendEnabled: simulation ? false : e.WOOWA_SEND_ENABLED,
     connectorsEnabled: simulation ? false : e.CONNECTORS_ENABLED,
+    reconcilePostpurchaseMaxAgeHours: maxAge,
   };
 }
 
