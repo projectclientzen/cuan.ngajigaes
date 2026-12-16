@@ -1,30 +1,102 @@
 {
-  "headline": "Preview NgajiGaes",
-  "sub": "Layar dari aplikasi yang sedang dibangun. Diperbarui setiap kali hasil agen lolos tinjauan dan digabung. P0 sampai P2 selesai; layar kosong masih dikerjakan agen.",
-  "labels": {"done": "Selesai", "run": "Dikerjakan", "todo": "Belum mulai", "wait": "Menunggu"},
-  "screens": {
-    "masuk": {"st": "done", "note": "P0 + login sandi/MFA P2"},
-    "ringkasan": {"st": "done", "note": "P1"},
-    "keuangan": {"st": "run", "note": "Agen B (P3)"},
-    "target": {"st": "done", "note": "P1, revisi target oleh Agen B"},
-    "produk": {"st": "run", "note": "Agen C (P3)"},
-    "iklan": {"st": "done", "note": "P1, data Meta oleh Agen D (P4)"},
-    "kontak": {"st": "run", "note": "Agen E (P5)"},
-    "pipeline": {"st": "run", "note": "Agen E (P5)"},
-    "broadcast": {"st": "wait", "note": "P6, menunggu P5"},
-    "data": {"st": "done", "note": "P1"},
-    "order": {"st": "done", "note": "P1"},
-    "pengaturan": {"st": "done", "note": "P1"}
+ "headline": "Preview NgajiGaes",
+ "sub": "Layar dari aplikasi yang sedang dibangun. Diperbarui setiap kali hasil agen lolos tinjauan dan digabung. P0 sampai P2 selesai; layar kosong masih dikerjakan agen.",
+ "labels": {
+  "done": "Selesai",
+  "run": "Dikerjakan",
+  "todo": "Belum mulai",
+  "wait": "Menunggu"
+ },
+ "screens": {
+  "masuk": {
+   "st": "done",
+   "note": "P0 + login sandi/MFA P2"
   },
-  "agents": [
-    {"n": "A", "t": "P2 penutup (U12, U15)", "st": "done"},
-    {"n": "B", "t": "P3 Keuangan + target", "st": "run"},
-    {"n": "C", "t": "P3 Produk + eksperimen", "st": "run"},
-    {"n": "D", "t": "P4 Meta (simulasi)", "st": "run"},
-    {"n": "E", "t": "P5 CRM + pipeline", "st": "run"},
-    {"n": "F", "t": "Pesan order rekonsiliasi", "st": "run"}
-  ],
-  "log": [
-    {"w": "16 Des 08.05 WIB", "t": "Galeri dibuat dari commit 6f27414: P0, P1, P2 selesai. Agen A digabung."}
-  ]
+  "ringkasan": {
+   "st": "done",
+   "note": "P1"
+  },
+  "keuangan": {
+   "st": "run",
+   "note": "Agen B (P3)"
+  },
+  "target": {
+   "st": "done",
+   "note": "P1, revisi target oleh Agen B"
+  },
+  "produk": {
+   "st": "run",
+   "note": "Agen C (P3)"
+  },
+  "iklan": {
+   "st": "done",
+   "note": "P1, data Meta oleh Agen D (P4)"
+  },
+  "kontak": {
+   "st": "run",
+   "note": "Agen E (P5)"
+  },
+  "pipeline": {
+   "st": "run",
+   "note": "Agen E (P5)"
+  },
+  "broadcast": {
+   "st": "wait",
+   "note": "P6, menunggu P5"
+  },
+  "data": {
+   "st": "done",
+   "note": "P1"
+  },
+  "order": {
+   "st": "done",
+   "note": "P1"
+  },
+  "pengaturan": {
+   "st": "done",
+   "note": "P1"
+  }
+ },
+ "agents": [
+  {
+   "n": "A",
+   "t": "P2 penutup (U12, U15)",
+   "st": "done"
+  },
+  {
+   "n": "B",
+   "t": "P3 Keuangan + target",
+   "st": "run"
+  },
+  {
+   "n": "C",
+   "t": "P3 Produk + eksperimen",
+   "st": "run"
+  },
+  {
+   "n": "D",
+   "t": "P4 Meta (simulasi)",
+   "st": "run"
+  },
+  {
+   "n": "E",
+   "t": "P5 CRM + pipeline",
+   "st": "run"
+  },
+  {
+   "n": "F",
+   "t": "Pesan order rekonsiliasi",
+   "st": "done"
+  }
+ ],
+ "log": [
+  {
+   "w": "16 Des 08.10 WIB",
+   "t": "Agen F digabung: order hasil rekonsiliasi dapat satu pesan pascapembelian bila dibayar ≤24 jam lalu. Tidak ada perubahan layar."
+  },
+  {
+   "w": "16 Des 08.05 WIB",
+   "t": "Galeri dibuat dari commit 6f27414: P0, P1, P2 selesai. Agen A digabung."
+  }
+ ]
 }
