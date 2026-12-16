@@ -83,7 +83,7 @@ create table flow_history (
   result     text not null,
   reason     text,
   detail     jsonb not null default '{}'::jsonb check (jsonb_typeof(detail) = 'object'),
-  recorded_at timestamptz not null default now(),
+  recorded_at timestamptz not null default clock_timestamp(),   -- urutan baris dalam satu transaksi tetap terbaca
   foreign key (store_id, token_id) references flow_tokens (store_id, id),
   check (left_at >= entered_at)
 );

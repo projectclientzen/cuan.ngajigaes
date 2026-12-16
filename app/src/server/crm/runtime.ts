@@ -452,6 +452,32 @@ export async function syncDealPayments(tx: Queryable, storeUuid: string, now: Da
   return r.length;
 }
 
+/** Hubungkan intent yang sudah menjadi order ke peluangnya (order hasil). Tidak mengubah status bayar; menang tetap lewat paid_at. */
+export async function linkIntentOrders(tx: Queryable, storeUuid: string, now: Date): Promise<number> {
+  const r = await rows<{ id: string; prev: string; next: string }>(
+    tx,
+    `with t as (
+       select d.id, d.stage as prev, o.id as order_id from deals d join orders o on o.store_id = d.store_id and o.intent_id = d.intent_id
+        where d.store_id = $1 and d.kind = 'acquisition' and d.result_order_id is null and d.intent_id is not null
+          and not exists (select 1 from deals x where x.result_order_id = o.id) for update of d
+     ), u as (
+       update deals d set result_order_id = t.order_id,
+              stage = case when d.stage in ('prospek', 'checkout_aktif', 'checkout_terhenti') then 'menunggu_bayar' else d.stage end
+         from t where d.id = t.id returning d.id, t.prev, d.stage as next
+     ) select id, prev, next from u`,
+    [storeUuid],
+  );
+  for (const d of r) {
+    if (d.prev !== d.next) {
+      await tx.query(
+        "insert into stage_history (store_id, deal_id, source, previous_stage, next_stage, changed_at, reason) values ($1, $2, 'event', $3, $4, $5, 'Checkout menjadi order')",
+        [storeUuid, d.id, d.prev, d.next, now],
+      );
+    }
+  }
+  return r.length;
+}
+
 // ---- Penemuan pemicu dan putaran pekerja ----
 
 interface ActivePipeline {
@@ -564,6 +590,7 @@ export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise
     }
   }
 
+  await withTx((tx) => linkIntentOrders(tx, storeUuid, now), pool);
   stats.dealsWon = await withTx((tx) => syncDealPayments(tx, storeUuid, now), pool);
 
   const due = await rows<{ id: string }>(
