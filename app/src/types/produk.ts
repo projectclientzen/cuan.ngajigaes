@@ -52,7 +52,13 @@ export interface ProductRow {
 export interface UnmappedSummary {
   variants: number;
   lines: number;
+  /** Nilai seluruh baris item tanpa produk (semua status order, seluruh waktu). */
   value: Money;
+  /**
+   * Omzet lunas pada periode dari order yang item pertamanya belum terpetakan. Tidak ada di omzet per produk, tetap ada di omzet toko:
+   * jumlah paid_revenue semua produk + nilai ini = omzet lunas toko pada periode yang sama.
+   */
+  paid_revenue: Money;
 }
 
 export interface ProductListResponse extends Envelope {
@@ -100,8 +106,11 @@ export interface ProductDetailResponse extends Envelope {
   checklist: ChecklistItem[];
   checklist_complete: boolean;
   bundle: { lines: BundleLine[]; used_in: { id: string; name: string }[]; unit_cost: Metric<Money> };
-  /** Riwayat HPP berversi dikerjakan alur keuangan; sampai tersedia, tampilkan nilai simulasi apa adanya. */
-  cost: { unit_cost: Metric<Money>; source: "simulation"; history_state: "pending_finance" };
+  /**
+   * HPP berversi milik keuangan. `versions` menurun menurut berlaku; null untuk peran tanpa finance.read
+   * (alasan FORBIDDEN_FIELD pada unit_cost). `simulated` true pada mode demo (nilai simulasi seragam).
+   */
+  cost: { unit_cost: Metric<Money>; source: "finance"; simulated: boolean; versions: CostVersionRef[] | null; current_id: string | null };
   experiments: ProductExperimentRef[];
   recent_orders: ProductOrderRef[];
   /** Pengguna yang boleh dijadikan PIC. null bila peran tidak boleh mengubahnya. */
@@ -182,9 +191,20 @@ export interface ExperimentSummary {
   revision: number;
 }
 
+export interface CostVersionRef {
+  id: string;
+  /** ISO dengan offset WIB. */
+  effective_at: string;
+  unit_cost: Money;
+  zero_confirmed: boolean;
+  reason: string | null;
+}
+
 export interface ExperimentFunds {
-  /** Pagu belanja iklan bulanan (sumber sementara: pagu simulasi). */
+  /** Pagu dana tes bulan berjalan dari rencana bulanan keuangan. */
   budget: Money;
+  /** Asal angka pagu: pagu dana tes, pagu iklan (cadangan bila dana tes belum diatur) atau belum diatur (nol). */
+  source: "test_limit" | "spend_limit" | "none";
   /** Jumlah spend_cap eksperimen running/paused. */
   reserved: Money;
   /** budget − reserved. Bisa negatif bila pagu diturunkan setelah komitmen. */

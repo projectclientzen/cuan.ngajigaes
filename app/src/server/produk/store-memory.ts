@@ -1,7 +1,7 @@
 // Store memori untuk mode demo (tanpa PostgreSQL). State per toko, hilang saat proses restart.
 import { randomUUID } from "node:crypto";
 import { DEMO_USERS } from "@/demo/users";
-import { SEED_CHECKLIST, SEED_EXPERIMENTS, SEED_PRODUCTS, SEED_UNMAPPED_DEMO } from "@/demo/produk-seed";
+import { SEED_CHECKLIST, SEED_EXPERIMENTS, SEED_PRODUCTS } from "@/demo/produk-seed";
 import { DEFAULT_MIN_EVIDENCE, isOpen, nextExperimentCode, type ExperimentRecord, type ProductMeta } from "@/domain/produk";
 import { publishFixtureChange } from "@/server/live";
 import { getRepository } from "@/server/repo";
@@ -182,7 +182,9 @@ export function createMemoryStore(): ProdukStore {
 
     async listUnmapped(s): Promise<UnmappedRow[]> {
       await state(s);
-      return SEED_UNMAPPED_DEMO.map((u) => ({ ...u }));
+      // Dataset demo tidak punya baris tanpa produk: semua order sudah terpetakan, jadi tidak ada yang menunggu.
+      // (Daftar karangan sebelumnya membuat omzet per produk + belum terpetakan tidak sama dengan omzet toko.)
+      return [];
     },
 
     async owners() {

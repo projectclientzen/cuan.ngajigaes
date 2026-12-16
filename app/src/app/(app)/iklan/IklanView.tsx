@@ -7,6 +7,7 @@ import { fmtTime, mult, num, pct, rp } from "@/domain/format";
 import type { AdInsightRow, AdLevel, AdsInsightsResponse } from "@/types/api";
 import { useApi } from "@/features/api";
 import { DEFAULT_FROM, DEFAULT_TO } from "@/features/constants";
+import { CsvImportPanel } from "@/features/ads/CsvImport";
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
@@ -128,6 +129,7 @@ export function IklanView() {
               ) : null}
             </Panel>
           ) : null}
+          {sync ? <CsvImportPanel className={styles.panel} /> : null}
           {sync ? <Tabs label="Tingkat laporan" items={LEVELS.map((l) => ({ value: l.value, label: l.label, href: tabHref(l.value) }))} value={level} className={styles.levelTabs} /> : null}
           <Panel
             title={level === "ad" ? "Performa per iklan" : `Performa per ${LEVELS.find((l) => l.value === level)!.label.toLowerCase()}`}

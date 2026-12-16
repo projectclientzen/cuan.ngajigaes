@@ -70,7 +70,7 @@ export function ProductDetailView({ id }: { id: string }) {
                 <Row label="Status jual" value={SALES_LABEL[p.sales_status]} />
                 <Row label="Kesiapan" sub={data.checklist_complete ? "Cek kesiapan lengkap" : "Cek kesiapan belum lengkap"} value={p.readiness === "ready" ? "Siap" : "Draf"} />
                 <Row label="Harga jual" value={rp(Number(p.price))} />
-                <Row label="HPP berlaku" sub="Nilai simulasi" value={<MetricValue m={p.unit_cost} />} />
+                <Row label="HPP berlaku" sub={data.cost.simulated ? "Versi dari keuangan (nilai simulasi)" : "Versi dari keuangan"} value={<MetricValue m={p.unit_cost} />} />
                 <Row label="Omzet lunas" sub={`${num(p.units)} unit terjual`} value={rp(Number(p.paid_revenue))} href={data.links.orders + (custom ? `&from=${from}&to=${to}&status=paid` : "&status=paid")} />
                 <Row label="Belanja iklan" value={<MetricValue m={p.spend} />} href={data.links.ads ?? undefined} />
                 <Row label="Kontribusi" sub="Omzet − HPP − biaya transaksi − belanja" value={<MetricValue m={p.contribution} />} variant="subtotal" />
@@ -104,7 +104,7 @@ export function ProductDetailView({ id }: { id: string }) {
                   {data.bundle.lines.map((l) => (
                     <Row key={l.component_id} label={l.name} sub={`${l.quantity} unit per bundel`} value={`× ${l.quantity}`} href={`/produk/${l.component_id}`} />
                   ))}
-                  <Row label="HPP komponen (jumlah)" sub="Pembanding. Order bundel memakai HPP produk ini sampai HPP berversi tersedia." value={<MetricValue m={data.bundle.unit_cost} />} variant="subtotal" />
+                  <Row label="HPP komponen (jumlah)" sub="Pembanding. Order bundel dihitung dengan HPP berversi produk bundel ini." value={<MetricValue m={data.bundle.unit_cost} />} variant="subtotal" />
                 </>
               )}
               {data.bundle.used_in.length > 0 ? (
@@ -118,8 +118,23 @@ export function ProductDetailView({ id }: { id: string }) {
             </Panel>
 
             <Panel pad title="Riwayat biaya (HPP)">
-              <Row label="HPP simulasi saat ini" value={<MetricValue m={data.cost.unit_cost} />} />
-              <Notice>Riwayat HPP berversi per tanggal berlaku dikerjakan bersama modul keuangan. Sampai tersedia, layar ini menampilkan nilai simulasi tanpa riwayat.</Notice>
+              {data.cost.versions === null ? (
+                <p className={styles.muted}>Riwayat HPP hanya untuk peran dengan akses keuangan.</p>
+              ) : data.cost.versions.length === 0 ? (
+                <Notice tone="amber">Belum ada versi HPP untuk produk ini. Laba dan kontribusi tampil sebagai sementara sampai keuangan mengisinya.</Notice>
+              ) : (
+                <>
+                  {data.cost.versions.map((v) => (
+                    <Row
+                      key={v.id}
+                      label={`Berlaku ${v.effective_at.slice(0, 10)}`}
+                      sub={[v.id === data.cost.current_id ? "Berlaku sekarang" : null, v.zero_confirmed ? "Nol dikonfirmasi" : null, v.reason].filter(Boolean).join(" · ") || undefined}
+                      value={rp(Number(v.unit_cost))}
+                    />
+                  ))}
+                  <Notice>Order dihitung dengan HPP yang berlaku pada tanggal bayarnya. Mengubah HPP lewat Keuangan tidak mengubah order yang sudah dibayar sebelum tanggal berlaku.</Notice>
+                </>
+              )}
             </Panel>
           </div>
 

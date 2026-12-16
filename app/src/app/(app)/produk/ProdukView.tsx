@@ -159,7 +159,7 @@ function UnmappedPanel({ summary }: { summary: NonNullable<ProductListResponse["
   return (
     <>
       <Notice tone="amber">
-        {`${summary.lines} baris item senilai ${rp(Number(summary.value))} belum punya produk, jadi belum masuk omzet per produk, HPP maupun filter tes. Omzet toko tetap menghitungnya.`}
+        {`${summary.lines} baris item senilai ${rp(Number(summary.value))} belum punya produk, jadi belum masuk omzet per produk, HPP maupun filter tes. Pada periode ini omzet lunas ${rp(Number(summary.paid_revenue))} dari order tersebut hanya ada di omzet toko.`}
       </Notice>
       <div className={styles.expList}>
         {data?.rows.map((r) => (

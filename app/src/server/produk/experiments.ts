@@ -34,7 +34,7 @@ import {
 import { ctxCan, errorJson, json, type AuthContext } from "../auth";
 import { buildEnvelope } from "../dataset";
 import { parseBody, queryObject, unprocessable } from "../params";
-import { loadProduk, nameMap, ownerNames, type ProdukContext } from "./context";
+import { loadProduk, metaReason, nameMap, ownerNames, type ProdukContext } from "./context";
 import type { Saved } from "./store";
 
 const HIDDEN: Metric<Money> = { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" };
@@ -53,7 +53,7 @@ function measure(p: ProdukContext, e: ExperimentRecord): ExperimentMeasure {
 function fundsFor(p: ProdukContext): ExperimentFunds | null {
   if (!ctxCan(p.ctx, "ads.read")) return null;
   const f = fundsOf(p.budget, p.experiments);
-  return { budget: money(f.budget), reserved: money(f.reserved), available: money(f.available) };
+  return { budget: money(f.budget), reserved: money(f.reserved), available: money(f.available), source: p.budgetSource };
 }
 
 function summary(p: ProdukContext, e: ExperimentRecord, names: Map<string, string>): ExperimentSummary {
@@ -64,7 +64,7 @@ function summary(p: ProdukContext, e: ExperimentRecord, names: Map<string, strin
     ? HIDDEN
     : !linked || !m.window
       ? { value: null, state: "unavailable", reason: e.status === "draft" ? "NOT_STARTED" : "NO_AD_LINKED" }
-      : { value: money(m.spend), state: p.st.metaStale ? "stale" : "complete", ...(p.st.metaStale ? { reason: "META_STALE" } : {}) };
+      : { value: money(m.spend), state: p.metaHeld ? "stale" : "complete", ...(p.metaHeld ? { reason: metaReason(p) } : {}) };
   return {
     id: e.code,
     title: e.title,
@@ -133,8 +133,8 @@ function results(p: ProdukContext, e: ExperimentRecord): ExperimentResults {
   if (e.status === "draft") return none("NOT_STARTED");
   if (!linked) return none("NO_AD_LINKED");
   if (!m.window) return none("NO_DATA_IN_WINDOW");
-  const state: DataState = p.st.metaStale ? "stale" : "complete";
-  const reason = p.st.metaStale ? "META_STALE" : undefined;
+  const state: DataState = p.metaHeld ? "stale" : "complete";
+  const reason = p.metaHeld ? metaReason(p) : undefined;
   const mk = (v: number | null): Metric<Money> => (v === null ? { value: null, state: "unavailable", reason: "NO_ORDERS" } : { value: money(v), state, ...(reason ? { reason } : {}) });
   return {
     state,
@@ -165,7 +165,7 @@ function materials(p: ProdukContext, e: ExperimentRecord): ExperimentMaterial[] 
       if (!ad || idx === null) spend = { value: null, state: "unavailable", reason: "NO_AD_LINKED" };
       else {
         const one = measureExperiment({ exp: e, adIndexes: [idx], orders: p.ds.orders, insights: p.ds.insights, today: p.today });
-        spend = one.window ? { value: money(one.spend), state: p.st.metaStale ? "stale" : "complete" } : { value: null, state: "unavailable", reason: "NOT_STARTED" };
+        spend = one.window ? { value: money(one.spend), state: p.metaHeld ? "stale" : "complete" } : { value: null, state: "unavailable", reason: "NOT_STARTED" };
         paid = one.window ? one.orders : null;
       }
     }
@@ -178,7 +178,7 @@ function heldFor(p: ProdukContext, e: ExperimentRecord, meas: ExperimentMeasure)
   const held: Record<string, string> = {};
   const meta = p.metas.find((m) => m.index === e.productIndex);
   const others = p.experiments.filter((x) => x.code !== e.code && isOpen(x.status));
-  const base = { today: p.today, stage: stageOf(meta?.salesStatus ?? "inactive", meta?.readiness ?? "draft"), readiness: meta?.readiness ?? "draft", budget: p.budget, reservedByOthers: others.reduce((s, x) => s + x.spendCap, 0), metaStale: p.st.metaStale, evidenceMet: meas.evidenceMet, actor: "", decisionId: "" } as const;
+  const base = { today: p.today, stage: stageOf(meta?.salesStatus ?? "inactive", meta?.readiness ?? "draft"), readiness: meta?.readiness ?? "draft", budget: p.budget, reservedByOthers: others.reduce((s, x) => s + x.spendCap, 0), metaStale: p.metaHeld, evidenceMet: meas.evidenceMet, actor: "", decisionId: "" } as const;
   for (const a of possibleActions(e.status)) {
     if (a === "conclude" || a === "cancel") continue;
     const r = planExperimentAction(e, { ...base, action: a }, p.now);
@@ -190,7 +190,7 @@ function heldFor(p: ProdukContext, e: ExperimentRecord, meas: ExperimentMeasure)
     if (clash && !held.start) held.start = `Iklan materi sudah dipakai ${clash.code}. Satu iklan hanya boleh diuji satu eksperimen terbuka.`;
   }
   if (isOpen(e.status)) {
-    if (p.st.metaStale) held.conclude_pass = "Data Meta tertunda. Kesimpulan lolos ditahan sampai sinkronisasi selesai.";
+    if (p.metaHeld) held.conclude_pass = "Data Meta tertunda. Kesimpulan lolos ditahan sampai sinkronisasi selesai.";
     else if (!meas.evidenceMet) held.conclude_pass = "Bukti minimum belum terpenuhi. Pilih Bukti kurang atau tunggu data bertambah.";
   }
   return held;
@@ -247,7 +247,7 @@ async function detail(p: ProdukContext, e: ExperimentRecord): Promise<Experiment
     ad_options: ctxCan(ctx, "ads.read")
       ? p.ds.ads.filter((a) => a.product === e.productIndex).map((a) => ({ id: `AD-${String(a.id + 1).padStart(3, "0")}`, name: a.name, product_id: productApiId(a.product), in_use_by: inUse.get(`AD-${String(a.id + 1).padStart(3, "0")}`) ?? null }))
       : null,
-    recommendations: { enabled: !p.st.metaStale, reasons: p.st.metaStale ? ["META_STALE"] : [] },
+    recommendations: { enabled: !p.metaHeld, reasons: p.metaReasons },
   };
   return body;
 }
@@ -477,7 +477,7 @@ export async function postExperimentAction(ctx: AuthContext, code: string, actio
       readiness: meta?.readiness ?? "draft",
       budget: p.budget,
       reservedByOthers: others.reduce((s, x) => s + x.spendCap, 0),
-      metaStale: p.st.metaStale,
+      metaStale: p.metaHeld,
       evidenceMet: ctxCan(ctx, "ads.read") && meas.evidenceMet,
       actor: ctx.user.name,
       decisionId: randomUUID(),

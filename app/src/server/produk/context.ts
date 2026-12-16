@@ -1,5 +1,6 @@
 // Konteks bersama builder produk dan eksperimen: dataset terpotong cakupan, metadata dari store, pagu dan hari ini.
-import { wibDate, toWibIso, money, productBreakdown, type DayRange } from "@/domain/metrics";
+import { costOnDate } from "@/domain/finance";
+import { wibDate, toWibIso, money, productBreakdown, clampToData, dayToDate, type DayRange } from "@/domain/metrics";
 import {
   isOpen,
   parseProductId,
@@ -13,7 +14,10 @@ import type { ProductRow, UserRef } from "@/types/produk";
 import { ctxCan, type AuthContext } from "../auth";
 import { getClock, loadContext, type Dataset } from "../dataset";
 import type { DemoState } from "../demo-state";
-import { getRepository } from "../repo";
+import { getFinanceSource, type CostVersion, type ProductCostFacts } from "../finance/source";
+import { metaHold } from "../meta-hold";
+import { currentMonth } from "../month";
+import { getPlanStore } from "../plans";
 import { getProdukStore, type ProdukStore, type StoreRef } from "./store";
 
 export interface ProdukContext {
@@ -27,7 +31,14 @@ export interface ProdukContext {
   experiments: ExperimentRecord[];
   /** Indeks produk yang boleh dilihat akun ini. */
   visible: Set<number>;
+  /** Pagu dana tes bulan berjalan dari rencana bulanan keuangan (rupiah). 0 bila belum diatur. */
   budget: number;
+  /** Asal angka `budget`: pagu dana tes, pagu iklan sebagai cadangan, atau belum diatur. */
+  budgetSource: "test_limit" | "spend_limit" | "none";
+  /** Data Meta tertunda, parsial atau akses gagal: saran dan kesimpulan lolos ditahan, belanja ditandai sementara. */
+  metaHeld: boolean;
+  /** Alasan penahan dari yang paling relevan (META_STALE, META_PARTIAL, META_ACCESS_ERROR, ...). Kosong bila tidak ditahan. */
+  metaReasons: string[];
   today: string;
   now: string;
 }
@@ -44,14 +55,46 @@ export const isRestricted = (ctx: AuthContext): boolean => ctx.grants.products !
 export async function loadProduk(ctx: AuthContext): Promise<ProdukContext> {
   const store = getProdukStore();
   const ref: StoreRef = { code: ctx.storeId, uuid: ctx.storeUuid };
-  const [{ ds, st }, metas, experiments, budget] = await Promise.all([
-    loadContext(ctx),
-    store.listProducts(ref),
-    store.listExperiments(ref),
-    getRepository().getAdBudget(ctx.storeId),
-  ]);
+  const [{ ds, st }, metas, experiments] = await Promise.all([loadContext(ctx), store.listProducts(ref), store.listExperiments(ref)]);
   const clock = getClock().now();
-  return { ctx, ds, st, store, ref, metas, experiments, visible: visibleIndexes(ctx, metas.map((m) => m.index)), budget, today: wibDate(clock), now: toWibIso(clock) };
+  // Pagu dana tes = rencana bulanan keuangan (monthly_plans): test_limit; bila kosong, pagu iklan bulan itu. Tanpa rencana = 0.
+  const plan = (await getPlanStore(ctx).history(ctx, currentMonth(clock).id))[0] ?? null;
+  const budgetSource = plan?.testLimit != null ? "test_limit" : plan?.spendLimit != null ? "spend_limit" : "none";
+  const budget = plan?.testLimit ?? plan?.spendLimit ?? 0;
+  const hold = metaHold(ds, st);
+  return {
+    ctx, ds, st, store, ref, metas, experiments,
+    visible: visibleIndexes(ctx, metas.map((m) => m.index)),
+    budget, budgetSource,
+    metaHeld: hold.held, metaReasons: hold.reasons,
+    today: wibDate(clock), now: toWibIso(clock),
+  };
+}
+
+/** Alasan yang ditampilkan pada metrik sementara: yang pertama dari penahan Meta. */
+export const metaReason = (p: Pick<ProdukContext, "metaReasons">): string => p.metaReasons[0] ?? "META_STALE";
+
+/**
+ * HPP berversi dari keuangan per indeks produk untuk rentang. null = peran tanpa finance.read (tidak ada kueri sama sekali,
+ * jadi nilai HPP tidak ikut ke respons, cache atau ekspor).
+ */
+export async function productCostFacts(p: ProdukContext, range: DayRange): Promise<Map<number, ProductCostFacts> | null> {
+  if (!ctxCan(p.ctx, "finance.read")) return null;
+  const c = clampToData(range);
+  // Rentang kosong (di luar jendela data) tetap mengembalikan riwayat versi dengan nilai barang terjual nol.
+  return getFinanceSource().productCosts(p.ctx, dayToDate(c ? c.from : 1), dayToDate(c ? c.to : 0));
+}
+
+const COST_MISSING: Metric<Money> = { value: null, state: "unavailable", reason: "COST_MISSING" };
+
+/** HPP berlaku hari ini: versi terpilih, atau "belum diisi" (null) yang berbeda dari nol yang dikonfirmasi. */
+export function currentCost(versions: readonly CostVersion[], today: string): CostVersion | null {
+  return costOnDate(versions, today);
+}
+
+export function unitCostMetric(versions: readonly CostVersion[] | undefined, today: string): Metric<Money> {
+  const v = costOnDate(versions ?? [], today);
+  return v ? { value: money(v.unit_cost), state: "complete" } : COST_MISSING;
 }
 
 const HIDDEN: Metric<Money> = { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" };
@@ -78,7 +121,13 @@ export async function ownerNames(p: ProdukContext): Promise<Map<string, string>>
   return p.store.userNames([...ids]);
 }
 
-export function buildProductRow(p: ProdukContext, meta: ProductMeta, facts: ProductFacts | undefined, names: Map<string, string>): ProductRow {
+export function buildProductRow(
+  p: ProdukContext,
+  meta: ProductMeta,
+  facts: ProductFacts | undefined,
+  names: Map<string, string>,
+  costs: ReadonlyMap<number, ProductCostFacts> | null,
+): ProductRow {
   const raw = p.ds.productById.get(meta.index);
   const canCost = ctxCan(p.ctx, "finance.read");
   const canSpend = ctxCan(p.ctx, "ads.read");
@@ -86,9 +135,17 @@ export function buildProductRow(p: ProdukContext, meta: ProductMeta, facts: Prod
   const stage = stageOf(meta.salesStatus, meta.readiness);
   const open = p.experiments.filter((e) => e.productIndex === meta.index && isOpen(e.status)).length;
   const running = p.experiments.filter((e) => e.productIndex === meta.index && e.status === "running").length;
-  const stale = p.st.metaStale;
-  const unit = p.ds.finance.unitCost;
+  const stale = p.metaHeld;
+  const why = metaReason(p);
+  const cost = canCost ? (costs?.get(meta.index) ?? null) : null;
   const fees = Math.round(f.revenue * p.ds.finance.feeRate);
+  // Kontribusi hanya angka bila HPP seluruh barang terjual diketahui; HPP kosong = tidak tersedia, bukan nol.
+  const contribution: Metric<Money> =
+    !canCost || !canSpend
+      ? HIDDEN
+      : !cost || cost.missing_items > 0
+        ? COST_MISSING
+        : { value: money(f.revenue - cost.cogs - fees - f.spend), state: stale ? "stale" : "complete", ...(stale ? { reason: why } : {}) };
   return {
     id: productApiId(meta.index),
     sku: meta.sku,
@@ -103,14 +160,11 @@ export function buildProductRow(p: ProdukContext, meta: ProductMeta, facts: Prod
     testing: running > 0,
     open_experiments: open,
     is_bundle: meta.bundle.length > 0,
-    unit_cost: canCost ? { value: money(unit), state: "complete" } : HIDDEN,
+    unit_cost: canCost ? unitCostMetric(cost?.versions, p.today) : HIDDEN,
     units: f.units,
     paid_revenue: money(f.revenue),
-    spend: canSpend ? { value: money(f.spend), state: stale ? "stale" : "complete", ...(stale ? { reason: "META_STALE" } : {}) } : HIDDEN,
-    contribution:
-      canCost && canSpend
-        ? { value: money(f.revenue - f.units * unit - fees - f.spend), state: stale ? "stale" : "complete", ...(stale ? { reason: "META_STALE" } : {}) }
-        : HIDDEN,
+    spend: canSpend ? { value: money(f.spend), state: stale ? "stale" : "complete", ...(stale ? { reason: why } : {}) } : HIDDEN,
+    contribution,
     owner: nameMap(names, meta.ownerId),
     revision: meta.revision,
   };

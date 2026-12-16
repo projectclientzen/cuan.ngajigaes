@@ -572,3 +572,40 @@ export interface FinanceFundsResponse extends Envelope {
   payouts: FinancePayout[];
   can_write: boolean;
 }
+
+// ---------- Impor CSV cadangan Meta (P4) ----------
+
+export type CsvImportStatus = "pending_approval" | "active" | "superseded" | "rejected";
+
+export interface AdCsvImportRow {
+  id: string;
+  file_name: string;
+  account_ext: string;
+  starts_on: IsoDate;
+  ends_on: IsoDate;
+  rows: number;
+  status: CsvImportStatus;
+  reason: string;
+  requested_by: string | null;
+  approved_by: string | null;
+  created_at: IsoDateTime;
+  approved_at: IsoDateTime | null;
+  /** Pemohon impor ini adalah pengguna yang sedang melihat (tidak boleh menyetujui sendiri). */
+  requested_by_me: boolean;
+}
+
+export interface AdCsvImportsResponse extends Envelope {
+  /** Akun iklan yang terhubung ke toko ini. */
+  accounts: { account_ext: string; name: string; currency: string; timezone_name: string }[];
+  imports: AdCsvImportRow[];
+  can_request: boolean;
+  can_approve: boolean;
+}
+
+export interface AdCsvImportRequestResult {
+  source_id: string;
+  rows: number;
+  range: { from: IsoDate; to: IsoDate };
+  status: "pending_approval";
+  replay: boolean;
+}

@@ -1,5 +1,6 @@
 // Store PostgreSQL untuk mode test/live. Setiap kueri dibatasi store_id hasil sesi; produk bersifat global
 // sehingga akses ke produk selalu lewat product_map toko. Penulisan dalam satu transaksi dengan audit dan outbox.
+import { adApiId, parseAdId } from "@/domain/ads";
 import { DEFAULT_MIN_EVIDENCE, isOpen, nextExperimentCode, type ExperimentInput, type ExperimentRecord, type MaterialMeta, type ProductMeta, type StoredSalesStatus } from "@/domain/produk";
 import { toWibIso } from "@/domain/metrics";
 import type { ExperimentKind, ExperimentStatus, ExperimentVerdict } from "@/types/produk";
@@ -7,7 +8,17 @@ import { audit } from "../audit";
 import { getPool } from "../db/pool";
 import { appendOutbox } from "../db/outbox";
 import { maybeOne, pgCode, rows, toSafeInt, withTx, type Queryable } from "../db/tx";
+import { getClock } from "../dataset";
+import { getEnv } from "../env";
+import { loadMetaConfig } from "../meta/config";
+import { createAdsReader } from "../repo/postgres-ads";
 import type { ProdukStore, Saved, StoreRef, UnmappedRow } from "./store";
+
+/** UUID iklan toko urut ID API. Kosong di live (iklan menunggu validasi Meta) dan untuk toko tanpa akun iklan. */
+async function adUuids(q: Queryable, storeUuid: string): Promise<string[]> {
+  if (getEnv().mode === "live") return [];
+  return createAdsReader({ db: () => q, now: () => getClock().now(), staleAfterMinutes: loadMetaConfig().staleAfterMinutes }).adIds(storeUuid);
+}
 
 const NATURAL = (col: string) => `length(coalesce(${col}, '')), ${col}`;
 
@@ -108,11 +119,20 @@ async function loadExperiments(q: Queryable, storeUuid: string, code: string | n
   );
   if (list.length === 0) return [];
   const ids = list.map((e) => e.id);
-  const mats = await rows<{ id: string; experiment_id: string; arm: "control" | "variant"; label: string; ad_ref: string | null; note: string | null }>(
+  const mats = await rows<{ id: string; experiment_id: string; arm: "control" | "variant"; label: string; ad_ref: string | null; ad_id: string | null; note: string | null }>(
     q,
-    "select id, experiment_id, arm, label, ad_ref, note from experiment_materials where experiment_id = any($1::uuid[]) order by created_at, label",
+    "select id, experiment_id, arm, label, ad_ref, ad_id::text, note from experiment_materials where experiment_id = any($1::uuid[]) order by created_at, label",
     [ids],
   );
+  // Identitas iklan = ad_id (kunci asing ke ads). ID tampilan AD-### diturunkan dari urutan daftar iklan sekarang.
+  const adList = mats.some((m) => m.ad_id) ? await adUuids(q, storeUuid) : [];
+  const adRefOf = (m: { ad_id: string | null; ad_ref: string | null }): string | null => {
+    if (m.ad_id) {
+      const i = adList.indexOf(m.ad_id);
+      if (i >= 0) return adApiId(i);
+    }
+    return m.ad_ref;
+  };
   const decs = await rows<{ id: string; experiment_id: string; verdict: ExperimentVerdict; reason: string; review_on: string | null; name: string | null; decided_at: Date }>(
     q,
     `select d.id, d.experiment_id, d.verdict, d.reason, to_char(d.review_on, 'YYYY-MM-DD') as review_on,
@@ -146,7 +166,7 @@ async function loadExperiments(q: Queryable, storeUuid: string, code: string | n
     revision: e.revision,
     createdAt: toWibIso(e.created_at),
     updatedAt: toWibIso(e.updated_at),
-    materials: mats.filter((m) => m.experiment_id === e.id).map<MaterialMeta>((m) => ({ id: m.id, arm: m.arm, label: m.label, adRef: m.ad_ref, note: m.note })),
+    materials: mats.filter((m) => m.experiment_id === e.id).map<MaterialMeta>((m) => ({ id: m.id, arm: m.arm, label: m.label, adRef: adRefOf(m), note: m.note })),
     decisions: decs
       .filter((d) => d.experiment_id === e.id)
       .map((d) => ({ id: d.id, verdict: d.verdict, reason: d.reason, reviewOn: d.review_on, decidedBy: d.name ?? "Pengguna", decidedAt: toWibIso(d.decided_at) })),
@@ -167,10 +187,14 @@ const sameMaterials = (a: readonly MaterialMeta[], b: readonly MaterialMeta[]) =
   JSON.stringify(a.map((m) => [m.arm, m.label, m.adRef, m.note])) === JSON.stringify(b.map((m) => [m.arm, m.label, m.adRef, m.note]));
 
 async function insertMaterials(tx: Queryable, storeUuid: string, expId: string, mats: readonly Pick<MaterialMeta, "arm" | "label" | "adRef" | "note">[]): Promise<void> {
+  const ads = mats.some((m) => m.adRef) ? await adUuids(tx, storeUuid) : [];
   for (const m of mats) {
+    const idx = m.adRef ? parseAdId(m.adRef) : null;
+    // ad_id = iklan nyata (FK); null hanya bila daftar iklan toko belum memuatnya (mis. mode live sebelum validasi).
+    const adId = idx !== null ? (ads[idx] ?? null) : null;
     await tx.query(
-      "insert into experiment_materials (store_id, experiment_id, arm, label, ad_ref, note) values ($1, $2, $3, $4, $5, $6)",
-      [storeUuid, expId, m.arm, m.label.trim(), m.adRef, m.note],
+      "insert into experiment_materials (store_id, experiment_id, arm, label, ad_ref, ad_id, note) values ($1, $2, $3, $4, $5, $6, $7)",
+      [storeUuid, expId, m.arm, m.label.trim(), m.adRef, adId, m.note],
     );
   }
 }
