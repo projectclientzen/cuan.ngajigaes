@@ -20,7 +20,7 @@ export function ExperimentFormDialog({ open, onClose, mode, onSaved }: { open: b
   const title = mode.kind === "create" ? `Eksperimen baru · ${mode.productName}` : `Ubah ${mode.detail.experiment.id}`;
   return (
     <Dialog open={open} onClose={onClose} title={title} size="lg" fullOnMobile>
-      <Form mode={mode} onClose={onClose} onSaved={onSaved} />
+      {open ? <Form mode={mode} onClose={onClose} onSaved={onSaved} /> : null}
     </Dialog>
   );
 }
@@ -109,7 +109,7 @@ function Form({ mode, onClose, onSaved }: { mode: FormMode; onClose: () => void;
       const r = await apiFetch<ExperimentDetailResponse>(`/api/v1/experiments/${e.id}`);
       setRevision(r.experiment.revision);
       setConflict(false);
-      onSaved();
+      // Tidak memuat ulang halaman: dialog tetap terbuka dengan isian pengguna; data halaman menyusul lewat pembaruan langsung.
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat ulang.");
     }

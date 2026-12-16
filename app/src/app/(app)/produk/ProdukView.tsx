@@ -139,8 +139,8 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
                     <Row
                       key={e.id}
                       label={e.title}
-                      sub={`${e.id} · ${e.product_name} · ${EXPERIMENT_STATUS_LABEL[e.status]}${e.starts_on ? ` · mulai ${fmtDate(e.starts_on)}` : ""} · pagu ${rp(Number(e.spend_cap))}`}
-                      value={e.spent.value === null ? "—" : rp(Number(e.spent.value))}
+                      sub={`${e.id} · ${e.product_name} · ${EXPERIMENT_STATUS_LABEL[e.status]} · pagu ${rp(Number(e.spend_cap))}`}
+                      value={<span className={styles.nw}>{e.spent.value === null ? "—" : rp(Number(e.spent.value))}</span>}
                       href={`/eksperimen/${e.id}`}
                     />
                   ))
@@ -167,7 +167,7 @@ function UnmappedPanel({ summary }: { summary: NonNullable<ProductListResponse["
             key={r.variant_id ?? "tanpa-id"}
             label={r.variant_id ?? "Tanpa ID varian"}
             sub={`${r.orders} order · ${r.quantity} unit · ${fmtDate(r.first_seen)} s.d. ${fmtDate(r.last_seen)}`}
-            value={rp(Number(r.value))}
+            value={<span className={styles.nw}>{rp(Number(r.value))}</span>}
           />
         ))}
       </div>

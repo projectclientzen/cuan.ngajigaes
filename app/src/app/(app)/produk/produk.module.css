@@ -6,3 +6,4 @@
 .status{display:inline-flex;flex-direction:column;align-items:flex-end;gap:3px}
 .status small{font-size:11px;color:var(--muted);font-weight:500}
 .expList{margin-top:12px}
+.nw{white-space:nowrap}

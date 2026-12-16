@@ -26,7 +26,7 @@ export function MetricValue({ m, fmt }: { m: Metric<string>; fmt?: (n: number) =
   return (
     <span title={note ?? undefined}>
       {text}
-      {note && m.value !== null ? <small style={{ display: "block", fontWeight: 500 }}>{note}</small> : null}
+      {note ? <small style={{ display: "block", fontWeight: 500 }}>{note}</small> : null}
     </span>
   );
 }

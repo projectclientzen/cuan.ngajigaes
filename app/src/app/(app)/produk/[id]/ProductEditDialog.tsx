@@ -19,7 +19,8 @@ interface Line {
 export function ProductEditDialog({ open, onClose, data, onSaved }: { open: boolean; onClose: () => void; data: ProductDetailResponse; onSaved: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title={`Ubah ${data.product.name}`} size="lg" fullOnMobile>
-      <Form key={data.product.revision} data={data} onClose={onClose} onSaved={onSaved} />
+      {/* Dipasang hanya saat terbuka: isian awal diambil sekali, pembaruan langsung tidak menimpa yang sedang diketik. */}
+      {open ? <Form data={data} onClose={onClose} onSaved={onSaved} /> : null}
     </Dialog>
   );
 }
@@ -37,7 +38,8 @@ function Form({ data, onClose, onSaved }: { data: ProductDetailResponse; onClose
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
 
-  const salesOptions = [p.sales_status, ...data.allowed_sales_status.filter((s) => s !== p.sales_status)];
+  // Daftar pilihan dibekukan saat dialog dibuka agar pembaruan langsung dari penyunting lain tidak mengubah isi pilihan.
+  const [salesOptions] = useState<SalesStatus[]>(() => [p.sales_status, ...data.allowed_sales_status.filter((s) => s !== p.sales_status)]);
   const candidates = data.bundle_candidates ?? [];
 
   async function submit(e: FormEvent) {
@@ -73,7 +75,7 @@ function Form({ data, onClose, onSaved }: { data: ProductDetailResponse; onClose
       const r = await apiFetch<ProductDetailResponse>(`/api/v1/products/${p.id}`);
       setRevision(r.product.revision);
       setConflict(false);
-      onSaved();
+      // Tidak memuat ulang halaman: dialog tetap terbuka dengan isian pengguna; data halaman menyusul lewat pembaruan langsung.
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat ulang.");
     }
