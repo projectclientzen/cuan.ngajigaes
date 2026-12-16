@@ -229,6 +229,8 @@ export interface AdInsightRow {
   evaluation: AdEvaluation;
   /** Alasan singkat bila saran ditahan atau perlu perhatian. */
   note?: string;
+  /** Jangkauan (reach) untuk tingkat dan rentang ini; null bila tidak diambil langsung. Tidak pernah dijumlahkan dari harian. */
+  reach?: number | null;
 }
 
 export interface AdsSummary {
@@ -241,8 +243,41 @@ export interface AdsSummary {
   spend_without_orders: Money;
 }
 
+export type AdLevel = "account" | "campaign" | "adset" | "ad";
+
+/** Status sinkron Meta untuk rentang yang diminta (P4). null pada mode demo. */
+export interface MetaSyncInfo {
+  state: SourceState;
+  /** Alasan mesin saran ditahan, mis. META_STALE, META_PARTIAL, META_ACCESS_ERROR, META_REACH_UNAVAILABLE. */
+  reasons: string[];
+  /** Laporan harian lengkap terakhir (WIB). */
+  last_complete_at: string | null;
+  last_period_complete_at: string | null;
+  /** Kelengkapan biaya harian untuk rentang yang diminta. */
+  daily: { from: IsoDate; to: IsoDate; complete: boolean; missing_days: IsoDate[]; today_partial: boolean };
+  /** Kelengkapan reach dan frequency untuk tingkat dan rentang PERSIS yang diminta. */
+  period: { level: AdLevel; from: IsoDate; to: IsoDate; complete: boolean; reason: string | null };
+  accounts: number;
+  consolidated_accounts: number;
+  open_discrepancies: number;
+  csv_recovery_active: boolean;
+}
+
+/** Pemisahan atribusi order lunas pada rentang (PRD 16, FE07). Setiap order lunas masuk tepat satu kelas utama. */
+export interface AdsAttribution {
+  attributed: number;
+  unmatched: number;
+  ambiguous: number;
+  checkout_utm_only: number;
+  organic: number;
+  /** Order lunas yang dibantu WhatsApp. Terpisah dari kelas utama dan tidak menambah omzet. */
+  whatsapp_assisted: number;
+  /** Omzet order lunas yang dibantu WhatsApp (sudah termasuk dalam kelas utamanya; bukan tambahan). */
+  whatsapp_assisted_revenue: Money;
+}
+
 export interface AdsInsightsResponse extends Envelope {
-  level: "ad";
+  level: AdLevel;
   summary: AdsSummary;
   rows: AdInsightRow[];
   /** Order lunas tanpa atribusi iklan; tetap dihitung di omzet. */
@@ -252,6 +287,10 @@ export interface AdsInsightsResponse extends Envelope {
   previous_summary?: AdsSummary | null;
   /** Alasan frekuensi/jangkauan kosong (hanya tersedia untuk rentang penuh 1–15 Des). */
   frequency_note: string | null;
+  /** Status sinkron Meta (P4); null pada mode demo. */
+  sync?: MetaSyncInfo | null;
+  /** Pemisahan atribusi (P4); null bila tidak tersedia. */
+  attribution?: AdsAttribution | null;
 }
 
 export type AdPreviousStats = Pick<
