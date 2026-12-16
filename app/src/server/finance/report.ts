@@ -260,4 +260,38 @@ export async function buildFunds(ctx: AuthContext, p: ResolvedPeriod): Promise<F
   };
 }
 
+/**
+ * Laba kotor dan laba operasional untuk Ringkasan: sumber yang sama dengan /finance supaya angka kedua layar tidak berbeda.
+ * `range` mencakup periode pembanding dan periode ini; ringkasan per hari dikembalikan untuk grafik.
+ */
+export async function overviewProfit(
+  ctx: AuthContext,
+  ds: Dataset,
+  st: DemoState,
+  cur: DayRange,
+  prev: DayRange | null,
+): Promise<{
+  cur: Statement;
+  prev: Statement | null;
+  perDay: Map<string, { gross: number; profit: number }>;
+}> {
+  const src = getFinanceSource();
+  const state = adSpendStateOf(ds, st);
+  const from = dayToDate((prev ?? cur).from);
+  const to = dayToDate(cur.to);
+  const [raw, missing] = await Promise.all([src.daily(ctx, from, to), src.missingCosts(ctx, dayToDate(cur.from), to)]);
+  const days = withAdSpend(raw, ds, state);
+  const within = (d: DayAgg, r: DayRange) => dateToDay(d.date) >= r.from && dateToDay(d.date) <= r.to;
+  const perDay = new Map<string, { gross: number; profit: number }>();
+  for (const d of days) {
+    const s = buildStatement([d], { adSpendState: state });
+    perDay.set(d.date, { gross: amt(s, "gross_profit") ?? 0, profit: amt(s, "operating_profit") ?? 0 });
+  }
+  return {
+    cur: buildStatement(days.filter((d) => within(d, cur)), { adSpendState: state, missingCosts: missing }),
+    prev: prev ? buildStatement(days.filter((d) => within(d, prev)), { adSpendState: state }) : null,
+    perDay,
+  };
+}
+
 export { statementFor };

@@ -24,6 +24,7 @@ import { ctxCan, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, loadContext, type Dataset } from "./dataset";
 import type { DemoState } from "./demo-state";
 import { fmtTime } from "@/domain/format";
+import { overviewProfit } from "./finance/report";
 import { buildTargetDetail } from "./targets";
 
 const HIDDEN: Metric<string> = { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" };
@@ -75,20 +76,24 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
   const cur = summarize(ds.orders, ds.insights, ds.finance, p.range);
   const prev: Summary | null = prevRange ? summarize(ds.orders, ds.insights, ds.finance, prevRange) : null;
   const dep: DataState = stale ? "stale" : "complete";
+  // Laba dari laporan keuangan (biaya tercatat, HPP berversi, refund menurut tanggal): satu sumber dengan /finance.
+  const fin = finance ? await overviewProfit(ctx, ds, st, p.range, prevRange) : null;
+  const stateOf = (s: { lines: { key: string; state: DataState }[] }, key: string): DataState => s.lines.find((l) => l.key === key)?.state ?? "complete";
+  const lineOf = (s: { lines: { key: string; amount: number | null }[] } | null, key: string): number | null => s?.lines.find((l) => l.key === key)?.amount ?? null;
 
   const metrics: Record<OverviewMetricKey, Metric<string | number>> = {
     paid_revenue: { value: money(cur.revenue), state: "complete" },
     paid_orders: { value: cur.count, state: "complete" },
     ad_spend: showSpend ? { value: money(cur.spend), state: dep } : HIDDEN,
-    gross_profit: finance ? { value: money(cur.gross), state: "complete" } : HIDDEN,
-    operating_profit: finance ? { value: money(cur.profit), state: dep } : HIDDEN,
+    gross_profit: fin ? { value: money(lineOf(fin.cur, "gross_profit") ?? 0), state: stateOf(fin.cur, "gross_profit") } : HIDDEN,
+    operating_profit: fin ? { value: money(lineOf(fin.cur, "operating_profit") ?? 0), state: stateOf(fin.cur, "operating_profit") } : HIDDEN,
   };
   const previous: OverviewResponse["previous"] = {
     paid_revenue: prev ? money(prev.revenue) : null,
     paid_orders: prev ? prev.count : null,
     ad_spend: prev && showSpend ? money(prev.spend) : null,
-    gross_profit: prev && finance ? money(prev.gross) : null,
-    operating_profit: prev && finance ? money(prev.profit) : null,
+    gross_profit: fin?.prev ? money(lineOf(fin.prev, "gross_profit") ?? 0) : null,
+    operating_profit: fin?.prev ? money(lineOf(fin.prev, "operating_profit") ?? 0) : null,
   };
 
   const seriesRange = { from: (prevRange ?? p.range).from, to: p.range.to };
@@ -96,9 +101,9 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     date,
     paid_revenue: money(s.revenue),
     paid_orders: s.count,
-    gross_profit: finance ? money(s.gross) : null,
+    gross_profit: fin ? money(fin.perDay.get(date)?.gross ?? 0) : null,
     ad_spend: showSpend ? money(s.spend) : null,
-    operating_profit: finance ? money(s.profit) : null,
+    operating_profit: fin ? money(fin.perDay.get(date)?.profit ?? 0) : null,
   }));
 
   const top = productBreakdown(ds.products, ds.ads, ds.orders, ds.insights, p.range)
