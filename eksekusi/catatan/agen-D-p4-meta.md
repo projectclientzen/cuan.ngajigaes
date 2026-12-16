@@ -33,12 +33,12 @@ Branch `agen/p4-meta`. Semua berbasis sumber SINTETIS. Tidak ada token Meta, pan
 
 | Perintah | Hasil |
 |---|---|
-| `npm run lint` | 0 error |
+| `npm run lint` | 0 error, 0 warning pada berkas yang dilacak |
 | `npm run typecheck` | bersih |
 | `npm test` | 318 lulus |
-| `npm run test:integration` | lihat laporan akhir |
+| `npm run test:integration` | 157 lulus (18 berkas) |
 | `npm run build` | berhasil |
-| `npm run test:e2e` (demo, P1) | lihat laporan akhir |
+| `npm run test:e2e` (demo) | 86 lulus (termasuk 67 P1) |
 | `npm run test:e2e:p4` (APP_MODE=test + PostgreSQL) | 8/8 |
 
 Bukti: `bukti/P4/` (iklan 1440 dan 390, tingkat kampanye, Meta tertunda 1440 dan 390, akses Meta gagal).
