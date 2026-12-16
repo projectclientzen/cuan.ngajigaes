@@ -1,6 +1,6 @@
 # Status implementasi NgajiGaes
 
-**Saat ini (16 Des 2026)** · P0, P1 dan P2 selesai lokal dengan data simulasi di `app/`. P2 sudah ditinjau dan digabung ke `main-g5fjx8`. P3 (keuangan, produk), P4 dan P5 dikerjakan paralel di branch `agen/*`. Tidak ada konektor asli, deploy atau push ke `main`. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
+**Saat ini (16 Des 2026)** · P0 sampai P3 selesai lokal dengan data simulasi di `app/` dan sudah digabung ke `main-g5fjx8` (P3 produk 009c626, P3 keuangan 6e95ec8). P4 Meta selesai versi simulasi dan digabung. P5 dikerjakan di branch `agen/p5-crm`. Pemilik sendiri menghubungkan repo ke Vercel untuk preview demo. Tidak ada konektor asli atau push ke `main`. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
 
 Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, menambah bukti dan menulis tindakan berikutnya. Status lokal dapat berupa Belum mulai, Berjalan, Terhambat atau Selesai lokal. Verifikasi eksternal dan izin rilis dicatat terpisah.
 
@@ -9,9 +9,9 @@ Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, m
 | P0 | Fondasi, UI dan sesi demo | Selesai lokal | Next.js 16 + TS di `app/`, sesi demo 5 peran, RBAC server, shell sesuai desain. Bukti `bukti/P0/`, tes smoke |
 | P1 | Ringkasan → order → iklan | Selesai lokal (simulasi) | /ringkasan, /data, /data/[id], /iklan, /iklan/[id], /target, /pengaturan + Meta tertunda. lint, typecheck, 138 tes unit, build, 67/67 e2e lulus. Bukti `bukti/P1/` (1440 & 390). Berikutnya: tinjauan pemilik, lalu P2 |
 | P2 | PostgreSQL, akses, Scalev, SSE | Selesai lokal (simulasi) | Auth per toko, webhook Scalev simulasi, SSE di atas PostgreSQL. U01, U12, U15, U16, U17, F13, F14 lulus lokal (lihat UJI.md). Belum ada koneksi Scalev nyata. Ditinjau orchestrator dan digabung |
-| P3 | Keuangan, target, produk, eksperimen | Belum mulai | Cocokkan nilai kontrol |
-| P4 | Meta Ads Insights | Belum mulai | Siapkan adaptor dan kegagalan parsial |
-| P5 | CRM, editor dan pemantauan | Belum mulai | Simulasi tanpa kirim |
+| P3 | Keuangan, target, produk, eksperimen | Selesai lokal | Ditinjau orchestrator dan digabung. Nilai kontrol Rp52.007.000 / 28.176.825 cocok di demo dan PostgreSQL. Unit 362, integrasi 171, e2e 95 lulus + 6 bukti dilewati. Catatan: `eksekusi/catatan/agen-B-p3-keuangan.md`, `agen-C-p3-produk.md`. Sisa simulasi: belanja iklan dari fixture (P4), HPP produk C masih satu angka |
+| P4 | Meta Ads Insights | Selesai lokal (simulasi) | Ditinjau orchestrator dan digabung. Unit 376, integrasi 196, e2e demo 95 + e2e P4 PostgreSQL 8 lulus. Klien HTTP Meta terkunci (CONNECTORS_ENABLED, META_SYNC_ENABLED mati). Menunggu validasi Hermes H01–H10; rekonsiliasi 7 hari dan UI impor CSV belum ada. Catatan: `eksekusi/catatan/agen-D-p4-meta.md` | Siapkan adaptor dan kegagalan parsial |
+| P5 | CRM, editor dan pemantauan | Berjalan (Agen E) | Simulasi tanpa kirim |
 | P6 | WooWa dan broadcast | Belum mulai | Transport tiruan dan pengujian STOP |
 | P7 | Saran bisnis, QA dan kesiapan operasi | Belum mulai | Tinjau bukti penerimaan |
 

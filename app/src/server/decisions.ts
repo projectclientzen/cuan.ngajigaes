@@ -5,6 +5,7 @@ import type { DecisionResponse } from "@/types/api";
 import { errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, getClock, loadContext } from "./dataset";
 import { addDecision, hashPayload, idemKey, rememberIdem } from "./demo-state";
+import { metaHold } from "./meta-hold";
 import { parseBody, unprocessable } from "./params";
 
 const reviewAt = z.string().refine((s) => isIsoDate(s) || (/^\d{4}-\d{2}-\d{2}T/.test(s) && !Number.isNaN(Date.parse(s))), "review_at harus YYYY-MM-DD atau waktu ISO");
@@ -38,7 +39,7 @@ export async function postDecision(ctx: AuthContext, req: Request): Promise<Resp
     if (prior.hash !== hash) return errorJson(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key sudah dipakai dengan isi yang berbeda.");
     return json(prior.body, { status: prior.status, headers: { "Idempotent-Replay": "true" } });
   }
-  if (st.metaStale) return errorJson(409, "RECOMMENDATIONS_HELD", "Data Meta tertunda. Keputusan iklan ditahan sampai sinkronisasi selesai.");
+  if (metaHold(ds, st).held) return errorJson(409, "RECOMMENDATIONS_HELD", "Data Meta tertunda. Keputusan iklan ditahan sampai sinkronisasi selesai.");
 
   const rec = addDecision(st, {
     ad_id: adApiId(index),

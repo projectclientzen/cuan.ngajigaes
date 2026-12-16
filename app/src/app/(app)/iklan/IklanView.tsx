@@ -2,9 +2,9 @@
 
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
-import { DataTable, EvaluationBadge, Notice, Panel, PanelSkeleton, StatusBadge, Tiles, type Column } from "@/components/ui";
+import { DataTable, EvaluationBadge, Notice, Panel, PanelSkeleton, Row, StatusBadge, Tabs, Tiles, type Column } from "@/components/ui";
 import { fmtTime, mult, num, pct, rp } from "@/domain/format";
-import type { AdInsightRow, AdsInsightsResponse } from "@/types/api";
+import type { AdInsightRow, AdLevel, AdsInsightsResponse } from "@/types/api";
 import { useApi } from "@/features/api";
 import { DEFAULT_FROM, DEFAULT_TO } from "@/features/constants";
 import { ExportButton } from "@/features/ExportButton";
@@ -34,13 +34,40 @@ const columns: Column<AdInsightRow>[] = [
   { key: "status", header: "Status", width: ".9fr", hideBelow: 767, cell: (r) => <EvaluationBadge evaluation={r.evaluation} /> },
 ];
 
+// Hanya tampil bila data berasal dari PostgreSQL (ada status sinkron): jangkauan dan frekuensi diambil langsung per tingkat.
+const extraColumns: Column<AdInsightRow>[] = [
+  { key: "reach", header: "Reach", width: ".8fr", hideBelow: 900, cell: (r) => (r.reach === null || r.reach === undefined ? "—" : num(r.reach)) },
+  { key: "freq", header: "Frek.", width: ".55fr", hideBelow: 900, cell: (r) => (r.frequency === null ? "—" : r.frequency.toLocaleString("id-ID", { maximumFractionDigits: 1 })) },
+];
+
+const LEVELS: { value: AdLevel; label: string }[] = [
+  { value: "account", label: "Akun" },
+  { value: "campaign", label: "Kampanye" },
+  { value: "adset", label: "Ad set" },
+  { value: "ad", label: "Iklan" },
+];
+
+const REASON_LABEL: Record<string, string> = {
+  META_STALE: "Sinkron lebih dari 60 menit lalu",
+  META_PARTIAL: "Hasil sinkron parsial; data lengkap terakhir dipakai",
+  META_ACCESS_ERROR: "Akses Meta gagal atau dicabut",
+  META_NOT_SYNCED: "Belum ada sinkron lengkap",
+  META_NOT_CONFIGURED: "Akun iklan belum dipasang",
+  META_ACCOUNT_INCOMPARABLE: "Akun beda mata uang atau batas hari, tidak digabung",
+};
+
 export function IklanView() {
   const sp = useSearchParams();
   const { from, to } = readPeriod(sp);
-  const { data, error, reload } = useApi<AdsInsightsResponse>(`/api/v1/ads/insights${qs({ from, to })}`, { revalidateOn: ["ad", "decision", "source", "order", "payment"] });
+  const rawLevel = sp.get("level");
+  const level: AdLevel = rawLevel === "account" || rawLevel === "campaign" || rawLevel === "adset" ? rawLevel : "ad";
+  const { data, error, reload } = useApi<AdsInsightsResponse>(`/api/v1/ads/insights${qs({ from, to, level: level === "ad" ? null : level })}`, { revalidateOn: ["ad", "decision", "source", "order", "payment"] });
   const custom = from !== DEFAULT_FROM || to !== DEFAULT_TO;
   const meta = data?.sources.meta;
-  const stale = meta?.status === "stale";
+  const stale = meta?.status === "stale" || meta?.status === "error";
+  const sync = data?.sync ?? null;
+  const att = data?.attribution ?? null;
+  const tabHref = (l: AdLevel) => `/iklan${qs({ from: from !== DEFAULT_FROM || to !== DEFAULT_TO ? from : null, to: from !== DEFAULT_FROM || to !== DEFAULT_TO ? to : null, level: l === "ad" ? null : l })}`;
 
   return (
     <>
@@ -75,8 +102,35 @@ export function IklanView() {
               { label: "ROAS internal", value: data.summary.roas === null ? null : mult(data.summary.roas), note: "Omzet teratribusi ÷ belanja" },
             ]}
           />
+          {sync ? (
+            <Panel title="Status sinkron Meta" className={styles.panel} aria-label="Status sinkron Meta">
+              <Row
+                label="Biaya harian"
+                sub={sync.daily.today_partial ? "Hari berjalan diperbarui berkala; belum tutup" : "Seluruh hari pada rentang"}
+                value={
+                  <StatusBadge tone={sync.daily.complete ? "green" : "amber"}>
+                    {sync.daily.complete ? "Lengkap" : `${sync.daily.missing_days.length} hari belum ada`}
+                  </StatusBadge>
+                }
+              />
+              <Row
+                label="Jangkauan dan frekuensi"
+                sub="Diambil langsung untuk tingkat dan rentang ini, tidak dijumlahkan dari harian"
+                value={<StatusBadge tone={sync.period.complete ? "green" : "gray"}>{sync.period.complete ? "Lengkap" : "Belum diambil"}</StatusBadge>}
+              />
+              <Row label="Sinkron lengkap terakhir" value={sync.last_complete_at ? `${fmtTime(sync.last_complete_at)} WIB` : "—"} />
+              {sync.csv_recovery_active ? <Row label="Sumber cadangan" sub="Sebagian hari berasal dari impor CSV yang disetujui pemilik" value={<StatusBadge tone="amber">CSV aktif</StatusBadge>} /> : null}
+              {sync.open_discrepancies > 0 ? <Row label="Selisih terbuka" sub="Baris lama tidak ada pada respons baru; tidak diubah jadi nol" value={<StatusBadge tone="amber">{num(sync.open_discrepancies)}</StatusBadge>} /> : null}
+              {data.recommendations.reasons.length > 0 ? (
+                <Notice tone="amber">{`Saran iklan ditahan: ${data.recommendations.reasons.map((r) => REASON_LABEL[r] ?? r).join("; ")}.`}</Notice>
+              ) : sync.reasons.includes("META_REACH_UNAVAILABLE") ? (
+                <Notice tone="amber">Jangkauan dan frekuensi belum lengkap. Hanya penilaian fatigue yang ditahan.</Notice>
+              ) : null}
+            </Panel>
+          ) : null}
+          {sync ? <Tabs label="Tingkat laporan" items={LEVELS.map((l) => ({ value: l.value, label: l.label, href: tabHref(l.value) }))} value={level} className={styles.levelTabs} /> : null}
           <Panel
-            title="Performa per iklan"
+            title={level === "ad" ? "Performa per iklan" : `Performa per ${LEVELS.find((l) => l.value === level)!.label.toLowerCase()}`}
             className={styles.panel}
             action={
               stale ? (
@@ -87,15 +141,25 @@ export function IklanView() {
             }
           >
             <DataTable
-              caption="Performa per iklan"
+              caption={level === "ad" ? "Performa per iklan" : `Performa per ${LEVELS.find((l) => l.value === level)!.label.toLowerCase()}`}
               tall
               chevron={false}
-              columns={columns}
+              columns={sync ? [...columns.slice(0, 3), ...extraColumns, ...columns.slice(3)] : columns}
               rows={data.rows}
               getKey={(r) => r.id}
-              getHref={(r) => `/iklan/${r.id}${custom ? qs({ from, to }) : ""}`}
+              getHref={level === "ad" ? (r) => `/iklan/${r.id}${custom ? qs({ from, to }) : ""}` : undefined}
             />
           </Panel>
+          {att ? (
+            <Panel title="Cakupan atribusi" className={styles.panel} aria-label="Cakupan atribusi">
+              <Row label="Teratribusi" sub="Klik berbayar terakhir terverifikasi, 7 hari sebelum order" value={num(att.attributed)} />
+              <Row label="Belum cocok" sub="Tanpa bukti ID iklan atau klik" value={num(att.unmatched)} />
+              <Row label="Ambigu" sub="Beberapa iklan pada klik terakhir; saran iklan terkait ditahan" value={num(att.ambiguous)} />
+              <Row label="UTM checkout saja" sub="Tanpa waktu klik; bukan kredit tingkat iklan" value={num(att.checkout_utm_only)} />
+              <Row label="Organik" value={num(att.organic)} />
+              <Row label="Dibantu WhatsApp" sub={`Terpisah dari kelas utama. Omzet ${rp(Number(att.whatsapp_assisted_revenue))} sudah ada di omzet bisnis, bukan tambahan`} value={num(att.whatsapp_assisted)} />
+            </Panel>
+          ) : null}
           <Notice>
             Contoh memakai ID iklan yang sudah dipetakan. Tinjau kematangan data sebelum memutuskan budget. Klik baris untuk melihat bukti dan mencatat keputusan.
             {data.frequency_note ? ` ${data.frequency_note}` : ""}
