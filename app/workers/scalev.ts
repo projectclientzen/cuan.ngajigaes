@@ -1,0 +1,74 @@
+// Handler pekerjaan Scalev (didaftarkan saat modul ini diimpor oleh workers/index.ts).
+//   inbox:event.apply         terapkan satu event event_inbox (payload {eventId})
+//   reconcile:orders.sync     rekonsiliasi/backfill lewat API baca (payload {connectionId, kind, from?, to?})
+//   reconcile:order.verify    periksa ulang satu order yang statusnya konflik (payload {externalId})
+//   outbox:order.postpurchase PENANDA saja: P6 (pesan) menggantikan handler ini. Dibuat sekali per order
+//                             saat paid pertama dari webhook (dedupe 'postpurchase:<order uuid>').
+// Tanpa panggilan keluar: klien baca dipilih per koneksi (simulasi = sumber sintetis; live terkunci).
+import type { JobRow } from "../src/server/db/jobs";
+import { getPool } from "../src/server/db/pool";
+import { maybeOne, withTx } from "../src/server/db/tx";
+import { getEnv } from "../src/server/env";
+import { applyInboxEvent, applySnapshot, type ApplyDeps } from "../src/server/scalev/apply";
+import { DetailUnavailableError } from "../src/server/scalev/errors";
+import { createReadClientForConnection, type ScalevReadClient } from "../src/server/scalev/read-client";
+import { runScalevReconcile, type SyncKind } from "../src/server/scalev/reconcile";
+import { registerHandler } from "./registry";
+
+export interface ScalevWorkerConfig {
+  readClientFor: (connectionId: string) => Promise<ScalevReadClient>;
+  now: () => Date;
+}
+
+async function defaultReadClientFor(connectionId: string): Promise<ScalevReadClient> {
+  const c = await maybeOne<{ id: string; mode: "simulation" | "live"; secret_ref: string | null; capabilities: Record<string, unknown> }>(
+    getPool(), "select id::text, mode, secret_ref, capabilities from connections where id = $1 and provider = 'scalev'", [connectionId]);
+  if (!c) throw new Error("Koneksi Scalev tidak ditemukan.");
+  return createReadClientForConnection(c, getEnv());
+}
+
+let cfg: ScalevWorkerConfig = { readClientFor: defaultReadClientFor, now: () => new Date() };
+
+/** Untuk uji: ganti klien baca dan jam. */
+export function configureScalevWorker(next: Partial<ScalevWorkerConfig>): void {
+  cfg = { ...cfg, ...next };
+}
+
+const payloadOf = <T extends object>(job: JobRow): T => (job.payload ?? {}) as T;
+
+export function registerScalevHandlers(): void {
+  registerHandler("inbox", "event.apply", async (job) => {
+    const { eventId } = payloadOf<{ eventId?: string }>(job);
+    if (!eventId) throw new Error("Pekerjaan event.apply tanpa eventId.");
+    const deps: ApplyDeps = { now: cfg.now, readClientFor: cfg.readClientFor };
+    await applyInboxEvent(getPool(), eventId, deps);
+  });
+
+  registerHandler("reconcile", "orders.sync", async (job) => {
+    const p = payloadOf<{ connectionId?: string; kind?: SyncKind; from?: string | null; to?: string | null }>(job);
+    if (!p.connectionId) throw new Error("Pekerjaan orders.sync tanpa connectionId.");
+    const client = await cfg.readClientFor(p.connectionId);
+    const r = await runScalevReconcile(getPool(), client, {
+      connectionId: p.connectionId, kind: p.kind ?? "reconcile", from: p.from ? new Date(p.from) : null, to: p.to ? new Date(p.to) : null, now: cfg.now,
+    });
+    if (r.status === "failed") throw new Error("Rekonsiliasi gagal; lihat sync_runs.");
+  });
+
+  registerHandler("reconcile", "order.verify", async (job) => {
+    const { externalId } = payloadOf<{ externalId?: string }>(job);
+    if (!externalId || !job.store_id) throw new Error("Pekerjaan order.verify tidak lengkap.");
+    const pool = getPool();
+    const conn = await maybeOne<{ id: string }>(
+      pool, "select id::text from connections where store_id = $1 and provider = 'scalev' order by created_at limit 1", [job.store_id]);
+    if (!conn) throw new Error("Koneksi Scalev toko tidak ditemukan.");
+    const snap = await (await cfg.readClientFor(conn.id)).getOrder(externalId);
+    if (!snap) throw new DetailUnavailableError();
+    await withTx((tx) => applySnapshot(tx, { storeUuid: job.store_id!, snapshot: snap, eventTime: snap.updatedAt ?? cfg.now(), origin: "reconcile", eventId: null }), pool);
+  });
+
+  registerHandler("outbox", "order.postpurchase", async () => {
+    // Penanda P2: pesan pascapembelian dikerjakan P6. Tidak mengirim apa pun.
+  });
+}
+
+registerScalevHandlers();

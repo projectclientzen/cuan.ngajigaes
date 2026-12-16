@@ -27,7 +27,7 @@ export async function postDecision(ctx: AuthContext, req: Request): Promise<Resp
   const body = await parseBody(req, schema);
   if (!body.ok) return body.response;
   const v = body.value;
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const index = parseAdId(v.ad_id);
   if (index === null || !ds.ads[index]) return unprocessable("Iklan tidak dikenal.", "UNKNOWN_AD");
 

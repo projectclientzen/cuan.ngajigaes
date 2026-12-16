@@ -1,0 +1,146 @@
+// "API baca Scalev" untuk detail order, rekonsiliasi dan backfill.
+//  - FakeScalevSource: sumber sintetis di memori (uji dan simulasi). Tidak ada jaringan.
+//  - HttpScalevReadClient: implementasi HTTP untuk live. TERKUNCI: hanya dapat dibuat bila connectorsEnabled
+//    (env CONNECTORS_ENABLED, yang selalu false di demo/test) dan koneksi live berrahasia. Endpoint dan bentuk
+//    respons MENUNGGU VALIDASI (lihat KONTRAK.md). Tidak dipanggil oleh tes mana pun.
+import type { Env } from "../env";
+import { resolveSecret } from "../secrets";
+import { ConnectorDisabledError, DetailUnavailableError } from "./errors";
+import { normalizeOrderData } from "./payload";
+import type { OrderSnapshot } from "./types";
+
+export interface ScalevOrderListItem {
+  externalId: string;
+  updatedAt: Date;
+  paymentStatus: string | null;
+}
+
+export interface ListOrdersQuery {
+  updatedSince: Date | null;
+  updatedUntil?: Date | null;
+  cursor: string | null;
+  limit: number;
+}
+
+export interface ScalevReadClient {
+  listOrders(q: ListOrdersQuery): Promise<{ items: ScalevOrderListItem[]; nextCursor: string | null }>;
+  /** Detail lengkap order, atau null bila tidak ada di sumber. */
+  getOrder(externalId: string): Promise<OrderSnapshot | null>;
+}
+
+/** Sumber sintetis. Urutan daftar: (updatedAt, externalId) naik; kursor = indeks. */
+export class FakeScalevSource implements ScalevReadClient {
+  private orders = new Map<string, OrderSnapshot>();
+  readonly calls = { list: 0, get: 0 };
+  /** Bila diisi, listOrders melempar setelah sekian halaman (uji kegagalan di tengah). */
+  failListAfterPages: number | null = null;
+  /** ID yang membuat getOrder melempar (uji kegagalan per order). */
+  failGetFor = new Set<string>();
+  private pagesServed = 0;
+
+  put(order: OrderSnapshot): this {
+    if (!order.updatedAt) throw new Error("Snapshot sumber sintetis wajib punya updatedAt.");
+    this.orders.set(order.externalId, structuredClone(order));
+    return this;
+  }
+  remove(externalId: string): void {
+    this.orders.delete(externalId);
+  }
+  size(): number {
+    return this.orders.size;
+  }
+
+  async listOrders(q: ListOrdersQuery) {
+    this.calls.list++;
+    if (this.failListAfterPages !== null && this.pagesServed >= this.failListAfterPages) throw new Error("Sumber sintetis gagal (uji).");
+    const all = [...this.orders.values()]
+      .filter((o) => (!q.updatedSince || o.updatedAt! >= q.updatedSince) && (!q.updatedUntil || o.updatedAt! <= q.updatedUntil))
+      .sort((a, b) => a.updatedAt!.getTime() - b.updatedAt!.getTime() || a.externalId.localeCompare(b.externalId));
+    const start = q.cursor ? Number(q.cursor) : 0;
+    const page = all.slice(start, start + q.limit);
+    this.pagesServed++;
+    const next = start + q.limit < all.length ? String(start + q.limit) : null;
+    return {
+      items: page.map((o) => ({ externalId: o.externalId, updatedAt: o.updatedAt!, paymentStatus: o.paymentStatus })),
+      nextCursor: next,
+    };
+  }
+
+  async getOrder(externalId: string) {
+    this.calls.get++;
+    if (this.failGetFor.has(externalId)) throw new Error("Sumber sintetis gagal untuk order ini (uji).");
+    const o = this.orders.get(externalId);
+    return o ? structuredClone(o) : null;
+  }
+}
+
+/** Sumber sintetis bersama proses ini untuk koneksi simulasi (kosong sampai diisi uji/skrip). */
+const g = globalThis as { __ngScalevSimSource?: FakeScalevSource };
+export function simulationSource(): FakeScalevSource {
+  return (g.__ngScalevSimSource ??= new FakeScalevSource());
+}
+
+export interface HttpClientOptions {
+  baseUrl: string;
+  apiKey: string;
+  /** Wajib true; diturunkan dari env.connectorsEnabled. */
+  enabled: boolean;
+  fetchImpl?: typeof fetch;
+}
+
+export class HttpScalevReadClient implements ScalevReadClient {
+  private readonly f: typeof fetch;
+  constructor(private readonly o: HttpClientOptions) {
+    if (!o.enabled) throw new ConnectorDisabledError("Konektor Scalev terkunci (CONNECTORS_ENABLED=false).");
+    if (!/^https:\/\//.test(o.baseUrl)) throw new ConnectorDisabledError("Basis URL API Scalev harus https.");
+    if (!o.apiKey) throw new ConnectorDisabledError("API key Scalev belum tersedia.");
+    this.f = o.fetchImpl ?? fetch;
+  }
+
+  private async get(path: string, params: Record<string, string | number | undefined> = {}): Promise<unknown> {
+    const u = new URL(path, this.o.baseUrl.endsWith("/") ? this.o.baseUrl : this.o.baseUrl + "/");
+    for (const [k, v] of Object.entries(params)) if (v !== undefined) u.searchParams.set(k, String(v));
+    const r = await this.f(u, { headers: { Authorization: `Bearer ${this.o.apiKey}`, Accept: "application/json" }, redirect: "error" });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new DetailUnavailableError(`API baca Scalev membalas ${r.status}.`);
+    return r.json();
+  }
+
+  async listOrders(q: ListOrdersQuery) {
+    // MENUNGGU VALIDASI: nama parameter dan bentuk respons daftar order belum dicocokkan dengan Scalev nyata.
+    const body = (await this.get("orders", {
+      updated_after: q.updatedSince?.toISOString(),
+      updated_before: q.updatedUntil?.toISOString(),
+      cursor: q.cursor ?? undefined,
+      page_size: q.limit,
+    })) as { data?: { order_id: string; updated_at: string; payment_status?: string }[]; next_cursor?: string | null } | null;
+    const items = (body?.data ?? []).map((x) => ({ externalId: String(x.order_id), updatedAt: new Date(x.updated_at), paymentStatus: x.payment_status ?? null }));
+    return { items, nextCursor: body?.next_cursor ?? null };
+  }
+
+  async getOrder(externalId: string) {
+    const body = (await this.get(`orders/${encodeURIComponent(externalId)}`)) as { data?: Record<string, unknown> } | null;
+    return body?.data ? normalizeOrderData(body.data) : null;
+  }
+}
+
+export interface ConnectionForClient {
+  id: string;
+  mode: "simulation" | "live";
+  secret_ref: string | null;
+  capabilities: Record<string, unknown>;
+}
+
+/** Pemilih klien baca per koneksi. Simulasi selalu sumber sintetis; live hanya bila konektor diaktifkan. */
+export function createReadClientForConnection(
+  conn: ConnectionForClient,
+  env: Pick<Env, "mode" | "connectorsEnabled">,
+  opts: { apiBaseUrl?: string; fetchImpl?: typeof fetch } = {},
+): ScalevReadClient {
+  if (env.mode === "demo") throw new ConnectorDisabledError("Mode demo tidak memakai API baca.");
+  if (conn.mode === "simulation") return simulationSource();
+  if (env.mode !== "live" || !env.connectorsEnabled) throw new ConnectorDisabledError();
+  const apiKey = resolveSecret(conn.secret_ref);
+  const baseUrl = opts.apiBaseUrl ?? (typeof conn.capabilities.api_base === "string" ? conn.capabilities.api_base : process.env.SCALEV_API_BASE_URL ?? "");
+  return new HttpScalevReadClient({ baseUrl, apiKey: apiKey ?? "", enabled: true, fetchImpl: opts.fetchImpl });
+}

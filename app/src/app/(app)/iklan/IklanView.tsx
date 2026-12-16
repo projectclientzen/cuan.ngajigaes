@@ -37,7 +37,7 @@ const columns: Column<AdInsightRow>[] = [
 export function IklanView() {
   const sp = useSearchParams();
   const { from, to } = readPeriod(sp);
-  const { data, error, reload } = useApi<AdsInsightsResponse>(`/api/v1/ads/insights${qs({ from, to })}`);
+  const { data, error, reload } = useApi<AdsInsightsResponse>(`/api/v1/ads/insights${qs({ from, to })}`, { revalidateOn: ["ad", "decision", "source", "order", "payment"] });
   const custom = from !== DEFAULT_FROM || to !== DEFAULT_TO;
   const meta = data?.sources.meta;
   const stale = meta?.status === "stale";

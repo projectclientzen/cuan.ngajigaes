@@ -78,7 +78,7 @@ export function DataView() {
   }, [query, sp, router, pathname]);
 
   const url = query === null ? null : `/api/v1/orders${qs({ from, to, status, ad, product, q: query, limit: PAGE_SIZE, cursor: page > 1 ? (page - 1) * PAGE_SIZE : null })}`;
-  const { data, error, loading, reload } = useApi<OrderListResponse>(url);
+  const { data, error, loading, reload } = useApi<OrderListResponse>(url, { revalidateOn: ["order", "payment", "refund", "contact", "product"] });
 
   const href = (over: Record<string, string | null>) => {
     const next = new URLSearchParams(sp.toString());

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { DecisionRecord } from "@/types/api";
 import { simStoreFor } from "@/demo/users";
 import { getEnv } from "./env";
+import { publishFixtureChange } from "./live";
 import { getRepository } from "./repo";
 
 export interface TargetHistoryEntry {
@@ -29,10 +30,11 @@ export interface DemoState {
   idempotency: Map<string, IdemEntry>;
 }
 
-const g = globalThis as { __ngDemoState?: Promise<DemoState> };
+// Satu state per kode toko: target dan keputusan toko A tidak boleh terlihat atau berubah dari toko B.
+const g = globalThis as { __ngDemoState?: Map<string, Promise<DemoState>> };
 
-async function build(): Promise<DemoState> {
-  const goal = await getRepository().getGoalBase(simStoreFor(getEnv().mode).id);
+async function build(storeId: string): Promise<DemoState> {
+  const goal = await getRepository().getGoalBase(storeId);
   return {
     counter: 1,
     metaStale: false,
@@ -46,10 +48,18 @@ async function build(): Promise<DemoState> {
   };
 }
 
-/** State demo; menolak dipakai pada mode live. */
-export function demoState(): Promise<DemoState> {
+/** State demo per toko (default: toko simulasi bawaan mode); menolak dipakai pada mode live. */
+export function demoState(storeId: string = simStoreFor(getEnv().mode).id): Promise<DemoState> {
   if (getEnv().mode === "live") throw new Error("State demo tidak boleh dipakai pada mode live.");
-  return (g.__ngDemoState ??= build());
+  const m = (g.__ngDemoState ??= new Map());
+  let p = m.get(storeId);
+  if (!p) {
+    p = build(storeId);
+    m.set(storeId, p);
+    // Kegagalan (mis. toko tak dikenal) tidak boleh tersimpan di cache.
+    p.catch(() => m.delete(storeId));
+  }
+  return p;
 }
 
 /** Untuk tes. */
@@ -64,6 +74,7 @@ export function setMetaStale(s: DemoState, stale: boolean): boolean {
   if (s.metaStale === stale) return false;
   s.metaStale = stale;
   s.counter++;
+  publishFixtureChange("source");
   return true;
 }
 
@@ -82,6 +93,7 @@ export function updateTarget(
     changed_by: input.changedBy,
   });
   s.counter++;
+  publishFixtureChange("target");
   return { ok: true };
 }
 
@@ -89,6 +101,7 @@ export function addDecision(s: DemoState, d: Omit<DecisionRecord, "id">): Decisi
   const rec: DecisionRecord = { id: "DEC-" + String(s.decisions.length + 1).padStart(3, "0"), ...d };
   s.decisions.push(rec);
   s.counter++;
+  publishFixtureChange("decision");
   return rec;
 }
 

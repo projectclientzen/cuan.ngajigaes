@@ -174,7 +174,7 @@ export async function seedTestData(url: string, passwords: Record<string, string
 
     const storeId = (code: string) => uuidv5("store:" + code);
     for (const s of stores) {
-      await c.query("insert into stores (id, code, external_id, name) values ($1, $2, $3, $4)", [storeId(s.code), s.code, s.externalId, s.name]);
+      await c.query("insert into stores (id, code, external_id, name, created_at) values ($1, $2, $3, $4, clock_timestamp())", [storeId(s.code), s.code, s.externalId, s.name]);
     }
 
     // produk + pemetaan varian

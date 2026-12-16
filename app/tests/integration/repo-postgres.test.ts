@@ -106,14 +106,15 @@ describe("API P1 lewat APP_MODE=test (Postgres) sama dengan APP_MODE=demo", () =
     process.env.APP_MODE = mode;
     if (mode === "test") process.env.DATABASE_URL = seededUrl;
     else delete process.env.DATABASE_URL;
-    const [{ buildOverview }, { listOrders }, { buildAdsInsights }, { demoUserByRole }, metrics] = await Promise.all([
+    const [{ buildOverview }, { listOrders }, { buildAdsInsights }, { demoUserByRole }, metrics, { simulationContext }] = await Promise.all([
       import("@/server/overview"),
       import("@/server/orders"),
       import("@/server/ads"),
       import("@/demo/users"),
       import("@/domain/metrics"),
+      import("@/server/auth"),
     ]);
-    const ctx = { user: demoUserByRole("owner"), role: "owner" as const, storeId, simulation: true };
+    const ctx = simulationContext(demoUserByRole("owner"), storeId);
     const p = metrics.resolvePeriod("2026-12-01", "2026-12-15");
     if (!p.ok) throw new Error(p.message);
     const overview = await buildOverview(ctx, p.value);

@@ -1,0 +1,10 @@
+.root{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:550;color:#51645e;white-space:nowrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none;background:#98a8a3}
+.live{background:#2aae81}
+.delayed{background:#d99c37}
+.disconnected,.connecting{background:#98a8a3}
+.delayed + .text{color:#81591f}
+@media(max-width:560px){
+ .text{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+ .root{padding:0 4px}
+}

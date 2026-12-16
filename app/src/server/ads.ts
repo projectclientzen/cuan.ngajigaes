@@ -1,5 +1,4 @@
 import { adApiId, adPeriodStats, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
-import { can } from "@/domain/permissions";
 import { clampToData, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
   AdDetailResponse,
@@ -9,7 +8,7 @@ import type {
   AdsSummary,
   AdEvaluation,
 } from "@/types/api";
-import { errorJson, json, type AuthContext } from "./auth";
+import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
 import { latestDecision } from "./demo-state";
 
@@ -86,7 +85,7 @@ const heldReasons = (stale: boolean) => ({ enabled: !stale, reasons: stale ? ["M
 const filtersOf = (p: ResolvedPeriod) => ({ from: p.from, to: p.to, compare: p.compare });
 
 export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod): Promise<AdsInsightsResponse> {
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const prev = p.previous && clampToData(p.previous);
   return {
     ...buildEnvelope(ctx, ds, st, filtersOf(p)),
@@ -103,14 +102,14 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod): Pro
 export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPeriod): Promise<Response> {
   const index = parseAdId(rawId);
   if (index === null) return errorJson(422, "VALIDATION", "ID iklan harus berformat AD-001.");
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const ad = ds.ads[index];
   if (!ad) return errorJson(404, "NOT_FOUND", "Iklan tidak ditemukan.");
   const row = adRow(ds, index, p.range, st.metaStale);
   const prevClamped = clampToData(prevRangeOf(p.range));
   const evalRange = isEvalRange(p.range);
   const c = clampToData(p.range);
-  const canSeeOrders = can(ctx.role, "orders.read");
+  const canSeeOrders = ctxCan(ctx, "orders.read");
   const orders =
     c && canSeeOrders
       ? ds.orders

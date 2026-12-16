@@ -2,9 +2,8 @@ import { z } from "zod";
 import { adApiId, parseAdId } from "@/domain/ads";
 import { money, type ResolvedPeriod } from "@/domain/metrics";
 import { contactLabel, filterOrders, identityFor, isOrderId, paginate, statusOf, syntheticPaidAt, type ContactIdentity, type OrderFilter } from "@/domain/orders";
-import { can } from "@/domain/permissions";
 import type { OrderDetail, OrderListResponse, OrderRow } from "@/types/api";
-import { errorJson, json, type AuthContext } from "./auth";
+import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
 import { parsePeriod, unprocessable, zodMessage, type Parsed } from "./params";
 
@@ -57,7 +56,7 @@ export function parseOrderQuery(input: Record<string, unknown>): Parsed<OrderQue
 }
 
 export const identityOf = (ctx: AuthContext): ContactIdentity =>
-  identityFor({ full: can(ctx.role, "orders.contact.read"), masked: can(ctx.role, "orders.contact.masked") });
+  identityFor({ full: ctxCan(ctx, "orders.contact.read"), masked: ctxCan(ctx, "orders.contact.masked") });
 
 function toRow(ds: Dataset, o: Dataset["orders"][number], identity: ContactIdentity): OrderRow {
   const name = ds.contactById.get(o.contact)?.name ?? "";
@@ -92,7 +91,7 @@ export async function listOrders(ctx: AuthContext, sp: Record<string, string>): 
   if (!q.ok) return q.response;
   const pg = pageSchema.safeParse(sp);
   if (!pg.success) return unprocessable(zodMessage(pg.error));
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const sel = selectOrders(ctx, ds, q.value.filter);
   const offset = Number(pg.data.cursor ?? 0);
   const { rows, next } = paginate(sel.rows, offset, pg.data.limit);
@@ -108,7 +107,7 @@ export async function listOrders(ctx: AuthContext, sp: Record<string, string>): 
 
 export async function getOrder(ctx: AuthContext, id: string): Promise<Response> {
   if (!isOrderId(id)) return unprocessable("ID order harus berformat NG12345.");
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const o = ds.orders.find((x) => x.id === id);
   if (!o) return errorJson(404, "NOT_FOUND", "Order tidak ditemukan.");
   const identity = identityOf(ctx);

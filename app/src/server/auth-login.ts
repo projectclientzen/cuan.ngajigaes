@@ -1,0 +1,115 @@
+import type { Pool } from "pg";
+import { audit, auditBestEffort } from "./audit";
+import { hmacId } from "./auth-keys";
+import { mfaStatus, verifyMfa, type MfaProof } from "./auth-mfa";
+import { ACCOUNT_POLICY, IP_POLICY, MFA_POLICY, clearBucket, recordFailure, retryAfterSec } from "./auth-ratelimit";
+import { createSession, loadAccess, revokeSession } from "./auth-session";
+import { hashPassword, verifyPassword } from "./db/password";
+import { withTx } from "./db/tx";
+
+export interface LoginInput {
+  login: string;
+  password: string;
+  /** Kode TOTP atau kode cadangan; wajib bila users.mfa_required dan MFA sudah terdaftar. */
+  code?: string;
+  ip: string | null;
+  userAgent: string | null;
+  /** Sesi lama pada cookie; dicabut saat masuk (rotasi id sesi, mencegah fiksasi sesi). */
+  previousSessionId?: string | null;
+  mfaKey: Buffer;
+  now?: Date;
+}
+
+export type LoginResult =
+  | { status: "ok"; sessionId: string; expiresAt: Date; userId: string; role: string; storeCode: string; mfaEnrollRequired: boolean }
+  | { status: "invalid" }
+  | { status: "blocked"; retryAfterSec: number }
+  | { status: "mfa_required" }
+  | { status: "no_access" };
+
+// Hash tiruan agar waktu respons login tidak membedakan pengguna yang ada dan yang tidak.
+let dummyHash: Promise<string> | undefined;
+const getDummyHash = () => (dummyHash ??= hashPassword("sandi-tiruan-untuk-waktu-konstan"));
+
+const normLogin = (s: string) => s.trim().toLowerCase();
+
+const MFA_PROOF = (code: string): MfaProof => (/^\d{6}$/.test(code.trim()) ? { kind: "totp", code: code.trim() } : { kind: "recovery", code });
+
+export async function loginWithPassword(pool: Pool, input: LoginInput): Promise<LoginResult> {
+  const now = input.now ?? new Date();
+  const login = normLogin(input.login);
+  const acctBucket = `login:acct:${hmacId("login", login)}`;
+  const ipBucket = input.ip ? `login:ip:${hmacId("ip", input.ip)}` : null;
+  const buckets = ipBucket ? [acctBucket, ipBucket] : [acctBucket];
+  const loginId = hmacId("login", login).slice(0, 12);
+  const ipHash = input.ip ? hmacId("ip", input.ip) : null;
+  const uaHash = input.userAgent ? hmacId("ua", input.userAgent.slice(0, 300)) : null;
+
+  const wait = await retryAfterSec(pool, buckets, now);
+  if (wait > 0) {
+    await auditBestEffort({ action: "auth.login_blocked", entity: "session", reason: "Terlalu banyak percobaan", after: { login_id: loginId, retry_after_sec: wait } }, pool);
+    return { status: "blocked", retryAfterSec: wait };
+  }
+
+  const u = (
+    await pool.query<{ id: string; password_hash: string | null; active: boolean; mfa_required: boolean; roles: string[] }>(
+      "select id, password_hash, active, mfa_required, roles from users where login = $1",
+      [login],
+    )
+  ).rows[0];
+  const passwordOk = await verifyPassword(input.password, u?.password_hash ?? (await getDummyHash()));
+
+  const fail = async (reason: string, actorId: string | null): Promise<LoginResult> => {
+    const out = await Promise.all(buckets.map((b) => recordFailure(pool, b, b === acctBucket ? ACCOUNT_POLICY : IP_POLICY, now)));
+    await auditBestEffort({ action: "auth.login_failed", entity: "session", actorId, reason, after: { login_id: loginId, attempts: out[0]!.attempts } }, pool);
+    return { status: "invalid" };
+  };
+
+  if (!u || !u.active || !u.password_hash || !passwordOk) return fail("Kredensial tidak valid", u?.id ?? null);
+
+  const mfa = await mfaStatus(pool, u.id);
+  let mfaVerifiedAt: Date | null = null;
+  if (u.mfa_required && mfa.enrolled) {
+    if (!input.code?.trim()) return { status: "mfa_required" };
+    const wait2 = await retryAfterSec(pool, [`mfa:${u.id}`], now);
+    if (wait2 > 0) return { status: "blocked", retryAfterSec: wait2 };
+    if (!(await verifyMfa(pool, input.mfaKey, u.id, MFA_PROOF(input.code), now.getTime()))) {
+      await recordFailure(pool, `mfa:${u.id}`, MFA_POLICY, now);
+      return fail("Kode MFA tidak valid", u.id);
+    }
+    await clearBucket(pool, `mfa:${u.id}`);
+    mfaVerifiedAt = now;
+  }
+
+  const access = await loadAccess(pool, u.id);
+  if (access.length === 0) {
+    await auditBestEffort({ action: "auth.login_failed", entity: "session", actorId: u.id, reason: "Tidak ada akses toko" }, pool);
+    return { status: "no_access" };
+  }
+  const store = access[0]!;
+
+  const created = await withTx(async (tx) => {
+    // Rotasi: sesi lama (bila ada) dicabut, id sesi baru selalu dibuat.
+    if (input.previousSessionId) await revokeSession(tx, input.previousSessionId, "rotated", now);
+    const s = await createSession(tx, { userId: u.id, storeUuid: store.storeUuid, ipHash, uaHash, mfaVerifiedAt, now });
+    await audit(tx, {
+      action: "auth.login",
+      entity: "session",
+      entityId: s.id,
+      storeUuid: store.storeUuid,
+      actorId: u.id,
+      after: { mfa: mfaVerifiedAt ? "verified" : "none", ip_id: ipHash?.slice(0, 12) ?? null },
+    });
+    return s;
+  }, pool);
+  await clearBucket(pool, acctBucket);
+  return {
+    status: "ok",
+    sessionId: created.id,
+    expiresAt: created.expiresAt,
+    userId: u.id,
+    role: u.roles[0]!,
+    storeCode: store.code,
+    mfaEnrollRequired: u.mfa_required && !mfa.enrolled,
+  };
+}

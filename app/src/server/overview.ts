@@ -10,7 +10,6 @@ import {
   type ResolvedPeriod,
   type Summary,
 } from "@/domain/metrics";
-import { can } from "@/domain/permissions";
 import type {
   DataState,
   IntegrationsResponse,
@@ -21,7 +20,7 @@ import type {
   Priority,
 } from "@/types/api";
 import { adRows, evaluationCounts } from "./ads";
-import type { AuthContext } from "./auth";
+import { ctxCan, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, loadContext, type Dataset } from "./dataset";
 import type { DemoState } from "./demo-state";
 import { fmtTime } from "@/domain/format";
@@ -32,10 +31,10 @@ const HIDDEN: Metric<string> = { value: null, state: "unavailable", reason: "FOR
 function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
   const out: Priority[] = [];
   const tasks = ds.tasks.length;
-  if (tasks > 0 && can(ctx.role, "orders.read")) {
+  if (tasks > 0 && ctxCan(ctx, "orders.read")) {
     out.push({ kind: "open_tasks", title: `${tasks} tugas CS terbuka`, subtitle: "Tindak lanjuti order tertunda", tone: "amber", href: "/data?status=pending", count: tasks });
   }
-  if (can(ctx.role, "ads.read")) {
+  if (ctxCan(ctx, "ads.read")) {
     if (st.metaStale) {
       out.push({ kind: "source_stale", title: "Sinkron iklan tertunda", subtitle: "Cek koneksi Meta Ads", tone: "red", href: "/pengaturan" });
     } else {
@@ -68,9 +67,9 @@ function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
 }
 
 export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promise<OverviewResponse> {
-  const { ds, st } = await loadContext(ctx.storeId);
-  const finance = can(ctx.role, "finance.read");
-  const showSpend = can(ctx.role, "ads.read");
+  const { ds, st } = await loadContext(ctx);
+  const finance = ctxCan(ctx, "finance.read");
+  const showSpend = ctxCan(ctx, "ads.read");
   const stale = st.metaStale;
   const prevRange = p.previous && clampToData(p.previous);
   const cur = summarize(ds.orders, ds.insights, ds.finance, p.range);
@@ -123,7 +122,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     previous,
     series,
     // CS tidak punya targets.read: kartu target disembunyikan (null).
-    target: can(ctx.role, "targets.read") ? buildTargetDetail(ctx, ds, st) : null,
+    target: ctxCan(ctx, "targets.read") ? buildTargetDetail(ctx, ds, st) : null,
     top_products: top,
     priorities: priorities(ctx, ds, st),
     recommendations: { enabled: !stale, reasons: stale ? ["META_STALE"] : [] },
@@ -132,7 +131,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
 }
 
 export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsResponse> {
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const env = buildEnvelope(ctx, ds, st, DEFAULT_FILTERS);
   const s = env.sources;
   const meta = s.meta;

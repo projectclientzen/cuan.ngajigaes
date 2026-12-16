@@ -24,7 +24,7 @@ const PURPOSE: Record<SourceKey, string> = { scalev: "Order dan pembayaran", met
 export function PengaturanView() {
   const router = useRouter();
   const toast = useToast();
-  const integ = useApi<IntegrationsResponse>("/api/v1/integrations");
+  const integ = useApi<IntegrationsResponse>("/api/v1/integrations", { revalidateOn: ["source"] });
   const me = useApi<MeResponse>("/api/v1/me");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

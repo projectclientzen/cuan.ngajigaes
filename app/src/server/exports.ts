@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { CSV_BOM, toCsv, type CsvCell } from "@/domain/csv";
-import { can } from "@/domain/permissions";
-import type { AuthContext } from "./auth";
-import { errorJson } from "./auth";
+import { auditBestEffort } from "./audit";
+import { ctxCan, errorJson, guardStoreInput, type AuthContext } from "./auth";
 import { buildAdsInsights } from "./ads";
 import { buildEnvelope, loadContext } from "./dataset";
 import { buildOverview } from "./overview";
@@ -12,6 +11,8 @@ import type { Envelope } from "@/types/api";
 
 const bodySchema = z.object({
   kind: z.enum(["orders", "ads", "overview"]),
+  /** Tidak dipakai (toko = toko sesi); bila diisi dan berbeda ditolak 403 dan dicatat. */
+  store_id: z.string().optional(),
   filters: z.record(z.string(), z.unknown()).default({}),
 });
 
@@ -37,8 +38,10 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
   const { kind, filters } = body.value;
+  const wrongStore = await guardStoreInput(ctx, { store_id: body.value.store_id, ...filters }, "exports");
+  if (wrongStore) return wrongStore;
   const needed = { orders: "orders.read", ads: "ads.read", overview: "overview.read" } as const;
-  if (!can(ctx.role, needed[kind])) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
+  if (!ctxCan(ctx, needed[kind])) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
 
   let from: string;
   let to: string;
@@ -50,7 +53,7 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
   if (kind === "orders") {
     const q = parseOrderQuery(filters);
     if (!q.ok) return q.response;
-    const { ds, st } = await loadContext(ctx.storeId);
+    const { ds, st } = await loadContext(ctx);
     const sel = selectOrders(ctx, ds, q.value.filter);
     const env = buildEnvelope(ctx, ds, st, { from: q.value.period.from, to: q.value.period.to, ...q.value.echo });
     ({ from, to } = q.value.period);
@@ -96,6 +99,14 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
     ];
   }
 
+  await auditBestEffort({
+    action: "export.create",
+    entity: "export",
+    entityId: kind,
+    storeUuid: ctx.storeUuid,
+    actorId: ctx.storeUuid ? ctx.user.id : null,
+    after: { kind, from, to, rows: dataRows },
+  });
   const csv = CSV_BOM + head.join("\r\n") + "\r\n" + toCsv(rows);
   return new Response(csv, {
     status: 200,

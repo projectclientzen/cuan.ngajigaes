@@ -4,32 +4,42 @@
 import { randomUUID } from "node:crypto";
 import { getEnv } from "../src/server/env";
 import { closePool, getPool } from "../src/server/db/pool";
-import { claim, complete, fail, requeueStale, type JobRow } from "../src/server/db/jobs";
+import { claim, complete, fail, requeueStale } from "../src/server/db/jobs";
+import { safeErrorMessage } from "../src/server/scalev/errors";
+import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry";
+import "./scalev";
 
-export type JobHandler = (job: JobRow) => Promise<void>;
+// API publik tetap: registerHandler/JobHandler/QUEUES diekspor dari sini.
+export { registerHandler, QUEUES };
+export type { JobHandler };
 
-/** Daftar handler per `queue:kind`. Modul lain mendaftar lewat registerHandler sebelum startWorker. */
-const handlers = new Map<string, JobHandler>();
-export function registerHandler(queue: string, kind: string, h: JobHandler): void {
-  handlers.set(`${queue}:${kind}`, h);
-}
-
-export const QUEUES = ["inbox", "outbox", "reconcile"] as const;
-
-export async function tick(workerId: string): Promise<number> {
+/**
+ * Satu putaran: klaim dan jalankan pekerjaan per antrean. `shouldStop` diperiksa antar pekerjaan; pekerjaan
+ * yang sudah diklaim tetapi belum dijalankan dikembalikan ke antrean (percobaan tidak dihitung).
+ */
+export async function tick(workerId: string, shouldStop: () => boolean = () => false): Promise<number> {
   const pool = getPool();
   let n = 0;
   for (const queue of QUEUES) {
+    if (shouldStop()) break;
     await requeueStale(pool, queue);
-    for (const job of await claim(pool, queue, workerId, 10)) {
+    const jobs = await claim(pool, queue, workerId, 10);
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i]!;
+      if (shouldStop()) {
+        const rest = jobs.slice(i).map((j) => j.id);
+        await pool.query("update jobs set state = 'queued', locked_by = null, locked_at = null, attempts = greatest(attempts - 1, 0) where id = any($1::bigint[])", [rest]);
+        break;
+      }
       n++;
-      const h = handlers.get(`${job.queue}:${job.kind}`);
+      const h = getHandler(job.queue, job.kind);
       try {
         if (!h) throw new Error(`Handler ${job.queue}:${job.kind} belum terdaftar`);
         await h(job);
         await complete(pool, job.id);
       } catch (e) {
-        await fail(pool, job.id, e instanceof Error ? e.message : String(e));
+        // Pesan galat disimpan di jobs.last_error: harus bebas PII dan rahasia.
+        await fail(pool, job.id, safeErrorMessage(e));
       }
     }
   }
@@ -43,8 +53,8 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   let stop = false;
   const loop = (async () => {
     while (!stop) {
-      const n = await tick(id).catch((e) => {
-        console.error("[worker] tick gagal:", e instanceof Error ? e.message : e);
+      const n = await tick(id, () => stop).catch((e) => {
+        console.error("[worker] tick gagal:", safeErrorMessage(e));
         return 0;
       });
       if (n === 0) await new Promise((r) => setTimeout(r, pollMs));

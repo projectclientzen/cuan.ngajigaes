@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { hkdfSync, randomBytes } from "node:crypto";
 import { z } from "zod";
 
 const flag = z
@@ -10,6 +10,7 @@ const schema = z.object({
   APP_MODE: z.enum(["demo", "test", "live"]).optional(),
   SESSION_SECRET: z.string().optional(),
   DATABASE_URL: z.string().optional(),
+  MFA_ENCRYPTION_KEY: z.string().optional(),
   WOOWA_SEND_ENABLED: flag,
   CONNECTORS_ENABLED: flag,
 });
@@ -22,6 +23,8 @@ export interface Env {
   simulation: boolean;
   sessionSecret: string;
   databaseUrl: string | null;
+  /** Kunci AES-256 (32 byte) untuk rahasia TOTP. Live wajib mengisi MFA_ENCRYPTION_KEY; demo/test menurunkan dari sessionSecret. */
+  mfaKey: Buffer;
   /** Selalu false di demo/test walau flag true. */
   woowaSendEnabled: boolean;
   /** Selalu false di demo/test walau flag true. */
@@ -29,6 +32,21 @@ export interface Env {
 }
 
 const g = globalThis as { __ngDevSecret?: string };
+
+/**
+ * MFA_ENCRYPTION_KEY = base64 dari tepat 32 byte (contoh: `openssl rand -base64 32`).
+ * Bila kosong (hanya demo/test) kunci diturunkan dari SESSION_SECRET lewat HKDF; rahasia TOTP di DB uji
+ * tidak terbaca lagi bila SESSION_SECRET berganti.
+ */
+function parseMfaKey(raw: string | undefined, sessionSecret: string): Buffer {
+  const v = raw?.trim();
+  if (!v) return Buffer.from(hkdfSync("sha256", sessionSecret, "ngajigaes", "mfa-encryption-key", 32));
+  const key = Buffer.from(v, "base64");
+  if (key.length !== 32 || key.toString("base64").replace(/=+$/, "") !== v.replace(/=+$/, "")) {
+    throw new Error("MFA_ENCRYPTION_KEY harus base64 dari tepat 32 byte.");
+  }
+  return key;
+}
 
 /** Parse dan validasi env. Live tanpa konfigurasi wajib melempar error, tidak jatuh ke demo. */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
@@ -47,18 +65,20 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (secret && secret.length < 32) throw new Error("SESSION_SECRET minimal 32 karakter.");
 
   if (mode === "live") {
-    const missing = [!secret && "SESSION_SECRET", !e.DATABASE_URL && "DATABASE_URL"].filter(Boolean);
+    const missing = [!secret && "SESSION_SECRET", !e.DATABASE_URL && "DATABASE_URL", !e.MFA_ENCRYPTION_KEY?.trim() && "MFA_ENCRYPTION_KEY"].filter(Boolean);
     if (missing.length) throw new Error(`Mode live butuh ${missing.join(", ")}.`);
   }
 
   // Demo/test boleh memakai secret acak per proses; sesi hilang saat proses mulai ulang.
   const sessionSecret = secret || (g.__ngDevSecret ??= randomBytes(32).toString("base64"));
   const simulation = mode !== "live";
+  const mfaKey = parseMfaKey(e.MFA_ENCRYPTION_KEY, sessionSecret);
   return {
     mode,
     simulation,
     sessionSecret,
     databaseUrl: e.DATABASE_URL || null,
+    mfaKey,
     woowaSendEnabled: simulation ? false : e.WOOWA_SEND_ENABLED,
     connectorsEnabled: simulation ? false : e.CONNECTORS_ENABLED,
   };

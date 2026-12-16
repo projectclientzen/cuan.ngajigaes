@@ -23,6 +23,9 @@ export const PERMISSIONS = [
   "settings.read",
   "demo.control",
   "decisions.write", // catat keputusan iklan (catatan internal)
+  "orders.mark_paid", // tandai lunas manual (PRD 02: CS tidak boleh)
+  "settings.write", // ubah pengaturan dan koneksi
+  "access.manage", // kelola akses tim dan cabut sesi pengguna lain
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -33,7 +36,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
   // CS: identitas penuh untuk menindaklanjuti; tanpa keuangan, status bayar atau iklan.
   cs: ["overview.read", "orders.read", "orders.contact.read"],
   // Keuangan: laporan dan target (baca); tidak mengaktifkan alur dan tidak melihat kontak penuh.
-  finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "targets.read", "export.create"],
+  finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "targets.read", "export.create", "orders.mark_paid"],
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
   viewer: ["overview.read", "targets.read"],
 };
@@ -48,4 +51,29 @@ export function can(role: Role, perm: Permission): boolean {
 
 export function isRole(v: unknown): v is Role {
   return typeof v === "string" && (ROLES as readonly string[]).includes(v);
+}
+
+/**
+ * Aksi sensitif (PRD 02 dan 18: "MFA untuk akses sensitif"). Di mode test/live server meminta verifikasi
+ * MFA yang masih segar (maxAgeSec) sebelum melakukannya; mode demo dikecualikan karena tidak punya basis data
+ * pengguna maupun TOTP (data seluruhnya sintetis dan in-memory). Setiap aksi sensitif dicatat di audit_log.
+ */
+export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: number; label: string }>> = {
+  "targets.write": { maxAgeSec: 15 * 60, label: "ubah target" },
+  "export.create": { maxAgeSec: 15 * 60, label: "ekspor data" },
+  "settings.write": { maxAgeSec: 10 * 60, label: "ubah pengaturan" },
+  "access.manage": { maxAgeSec: 10 * 60, label: "kelola akses" },
+  "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
+};
+
+export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: string } | null {
+  return SENSITIVE_PERMISSIONS[perm] ?? null;
+}
+
+/** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
+const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control"];
+
+export function effectivePermissions(role: Role, productRestricted: boolean): Permission[] {
+  const all = permissionsOf(role);
+  return productRestricted ? all.filter((p) => !STORE_WIDE.includes(p)) : all;
 }

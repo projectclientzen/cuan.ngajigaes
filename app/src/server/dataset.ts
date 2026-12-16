@@ -1,8 +1,8 @@
-import { permissionsOf } from "@/domain/permissions";
 import { demoClock, systemClock, type Clock } from "@/domain/clock";
 import { toWibIso } from "@/domain/metrics";
 import type { EffectiveFilters, Envelope, SourceKey, SourceStatus } from "@/types/api";
 import type { AuthContext } from "./auth";
+import { scopeDataset } from "./auth-scope";
 import { demoState, revisionLabel, type DemoState } from "./demo-state";
 import { getEnv } from "./env";
 import { getRepository } from "./repo";
@@ -70,12 +70,13 @@ export function buildEnvelope(ctx: AuthContext, ds: Dataset, st: DemoState, filt
     scope: { store_id: ctx.storeId, timezone: "Asia/Jakarta", currency: "IDR" },
     filters,
     sources: sourcesWithScenario(ds.sourcesBase, st.metaStale),
-    permissions: permissionsOf(ctx.role),
+    permissions: ctx.permissions,
   };
 }
 
-/** Muat dataset dan state sekaligus. */
-export async function loadContext(storeId: string): Promise<{ ds: Dataset; st: DemoState }> {
-  const [ds, st] = await Promise.all([loadDataset(storeId), demoState()]);
-  return { ds, st };
+/** Muat dataset (sesuai cakupan akses konteks) dan state toko sekaligus. */
+export async function loadContext(ctx: AuthContext): Promise<{ ds: Dataset; st: DemoState }> {
+  const [ds, st] = await Promise.all([loadDataset(ctx.storeId), demoState(ctx.storeId)]);
+  // Cakupan produk/PIC dipotong di sini supaya metrik, daftar, total dan ekspor memakai himpunan baris yang sama.
+  return { ds: scopeDataset(ctx, ds), st };
 }
