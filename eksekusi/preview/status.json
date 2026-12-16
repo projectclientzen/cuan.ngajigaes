@@ -76,12 +76,12 @@
   {
    "n": "D",
    "t": "P4 Meta (simulasi)",
-   "st": "run"
+   "st": "wait"
   },
   {
    "n": "E",
    "t": "P5 CRM + pipeline",
-   "st": "run"
+   "st": "wait"
   },
   {
    "n": "F",
@@ -90,6 +90,10 @@
   }
  ],
  "log": [
+  {
+   "w": "16 Des 12.25 WIB",
+   "t": "Agen B–E terhenti 08.11 WIB karena batas pemakaian 5 jam. Dilanjutkan: B dan C jalan, D dan E menunggu giliran setelah push."
+  },
   {
    "w": "16 Des 08.10 WIB",
    "t": "Agen F digabung: order hasil rekonsiliasi dapat satu pesan pascapembelian bila dibayar ≤24 jam lalu. Tidak ada perubahan layar."
