@@ -138,9 +138,14 @@ export async function checkMessageStatus(deps: DispatchDeps, id: string): Promis
   return status;
 }
 
-/** Periksa semua pesan unknown. Dipanggil worker secara berkala dan oleh tombol Periksa status. */
-export async function reconcileUnknown(deps: DispatchDeps): Promise<{ checked: number; resolved: number }> {
-  const { items } = await deps.store.listMessages({ status: ["unknown"], limit: 200 });
+/**
+ * Periksa pesan unknown. Worker memakai masa tunggu singkat (`minAgeMinutes`) supaya status penyedia sempat tersedia dan
+ * keadaan "belum diketahui" tetap terlihat; tombol Periksa status memeriksa seketika.
+ */
+export async function reconcileUnknown(deps: DispatchDeps, opts: { minAgeMinutes?: number } = {}): Promise<{ checked: number; resolved: number }> {
+  const { items: all } = await deps.store.listMessages({ status: ["unknown"], limit: 200 });
+  const cutoff = deps.store.now().getTime() - (opts.minAgeMinutes ?? 0) * MIN;
+  const items = all.filter((m) => (m.claimedAt ?? m.updatedAt).getTime() <= cutoff);
   let resolved = 0;
   for (const m of items) {
     const s = await checkMessageStatus(deps, m.id);

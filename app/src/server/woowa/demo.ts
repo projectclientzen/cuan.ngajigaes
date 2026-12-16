@@ -91,6 +91,6 @@ export async function afterDemoTick(): Promise<{ queued: number; sent: number; h
   const deps = demoDeps();
   const queued = await syncFlowMessages(deps.store as MemoryWoowaStore);
   const sum = await dispatchDue(deps, { limit: 500 });
-  await reconcileUnknown(deps);
+  await reconcileUnknown(deps, { minAgeMinutes: 2 });
   return { queued, sent: sum.sent, held: sum.held, blocked: sum.blocked };
 }
