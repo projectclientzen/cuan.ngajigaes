@@ -120,7 +120,7 @@ export async function seedMetaSimulation(url: string): Promise<SeedMetaSummary> 
     await recordTouch(pool, { storeId: storeUuid, orderId: await orderUuid(ambO), source: "meta_paid", evidenceKind: "click_id", clickRef: "sim-click-amb-2", adExt: SEED_META.adExt(1), touchedAt: tAmb });
     touches += 4;
     // dua order teratribusi dibantu WhatsApp: tetap satu penjualan, bantuan terlihat terpisah
-    for (const o of withAd.filter((x) => x.date >= "2026-12-01").slice(0, 2)) {
+    for (const o of withAd.filter((x) => x.date >= "2026-12-01" && x.status === "Lunas").slice(0, 2)) {
       await recordTouch(pool, { storeId: storeUuid, orderId: await orderUuid(o.id), source: "whatsapp", evidenceKind: "whatsapp_message", touchedAt: minus(await at(o.id), 5) });
       touches++;
     }
