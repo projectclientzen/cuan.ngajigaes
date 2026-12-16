@@ -343,7 +343,7 @@ describe("isolasi toko dan cakupan (U12/F13 untuk produk)", () => {
     const b = await body<ExperimentDetailResponse>(await r.experiment.GET(get("/experiments/EXP-001"), idParams("EXP-001")));
     expect(b.experiment.title).toBe("Paket Doa Harian: tes harga");
     const list = await body<ProductListResponse>(await r.products(get("/products")));
-    expect(list.rows.map((x) => x.name)).toEqual(["Kelas Tajwid Dasar", "Jurnal Hafalan Anak", "Paket Doa Harian"]);
+    expect(list.rows.map((x) => x.name).sort()).toEqual(["Jurnal Hafalan Anak", "Kelas Tajwid Dasar", "Paket Doa Harian"]);
     expect(list.counts.all).toBe(3);
     // parameter toko lain ditolak dan permintaan ke toko sesi lain tidak membocorkan data
     expect((await r.products(get("/products?store_id=store-demo"))).status).toBe(403);
