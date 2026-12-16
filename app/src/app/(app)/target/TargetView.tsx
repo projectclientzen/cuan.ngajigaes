@@ -3,7 +3,7 @@
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
-import { Button, GoalCard, Panel, PanelSkeleton, Row } from "@/components/ui";
+import { Button, EmptyState, GoalCard, Panel, PanelSkeleton, Row } from "@/components/ui";
 import { fmtDateTime, num, rp } from "@/domain/format";
 import type { TargetResponse } from "@/types/api";
 import { useApi } from "@/features/api";
@@ -39,19 +39,29 @@ export function TargetView() {
           <PanelSkeleton height={500} label="Memuat laju omzet" />
           <PanelSkeleton height={337} label="Memuat target" />
         </div>
+      ) : t.configured === false ? (
+        <>
+          <Panel pad>
+            <EmptyState
+              message={`Target ${month} ${t.month.slice(0, 4)} belum diatur.`}
+              action={t.can_edit ? <Button variant="primary" onClick={() => setOpen(true)}>Atur target</Button> : undefined}
+            />
+          </Panel>
+          <TargetDialog open={open} onClose={() => setOpen(false)} target={t} onSaved={reload} />
+        </>
       ) : (
         <>
           <div className={styles.layout}>
             <div className={styles.col}>
               <Panel pad title="Laju omzet bulan ini">
-                <Row label="Target bulanan" value={rp(Number(t.goal))} />
+                <Row label="Target bulanan" sub={t.basis === "net_sales" ? "Dasar: penjualan bersih (setelah refund)" : "Dasar: omzet lunas"} value={rp(Number(t.goal))} />
                 <Row
                   label="Realisasi"
                   sub={`Omzet lunas sampai ${t.days_closed} ${month}`}
                   value={rp(Number(t.actual))}
                   href={`/data${qs({ status: "paid", from: `${t.month}-01`, to: `${t.month}-${String(t.days_closed).padStart(2, "0")}` })}`}
                 />
-                <Row label={`Target sampai hari ke-${t.days_closed}`} value={rp(Number(t.expected_to_date))} />
+                <Row label={`Target sampai hari ke-${t.days_closed}`} sub={t.day_weights ? "Memakai bobot harian" : "Dibagi merata"} value={rp(Number(t.expected_to_date))} />
                 <Row label={t.status === "on_track" ? "Sesuai laju target" : gap >= 0 ? "Di depan target" : "Tertinggal"} value={rp(Math.abs(gap))} variant="subtotal" />
                 <Row label="Sisa target" value={rp(Number(t.remaining))} />
                 <Row label="Proyeksi akhir bulan" sub={`Berdasarkan rata-rata omzet ${t.days_closed} hari`} value={t.projection === null ? "—" : rp(Number(t.projection))} />
@@ -61,6 +71,12 @@ export function TargetView() {
                   value={t.orders_per_day_needed === null ? "—" : num(t.orders_per_day_needed)}
                 />
               </Panel>
+              {t.spend_limit != null ? (
+                <Panel pad title="Pagu">
+                  <Row label="Pagu iklan bulanan" value={rp(Number(t.spend_limit))} href="/keuangan" />
+                  {t.test_limit != null ? <Row label="Pagu dana tes" value={rp(Number(t.test_limit))} /> : null}
+                </Panel>
+              ) : null}
               <Panel pad title="Riwayat revisi">
                 {data.history.map((h) => (
                   <Row
