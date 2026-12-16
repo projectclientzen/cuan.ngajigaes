@@ -2,6 +2,7 @@
 // Disimpan di globalThis agar satu instans dipakai semua rute walau modul dibundel terpisah (Next dev/HMR).
 import { createHash } from "node:crypto";
 import type { DecisionRecord } from "@/types/api";
+import { simStoreFor } from "@/demo/users";
 import { getEnv } from "./env";
 import { getRepository } from "./repo";
 
@@ -31,7 +32,7 @@ export interface DemoState {
 const g = globalThis as { __ngDemoState?: Promise<DemoState> };
 
 async function build(): Promise<DemoState> {
-  const goal = await getRepository().getGoalBase();
+  const goal = await getRepository().getGoalBase(simStoreFor(getEnv().mode).id);
   return {
     counter: 1,
     metaStale: false,

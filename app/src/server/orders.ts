@@ -92,7 +92,7 @@ export async function listOrders(ctx: AuthContext, sp: Record<string, string>): 
   if (!q.ok) return q.response;
   const pg = pageSchema.safeParse(sp);
   if (!pg.success) return unprocessable(zodMessage(pg.error));
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const sel = selectOrders(ctx, ds, q.value.filter);
   const offset = Number(pg.data.cursor ?? 0);
   const { rows, next } = paginate(sel.rows, offset, pg.data.limit);
@@ -108,7 +108,7 @@ export async function listOrders(ctx: AuthContext, sp: Record<string, string>): 
 
 export async function getOrder(ctx: AuthContext, id: string): Promise<Response> {
   if (!isOrderId(id)) return unprocessable("ID order harus berformat NG12345.");
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const o = ds.orders.find((x) => x.id === id);
   if (!o) return errorJson(404, "NOT_FOUND", "Order tidak ditemukan.");
   const identity = identityOf(ctx);

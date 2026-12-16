@@ -19,8 +19,8 @@ let ds: Dataset;
 
 beforeAll(async () => {
   const r = getRepository();
-  [orders, insights, ads, products, fin] = await Promise.all([r.getOrders(), r.getInsights(), r.getAds(), r.getProducts(), r.getFinanceParams()]);
-  ds = await loadDataset();
+  [orders, insights, ads, products, fin] = await Promise.all([r.getOrders("demo"), r.getInsights("demo"), r.getAds("demo"), r.getProducts("demo"), r.getFinanceParams("demo")]);
+  ds = await loadDataset("demo");
 });
 
 const DEC = { from: 15, to: 29 };

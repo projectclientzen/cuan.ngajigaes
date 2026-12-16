@@ -18,6 +18,14 @@ export const DEMO_USERS: readonly DemoUser[] = [
 
 export const DEMO_STORE = { id: "demo", name: "NgajiGaes (simulasi)" } as const;
 
+// Mode test memakai toko hasil seed (`npm run db:seed:test`); kode toko = stores.code.
+export const TEST_STORE = { id: "store-demo", name: "NgajiGaes (toko demo, simulasi)" } as const;
+
+/** Toko simulasi bawaan menurut mode. */
+export function simStoreFor(mode: "demo" | "test" | "live"): { id: string; name: string } {
+  return mode === "test" ? TEST_STORE : DEMO_STORE;
+}
+
 export function demoUserByRole(role: Role): DemoUser {
   const u = DEMO_USERS.find((x) => x.role === role);
   if (!u) throw new Error(`Tidak ada akun demo untuk peran ${role}`);

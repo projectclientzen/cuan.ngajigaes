@@ -57,20 +57,40 @@ export interface RawFinanceParams {
   overheadDaily: number;
 }
 
+/** Toko tidak dikenal atau tidak aktif. Pemanggil memetakan ke 404/403 tanpa membocorkan keberadaan toko lain. */
+export class StoreNotFoundError extends Error {
+  constructor(public readonly storeId: string) {
+    super(`Toko tidak ditemukan: ${storeId}`);
+    this.name = "StoreNotFoundError";
+  }
+}
+
+/** Data belum tersedia pada mode ini (mis. tabel P3-P5 belum ada di live). */
+export class NotAvailableError extends Error {
+  constructor(what: string) {
+    super(`${what} belum tersedia pada mode ini.`);
+    this.name = "NotAvailableError";
+  }
+}
+
+/**
+ * Setiap metode WAJIB menerima storeId (kode toko, mis. "demo" atau "store-demo") dan hanya
+ * mengembalikan data toko itu. Id numerik pada tipe mentah berlaku per toko.
+ */
 export interface Repository {
-  getProducts(): Promise<readonly RawProduct[]>;
-  getAds(): Promise<readonly RawAd[]>;
-  getOrders(): Promise<readonly RawOrder[]>;
-  getContacts(): Promise<readonly RawContact[]>;
-  getInsights(): Promise<readonly RawInsight[]>;
-  getTasks(): Promise<readonly RawTask[]>;
-  getFinanceParams(): Promise<RawFinanceParams>;
+  getProducts(storeId: string): Promise<readonly RawProduct[]>;
+  getAds(storeId: string): Promise<readonly RawAd[]>;
+  getOrders(storeId: string): Promise<readonly RawOrder[]>;
+  getContacts(storeId: string): Promise<readonly RawContact[]>;
+  getInsights(storeId: string): Promise<readonly RawInsight[]>;
+  getTasks(storeId: string): Promise<readonly RawTask[]>;
+  getFinanceParams(storeId: string): Promise<RawFinanceParams>;
   /** Jumlah pipeline untuk lencana sidebar. */
-  getPipelineCount(): Promise<number>;
+  getPipelineCount(storeId: string): Promise<number>;
   /** Status dasar sumber sebelum skenario (mis. Meta tertunda) diterapkan. */
-  getSourcesBase(): Promise<Record<SourceKey, SourceStatus>>;
+  getSourcesBase(storeId: string): Promise<Record<SourceKey, SourceStatus>>;
   /** Target omzet bulanan dasar (integer rupiah). */
-  getGoalBase(): Promise<number>;
+  getGoalBase(storeId: string): Promise<number>;
   /** Pagu belanja iklan bulanan (integer rupiah). */
-  getAdBudget(): Promise<number>;
+  getAdBudget(storeId: string): Promise<number>;
 }

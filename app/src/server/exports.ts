@@ -50,7 +50,7 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
   if (kind === "orders") {
     const q = parseOrderQuery(filters);
     if (!q.ok) return q.response;
-    const { ds, st } = await loadContext();
+    const { ds, st } = await loadContext(ctx.storeId);
     const sel = selectOrders(ctx, ds, q.value.filter);
     const env = buildEnvelope(ctx, ds, st, { from: q.value.period.from, to: q.value.period.to, ...q.value.echo });
     ({ from, to } = q.value.period);

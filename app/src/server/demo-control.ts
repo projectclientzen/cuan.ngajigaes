@@ -11,7 +11,7 @@ const schema = z.object({ stale: z.boolean() });
 export async function postMetaStale(ctx: AuthContext, req: Request): Promise<Response> {
   const body = await parseBody(req, schema);
   if (!body.ok) return body.response;
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   setMetaStale(st, body.value.stale);
   const res: DemoMetaStaleResponse = { ...buildEnvelope(ctx, ds, st, DEFAULT_FILTERS), stale: st.metaStale };
   return json(res);

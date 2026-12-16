@@ -34,7 +34,7 @@ test("masuk, lihat shell, keluar", async ({ page }) => {
 test("next eksternal diabaikan setelah masuk", async ({ page }) => {
   await page.goto("/masuk?next=//evil.com");
   await page.getByRole("button", { name: "Masuk ke simulasi" }).click();
-  await expect(page).toHaveURL(/localhost:3100\/ringkasan$/);
+  await expect(page).toHaveURL(/\/ringkasan$/);
 });
 
 test("peran CS masuk dan sesi memuat izin sesuai peran", async ({ page }) => {

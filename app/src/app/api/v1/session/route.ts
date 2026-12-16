@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { demoUserByRole } from "@/demo/users";
+import { demoUserByRole, simStoreFor } from "@/demo/users";
 import { ROLES } from "@/domain/permissions";
 import { errorJson, json } from "@/server/auth";
 import { getEnv } from "@/server/env";
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const s = await getSession();
   s.userId = user.id;
   s.role = user.role;
-  s.storeId = "demo";
+  s.storeId = simStoreFor(env.mode).id;
   s.simulation = true;
   await s.save();
   return json({ ok: true, role: user.role });

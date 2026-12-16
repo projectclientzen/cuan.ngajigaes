@@ -86,7 +86,7 @@ const heldReasons = (stale: boolean) => ({ enabled: !stale, reasons: stale ? ["M
 const filtersOf = (p: ResolvedPeriod) => ({ from: p.from, to: p.to, compare: p.compare });
 
 export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod): Promise<AdsInsightsResponse> {
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const prev = p.previous && clampToData(p.previous);
   return {
     ...buildEnvelope(ctx, ds, st, filtersOf(p)),
@@ -103,7 +103,7 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod): Pro
 export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPeriod): Promise<Response> {
   const index = parseAdId(rawId);
   if (index === null) return errorJson(422, "VALIDATION", "ID iklan harus berformat AD-001.");
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const ad = ds.ads[index];
   if (!ad) return errorJson(404, "NOT_FOUND", "Iklan tidak ditemukan.");
   const row = adRow(ds, index, p.range, st.metaStale);

@@ -1,7 +1,8 @@
 import raw from "@/demo/demo.json";
 import { DEMO_NOW_ISO } from "@/domain/clock";
 import type { SourceKey, SourceStatus } from "@/types/api";
-import type { RawAd, RawContact, RawFinanceParams, RawInsight, RawOrder, RawProduct, RawTask, Repository } from "./types";
+import { DEMO_STORE } from "@/demo/users";
+import { StoreNotFoundError, type RawAd, type RawContact, type RawFinanceParams, type RawInsight, type RawOrder, type RawProduct, type RawTask, type Repository } from "./types";
 
 // JSON diimpor statis; tidak ada pembacaan berkas berdasarkan input pengguna dan tidak ada panggilan jaringan.
 const d = raw as unknown as {
@@ -27,17 +28,22 @@ export function createDemoRepository(): Repository {
     meta: { status: "live", last_success_at: at(d.sources["Meta Ads"] ?? "23.30") },
     woowa: { status: "connected", last_success_at: at(d.sources.WooWa ?? "23.58") },
   };
+  // Repository demo hanya melayani satu toko sintetis; toko lain ditolak agar kontrak "storeId wajib" sama dengan Postgres.
+  const only = <T>(storeId: string, v: () => T): T => {
+    if (storeId !== DEMO_STORE.id) throw new StoreNotFoundError(storeId);
+    return v();
+  };
   return {
-    getProducts: async () => d.products,
-    getAds: async () => d.ads,
-    getOrders: async () => d.orders,
-    getContacts: async () => d.contacts,
-    getInsights: async () => d.insights,
-    getTasks: async () => d.tasks,
-    getFinanceParams: async () => d.finance,
-    getPipelineCount: async () => d.flows.length,
-    getSourcesBase: async () => structuredClone(sources),
-    getGoalBase: async () => d.goal,
-    getAdBudget: async () => d.adBudget,
+    getProducts: async (s) => only(s, () => d.products),
+    getAds: async (s) => only(s, () => d.ads),
+    getOrders: async (s) => only(s, () => d.orders),
+    getContacts: async (s) => only(s, () => d.contacts),
+    getInsights: async (s) => only(s, () => d.insights),
+    getTasks: async (s) => only(s, () => d.tasks),
+    getFinanceParams: async (s) => only(s, () => d.finance),
+    getPipelineCount: async (s) => only(s, () => d.flows.length),
+    getSourcesBase: async (s) => only(s, () => structuredClone(sources)),
+    getGoalBase: async (s) => only(s, () => d.goal),
+    getAdBudget: async (s) => only(s, () => d.adBudget),
   };
 }

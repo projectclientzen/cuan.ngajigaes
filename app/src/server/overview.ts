@@ -68,7 +68,7 @@ function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
 }
 
 export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promise<OverviewResponse> {
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const finance = can(ctx.role, "finance.read");
   const showSpend = can(ctx.role, "ads.read");
   const stale = st.metaStale;
@@ -132,7 +132,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
 }
 
 export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsResponse> {
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const env = buildEnvelope(ctx, ds, st, DEFAULT_FILTERS);
   const s = env.sources;
   const meta = s.meta;

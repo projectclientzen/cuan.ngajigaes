@@ -22,17 +22,17 @@ export interface Dataset {
   contactById: Map<number, RawContact>;
 }
 
-export async function loadDataset(): Promise<Dataset> {
+export async function loadDataset(storeId: string): Promise<Dataset> {
   const r = getRepository();
   const [products, ads, orders, contacts, insights, tasks, finance, sourcesBase] = await Promise.all([
-    r.getProducts(),
-    r.getAds(),
-    r.getOrders(),
-    r.getContacts(),
-    r.getInsights(),
-    r.getTasks(),
-    r.getFinanceParams(),
-    r.getSourcesBase(),
+    r.getProducts(storeId),
+    r.getAds(storeId),
+    r.getOrders(storeId),
+    r.getContacts(storeId),
+    r.getInsights(storeId),
+    r.getTasks(storeId),
+    r.getFinanceParams(storeId),
+    r.getSourcesBase(storeId),
   ]);
   return {
     products,
@@ -75,7 +75,7 @@ export function buildEnvelope(ctx: AuthContext, ds: Dataset, st: DemoState, filt
 }
 
 /** Muat dataset dan state sekaligus. */
-export async function loadContext(): Promise<{ ds: Dataset; st: DemoState }> {
-  const [ds, st] = await Promise.all([loadDataset(), demoState()]);
+export async function loadContext(storeId: string): Promise<{ ds: Dataset; st: DemoState }> {
+  const [ds, st] = await Promise.all([loadDataset(storeId), demoState()]);
   return { ds, st };
 }

@@ -46,7 +46,7 @@ export function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoState):
 }
 
 async function respond(ctx: AuthContext, init?: ResponseInit): Promise<Response> {
-  const { ds, st } = await loadContext();
+  const { ds, st } = await loadContext(ctx.storeId);
   const m = currentMonth(getClock().now());
   const body: TargetResponse = {
     ...buildEnvelope(ctx, ds, st, { from: m.start, to: m.closed }),
