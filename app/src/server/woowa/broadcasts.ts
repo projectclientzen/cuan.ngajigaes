@@ -45,9 +45,8 @@ export const createSchema = z.object({
 
 export const updateSchema = createSchema.partial().extend({ revision: z.number().int().min(1) });
 
-export interface Svc extends DispatchDeps {
-  /** Jam sekarang menurut penyimpanan (virtual di demo/test). */
-}
+/** Penyimpanan, transport dan batas kirim; jam diambil dari penyimpanan (virtual di demo/test). */
+export type Svc = DispatchDeps;
 
 function validateContent(c: { mode: string; template_key?: string; template_version?: number; link_url: string | null; internal_numbers: string[]; segment: SegmentSpec }): { numbers: string[] } {
   const t = findWoowaTemplate(c.template_key ?? "", c.template_version ?? 1);

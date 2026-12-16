@@ -1,7 +1,7 @@
 // Penyimpanan pengiriman dalam memori (APP_MODE=demo dan tes domain). Perilakunya sama dengan penyimpanan PostgreSQL;
 // data kontak, order dan kepemilikan datang dari "dunia" yang disuntikkan (CRM demo atau fixture tes).
 import { randomUUID } from "node:crypto";
-import { buildAudience, type Audience, type AudienceRow, type Candidate } from "@/domain/woowa/audience";
+import type { Audience, AudienceRow, Candidate } from "@/domain/woowa/audience";
 import { wibDayStart, type OrderFact, type SendFacts } from "@/domain/woowa/dispatch";
 import { normalizePhoneId } from "@/domain/woowa/phone";
 import { applyEvidence } from "@/domain/woowa/status";
@@ -31,6 +31,7 @@ export interface MemoryWorld {
   /** Cabut izin promosi semua identitas kontak dan batalkan token alur. Mengembalikan jumlah token dibatalkan. */
   revokeContact(contactId: string, source: string, now: Date): number;
   contactsByPhone(e164: string): string[];
+  summary(): { contacts: number; granted: number };
 }
 
 const MIN = 60_000;
@@ -128,6 +129,9 @@ export class MemoryWoowaStore implements WoowaStore {
   }
   async describeContacts(ids: string[]): Promise<Map<string, { name: string; e164: string | null }>> {
     return new Map(ids.map((id) => [id, { name: this.world.nameOf(id), e164: normalizePhoneId(this.world.phoneOf(id)) }]));
+  }
+  async contactSummary(): Promise<{ contacts: number; granted: number }> {
+    return this.world.summary();
   }
   async createJob(key: string): Promise<boolean> {
     if (this.jobs.has(key)) return false;

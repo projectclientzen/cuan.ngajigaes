@@ -56,6 +56,10 @@ export class TestWorld implements MemoryWorld {
     this.revoked.push(cid);
     return c?.tokens ?? 0;
   }
+  summary() {
+    const all = [...this.contacts.values()];
+    return { contacts: all.length, granted: all.filter((c) => c.consent === "granted").length };
+  }
   contactsByPhone(e164: string): string[] {
     const digits = e164.replace(/\D/g, "");
     return [...this.contacts.values()].filter((c) => c.phone && c.phone.replace(/\D/g, "").replace(/^0/, "62").endsWith(digits.slice(2))).map((c) => c.id);

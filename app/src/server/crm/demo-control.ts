@@ -8,6 +8,8 @@ import { withTx } from "@/server/db/tx";
 import { getEnv } from "@/server/env";
 import { CrmError, crmNow, db, requireStoreUuid } from "./common";
 import * as demo from "./demo";
+import { afterDemoTick } from "@/server/woowa/demo";
+import { woowaTick } from "@/server/woowa/tick";
 import { runTick } from "./runtime";
 
 export const demoSchema = z.discriminatedUnion("action", [
@@ -19,7 +21,11 @@ export const demoSchema = z.discriminatedUnion("action", [
 
 export async function crmDemoControl(ctx: AuthContext, input: z.output<typeof demoSchema>) {
   if (getEnv().mode === "live") throw new CrmError(404, "NOT_FOUND", "Tidak ditemukan.");
-  if (!ctx.storeUuid) return demo.demoControl(input);
+  if (!ctx.storeUuid) {
+    const r = demo.demoControl(input);
+    await afterDemoTick(); // P6: pesan alur diantrekan dan dikirim lewat pengendali (transport perekam)
+    return r;
+  }
   const storeUuid = requireStoreUuid(ctx);
   let now = await crmNow(storeUuid);
   if (input.action === "advance") now = new Date(now.getTime() + input.minutes * 60_000);
@@ -36,5 +42,6 @@ export async function crmDemoControl(ctx: AuthContext, input: z.output<typeof de
   });
   if (input.action === "reset_clock") now = new Date();
   const stats = await runTick(db(), storeUuid, now);
+  await woowaTick(storeUuid, now);
   return { clock: now.toISOString(), virtual: input.action !== "reset_clock", stats };
 }

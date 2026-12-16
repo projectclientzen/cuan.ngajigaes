@@ -2,7 +2,7 @@
 // ada satu pun permintaan jaringan yang ditulis di sini. Membuka kunci butuh mandat, nomor uji, validasi sesi dan
 // persetujuan eksplisit (PRD 11). Sampai itu terjadi, ready() = false sehingga semua pesan ditahan (TRANSPORT_DOWN).
 import type { Env } from "@/server/env";
-import { WoowaLockedError, type LookupResult, type SendRequest, type SendResult, type WoowaTransport } from "./transport";
+import { WoowaLockedError, type LookupResult, type SendResult, type WoowaTransport } from "./transport";
 
 /** Gerbang tunggal: hanya live yang menyalakan WOOWA_SEND_ENABLED dan CONNECTORS_ENABLED sekaligus yang lolos. */
 export function woowaSendUnlocked(env: Pick<Env, "mode" | "woowaSendEnabled" | "connectorsEnabled">): boolean {
@@ -17,11 +17,11 @@ export class LockedWoowaTransport implements WoowaTransport {
     return false;
   }
 
-  async send(_req: SendRequest): Promise<SendResult> {
+  async send(): Promise<SendResult> {
     throw new WoowaLockedError("Adaptor WooWa nyata terkunci: kontrak API belum divalidasi.");
   }
 
-  async lookup(_key: string): Promise<LookupResult> {
+  async lookup(): Promise<LookupResult> {
     throw new WoowaLockedError("Adaptor WooWa nyata terkunci: kontrak API belum divalidasi.");
   }
 }
