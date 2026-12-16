@@ -73,9 +73,22 @@ export async function create(ctx: AuthContext, input: z.output<typeof createSche
   return dto(b, {});
 }
 
+/** Draf yang pernah diperiksa menyimpan daftar sementara; angkanya dihitung dari daftar itu (belum beku). */
 async function audienceBlock(svc: Svc, ctx: AuthContext, id: string, b: Broadcast) {
   const mask = { name: (n: string) => labelName(ctx, n) };
-  const counts = b.audienceCounts;
+  let counts = b.audienceCounts;
+  if (!counts) {
+    const rows = await svc.store.listRecipients(id, { limit: 100_000 });
+    if (rows.length > 0) {
+      const excluded = Object.fromEntries(EXCLUSION_REASONS.map((r) => [r, 0])) as Record<ExclusionReason, number>;
+      let eligible = 0;
+      for (const r of rows) {
+        if (r.state === "eligible") eligible++;
+        else if (r.reason) excluded[r.reason]++;
+      }
+      counts = { initial: rows.length, eligible, excluded };
+    }
+  }
   return {
     counts,
     labels: Object.fromEntries(EXCLUSION_REASONS.map((r) => [r, EXCLUSION_LABEL[r]])),

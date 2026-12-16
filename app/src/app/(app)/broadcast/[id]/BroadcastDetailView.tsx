@@ -2,7 +2,7 @@
 
 import { ArrowLeft, OctagonAlert, Pause, Play, X } from "lucide-react";
 import Link from "next/link";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, Dialog, Notice, Panel, Skeleton, StatusBadge, useToast } from "@/components/ui";
 import { fmtDateTime, num } from "@/domain/format";
@@ -74,7 +74,8 @@ export function BroadcastDetailView({ id, canWrite, canApprove, canControl, canD
   const samples = preview?.samples ?? d.audience.samples;
   const step = currentStep(b, !!preview);
   const halted = d.sender.halted;
-  const defaultAt = at || toWibInput(new Date().toISOString());
+  // Jam acuan adalah jam server (virtual di demo/test), bukan jam peramban.
+  const defaultAt = at || toWibInput(d.as_of);
 
   async function save(v: FormValues) {
     await act("save", `/api/v1/broadcasts/${id}`, "PATCH", { revision: b.revision, ...v }, "Draf disimpan");
@@ -237,7 +238,7 @@ export function BroadcastDetailView({ id, canWrite, canApprove, canControl, canD
                 </form>
               ) : <Notice>Hanya pemilik yang dapat menjadwalkan.</Notice>
             ) : b.scheduled_at ? (
-              <p style={{ margin: 0 }}>Terjadwal {fmtDateTime(b.scheduled_at)} WIB{b.expires_at ? ` · batas waktu ${fmtDateTime(b.expires_at)}` : ""}. Setiap penerima diperiksa ulang tepat sebelum pesan keluar.</p>
+              <p style={{ margin: 0 }}>Terjadwal {fmtDateTime(b.scheduled_at)}{b.expires_at ? ` · batas waktu ${fmtDateTime(b.expires_at)}` : ""}. Setiap penerima diperiksa ulang tepat sebelum pesan keluar.</p>
             ) : <p className={styles.muted} style={{ margin: 0 }}>Jadwal tersedia setelah disetujui.</p>}
           </Panel>
         </section>
@@ -251,7 +252,7 @@ export function BroadcastDetailView({ id, canWrite, canApprove, canControl, canD
         <p style={{ margin: "0 0 12px" }}>
           {b.mode === "simulation" ? "Simulasi: pesan hanya direkam oleh transport tiruan. Tidak ada pesan yang dikirim ke penyedia WhatsApp." : `Mode ${b.mode_label}.`}
         </p>
-        <p className={styles.muted} style={{ margin: 0 }}>{num(counts?.eligible ?? 0)} penerima · versi {b.version} · {fmtDateTime(fromWibInput(defaultAt) ?? new Date().toISOString())} WIB</p>
+        <p className={styles.muted} style={{ margin: 0 }}>{num(counts?.eligible ?? 0)} penerima · versi {b.version} · {fmtDateTime(fromWibInput(defaultAt) ?? d.as_of)}</p>
         <div className={styles.actions}>
           <Button onClick={() => setConfirm(false)}>Batal</Button>
           <Button variant="primary" disabled={busy !== null} onClick={async () => { const r = await act("schedule", `/api/v1/broadcasts/${id}/schedule`, "POST", { revision: b.revision, scheduled_at: fromWibInput(defaultAt) }, "Broadcast dijadwalkan"); if (r !== null) setConfirm(false); else setConfirm(false); }}>
@@ -316,6 +317,15 @@ function Results({ id, b, onReload, canControl, sim }: { id: string; b: Broadcas
   const q = `/api/v1/broadcasts/${id}/messages?limit=20&offset=${offset}${filter ? `&status=${filter}` : ""}`;
   const list = useApi<MessageList>(q, { revalidateOn: ["contact"] });
   const st = b.stats;
+  // Hasil berubah di server (kirim, callback, STOP): muat ulang daftar pesan, bukan hanya angka ringkasan.
+  const statsKey = JSON.stringify(st);
+  const seen = useRef(statsKey);
+  const { reload: reloadList } = list;
+  useEffect(() => {
+    if (seen.current === statsKey) return;
+    seen.current = statsKey;
+    reloadList();
+  }, [statsKey, reloadList]);
   const queuedPlain = Math.max(0, (st.queued ?? 0) - (st.held ?? 0));
   const val = (k: string) => (k === "queued" ? queuedPlain : (st[k] ?? 0));
 
