@@ -101,6 +101,10 @@ export class FakeMetaSource implements MetaReadClient {
     this.period.set(`${accountExt}|${level}|${since}|${until}`, rows.map((r) => ({ ...r })));
     return this;
   }
+  /** Sumber sintetis ini punya data/identitas untuk akun tsb? (penjadwal tidak memicu akun yang tidak dikenal) */
+  knows(accountExt: string): boolean {
+    return this.identities.has(accountExt) || this.daily.has(accountExt);
+  }
   dailyCount(accountExt: string): number {
     return this.daily.get(accountExt)?.size ?? 0;
   }
