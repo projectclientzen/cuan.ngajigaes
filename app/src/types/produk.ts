@@ -149,7 +149,8 @@ export interface UnmappedResponse extends Envelope {
 
 // ---------- eksperimen ----------
 
-export type ExperimentStatus = "draft" | "running" | "paused" | "concluded" | "cancelled";
+export const EXPERIMENT_STATUS_VALUES = ["draft", "running", "paused", "concluded", "cancelled"] as const;
+export type ExperimentStatus = (typeof EXPERIMENT_STATUS_VALUES)[number];
 export type ExperimentVerdict = "pass" | "iterate" | "stop" | "insufficient";
 export type ExperimentKind = "creative" | "offer" | "audience" | "landing" | "price";
 export type ExperimentAction = "start" | "pause" | "resume" | "conclude" | "cancel";

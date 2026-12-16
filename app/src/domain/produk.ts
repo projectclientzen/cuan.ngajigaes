@@ -212,10 +212,10 @@ export function planProductPatch(cur: ProductMeta, patch: ProductPatchInput, ctx
   } else if (cur.salesStatus === "testing") {
     next.salesStatus = "inactive"; // normalisasi data lama saat produk disimpan
   }
-  if (next.salesStatus === "active" && next.readiness !== "ready") return fail(422, "NOT_READY", "Produk belum siap jual. Lengkapi cek kesiapan sebelum mengaktifkan.");
-  if (next.readiness === "draft" && cur.readiness === "ready" && normalizedSales(next.salesStatus) === "active") {
+  if (next.readiness === "draft" && cur.readiness === "ready" && next.salesStatus === "active") {
     return fail(422, "ACTIVE_NEEDS_READY", "Produk aktif tidak bisa kembali menjadi draf. Tunda dulu penjualannya.");
   }
+  if (next.salesStatus === "active" && next.readiness !== "ready") return fail(422, "NOT_READY", "Produk belum siap jual. Lengkapi cek kesiapan sebelum mengaktifkan.");
   return { ok: true, next };
 }
 
