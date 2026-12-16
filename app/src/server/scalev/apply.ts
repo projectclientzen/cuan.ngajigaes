@@ -11,10 +11,14 @@
 //    tetapi fakta monoton (paid_at, settled_at, baris pembayaran/refund yang belum ada) tetap digabung.
 //  - Status tak dikenal ('unknown') dan kemunduran status dari lunas tidak diterapkan; order masuk antrean
 //    pemeriksaan (reconcile/order.verify).
-//  - Pekerjaan pascapembelian hanya dibuat saat paid pertama dari webhook, tidak dari rekonsiliasi/backfill.
+//  - Pekerjaan pascapembelian dibuat saat paid pertama dari webhook, atau dari rekonsiliasi bila paid_at tidak
+//    lebih tua dari batas usia (RECONCILE_POSTPURCHASE_MAX_AGE_HOURS, bawaan 24 jam; keputusan pemilik 16 Des 2026).
+//    Backfill tidak pernah membuatnya. Kunci dedupe sama (postpurchase:<orderId>) sehingga webhook susulan tidak menggandakan.
 //  - Refund dihitung menurut waktu konfirmasi (refunds.refunded_at) dan hanya bila ada bukti.
 import type { Pool } from "pg";
+import { audit } from "../audit";
 import { enqueue } from "../db/jobs";
+import { getEnv } from "../env";
 import { appendOutbox, type OutboxKind } from "../db/outbox";
 import { maybeOne, rows, withTx, type Queryable } from "../db/tx";
 import { DetailUnavailableError, PayloadInvalidError, safeErrorMessage } from "./errors";
@@ -35,6 +39,10 @@ export interface ApplyInput {
   origin: Origin;
   /** event_inbox.id bila berasal dari webhook. */
   eventId: string | null;
+  /** Jam sekarang (uji). Bawaan new Date(). */
+  now?: () => Date;
+  /** Batas usia pascapembelian untuk origin reconcile (jam). Bawaan dari env. */
+  postpurchaseMaxAgeHours?: number;
 }
 
 export interface ApplyResult {
@@ -209,13 +217,28 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     );
   }
 
-  // ---- pekerjaan lanjutan: pascapembelian hanya dari webhook pada paid pertama; verifikasi bila ragu
-  if (paidFirst && origin === "webhook") {
-    await enqueue(tx, {
-      queue: "outbox", kind: "order.postpurchase", storeId: storeUuid,
-      payload: { orderId: row.id, externalId: s.externalId },
-      dedupeKey: `postpurchase:${row.id}`,
-    });
+  // ---- pekerjaan lanjutan: pascapembelian dari webhook, atau rekonsiliasi dalam batas usia; verifikasi bila ragu
+  if (paidFirst && origin !== "backfill") {
+    let allow = origin === "webhook";
+    if (origin === "reconcile") {
+      const maxHours = input.postpurchaseMaxAgeHours ?? getEnv().reconcilePostpurchaseMaxAgeHours;
+      const ageHours = paidAt ? ((input.now ?? (() => new Date()))().getTime() - paidAt.getTime()) / 3_600_000 : null;
+      allow = ageHours !== null && ageHours <= maxHours;
+      if (!allow) {
+        await audit(tx, {
+          action: "postpurchase.skipped_age", entity: "order", entityId: row.id, storeUuid,
+          reason: ageHours === null ? "waktu_bayar_tidak_diketahui" : "usia_order_melebihi_batas",
+          after: { origin, age_hours: ageHours === null ? null : Math.floor(ageHours), max_age_hours: maxHours },
+        });
+      }
+    }
+    if (allow) {
+      await enqueue(tx, {
+        queue: "outbox", kind: "order.postpurchase", storeId: storeUuid,
+        payload: { orderId: row.id, externalId: s.externalId },
+        dedupeKey: `postpurchase:${row.id}`,
+      });
+    }
   }
   if (conflicts.length > 0 && origin === "webhook") {
     await enqueue(tx, {
@@ -255,13 +278,13 @@ async function upsertItems(tx: Queryable, storeUuid: string, orderId: string, it
   }
   for (const it of items) {
     const r = await tx.query(
-      `insert into order_items (store_id, order_id, product_id, external_line, qty, line_net)
-       values ($1, $2, $3, $4, $5, $6)
+      `insert into order_items (store_id, order_id, product_id, external_line, qty, line_net, external_variant_id)
+       values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (order_id, external_line) do update
-         set product_id = excluded.product_id, qty = excluded.qty, line_net = excluded.line_net
-       where (order_items.product_id, order_items.qty, order_items.line_net) is distinct from (excluded.product_id, excluded.qty, excluded.line_net)
+         set product_id = excluded.product_id, qty = excluded.qty, line_net = excluded.line_net, external_variant_id = excluded.external_variant_id
+       where (order_items.product_id, order_items.qty, order_items.line_net, order_items.external_variant_id) is distinct from (excluded.product_id, excluded.qty, excluded.line_net, excluded.external_variant_id)
        returning id`,
-      [storeUuid, orderId, it.variantId ? (map.get(it.variantId) ?? null) : null, it.line, it.qty, it.net],
+      [storeUuid, orderId, it.variantId ? (map.get(it.variantId) ?? null) : null, it.line, it.qty, it.net, it.variantId],
     );
     if ((r.rowCount ?? 0) > 0) changed = true;
   }

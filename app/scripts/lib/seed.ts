@@ -5,6 +5,7 @@ import { Client } from "pg";
 import demo from "../../src/demo/demo.json";
 import { hashPassword } from "../../src/server/db/password";
 import { seedMetaSimulation } from "./seed-meta";
+import { seedProduk } from "./seed-produk";
 import { uuidv5 } from "./uuid";
 
 export const STORE_DEMO = "store-demo";
@@ -267,6 +268,7 @@ export async function seedTestData(url: string, passwords: Record<string, string
       await c.query("select ng_append_outbox($1, null, 'resync', null)", [sid]);
     }
 
+    await seedProduk(c, { storeId, prodId, userId: (key) => uuidv5("user:" + key), productCounts: Object.fromEntries(stores.map((s) => [s.code, s.products.length])) }, stores.map((s) => s.code));
     await c.query("insert into audit_log (actor_id, entity, entity_id, action, reason) values (null, 'seed', 'test', 'seed.test', 'Seed data uji (simulasi)')");
     await c.query("COMMIT");
   } catch (e) {
