@@ -142,6 +142,10 @@ export interface EvalInput {
   frequency: number | null;
   prevFrequency: number | null;
   roas: number | null;
+  /** Reach/frequency belum diambil langsung dari sumber: hanya penilaian fatigue yang ditahan (PRD 18). */
+  fatigueHeld?: boolean;
+  /** Ada order dengan atribusi ambigu pada iklan ini: saran per iklan ditahan (U27). */
+  attributionAmbiguous?: boolean;
 }
 
 const f1 = (v: number) => v.toLocaleString("id-ID", { maximumFractionDigits: 1 });
@@ -160,6 +164,12 @@ export function evaluateAd(i: EvalInput): { evaluation: AdEvaluation; note: stri
   }
   if (!i.evalRange) {
     return { evaluation: "insufficient", note: "Evaluasi hanya tersedia untuk rentang 1–15 Des 2026 (frekuensi dan pembanding matang)." };
+  }
+  if (i.attributionAmbiguous) {
+    return { evaluation: "held", note: "Atribusi order ambigu pada iklan ini. Saran per iklan ditahan sampai bukti klik jelas." };
+  }
+  if (i.fatigueHeld) {
+    return { evaluation: "held", note: "Jangkauan dan frekuensi belum lengkap. Penilaian fatigue ditahan; belanja tetap dihitung." };
   }
   if (
     i.cpa !== null &&

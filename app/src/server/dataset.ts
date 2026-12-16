@@ -1,4 +1,5 @@
 import { demoClock, systemClock, type Clock } from "@/domain/clock";
+import type { MetaHealth } from "@/domain/meta";
 import { toWibIso } from "@/domain/metrics";
 import type { EffectiveFilters, Envelope, SourceKey, SourceStatus } from "@/types/api";
 import type { AuthContext } from "./auth";
@@ -17,6 +18,8 @@ export interface Dataset {
   tasks: readonly RawTask[];
   finance: RawFinanceParams;
   sourcesBase: Record<SourceKey, SourceStatus>;
+  /** Kesehatan sinkron Meta dari PostgreSQL (mode test). null bila toko tanpa akun iklan atau mode demo. */
+  metaHealth: MetaHealth | null;
   productById: Map<number, RawProduct>;
   adById: Map<number, RawAd>;
   contactById: Map<number, RawContact>;
@@ -24,7 +27,7 @@ export interface Dataset {
 
 export async function loadDataset(storeId: string): Promise<Dataset> {
   const r = getRepository();
-  const [products, ads, orders, contacts, insights, tasks, finance, sourcesBase] = await Promise.all([
+  const [products, ads, orders, contacts, insights, tasks, finance, sourcesBase, metaStatus] = await Promise.all([
     r.getProducts(storeId),
     r.getAds(storeId),
     r.getOrders(storeId),
@@ -33,6 +36,7 @@ export async function loadDataset(storeId: string): Promise<Dataset> {
     r.getTasks(storeId),
     r.getFinanceParams(storeId),
     r.getSourcesBase(storeId),
+    r.getMetaStatus(storeId, { from: DEFAULT_FILTERS.from, to: DEFAULT_FILTERS.to, level: "ad" }),
   ]);
   return {
     products,
@@ -43,6 +47,7 @@ export async function loadDataset(storeId: string): Promise<Dataset> {
     tasks,
     finance,
     sourcesBase,
+    metaHealth: metaStatus?.health ?? null,
     productById: new Map(products.map((p) => [p.id, p])),
     adById: new Map(ads.map((a) => [a.id, a])),
     contactById: new Map(contacts.map((c) => [c.id, c])),

@@ -125,6 +125,8 @@ describe("API P1 lewat APP_MODE=test (Postgres) sama dengan APP_MODE=demo", () =
   const norm = (v: unknown) => {
     const j = JSON.parse(JSON.stringify(v)) as Record<string, unknown>;
     delete j.scope; // store_id berbeda ("demo" vs "store-demo")
+    delete j.sync; // P4: status sinkron Meta dan pemisahan atribusi hanya ada pada mode test (PostgreSQL)
+    delete j.attribution;
     return j;
   };
 
