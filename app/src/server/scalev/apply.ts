@@ -255,13 +255,13 @@ async function upsertItems(tx: Queryable, storeUuid: string, orderId: string, it
   }
   for (const it of items) {
     const r = await tx.query(
-      `insert into order_items (store_id, order_id, product_id, external_line, qty, line_net)
-       values ($1, $2, $3, $4, $5, $6)
+      `insert into order_items (store_id, order_id, product_id, external_line, qty, line_net, external_variant_id)
+       values ($1, $2, $3, $4, $5, $6, $7)
        on conflict (order_id, external_line) do update
-         set product_id = excluded.product_id, qty = excluded.qty, line_net = excluded.line_net
-       where (order_items.product_id, order_items.qty, order_items.line_net) is distinct from (excluded.product_id, excluded.qty, excluded.line_net)
+         set product_id = excluded.product_id, qty = excluded.qty, line_net = excluded.line_net, external_variant_id = excluded.external_variant_id
+       where (order_items.product_id, order_items.qty, order_items.line_net, order_items.external_variant_id) is distinct from (excluded.product_id, excluded.qty, excluded.line_net, excluded.external_variant_id)
        returning id`,
-      [storeUuid, orderId, it.variantId ? (map.get(it.variantId) ?? null) : null, it.line, it.qty, it.net],
+      [storeUuid, orderId, it.variantId ? (map.get(it.variantId) ?? null) : null, it.line, it.qty, it.net, it.variantId],
     );
     if ((r.rowCount ?? 0) > 0) changed = true;
   }
