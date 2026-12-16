@@ -165,9 +165,3 @@ export const SEED_EXPERIMENTS_B: readonly SeedExperiment[] = [
     },
   },
 ];
-
-/** SKU Scalev yang belum terpetakan pada mode demo (simulasi; mode test mengambilnya dari order_items). */
-export const SEED_UNMAPPED_DEMO = [
-  { variant: "SCV-VAR-7781", lines: 7, orders: 7, quantity: 7, value: 553_000, first: "2026-12-03", last: "2026-12-14" },
-  { variant: null, lines: 2, orders: 2, quantity: 2, value: 138_000, first: "2026-12-09", last: "2026-12-12" },
-] as const;

@@ -322,7 +322,7 @@ describe("produk melalui rute (PostgreSQL)", () => {
       { variant_id: "SCV-X-1", lines: 2, orders: 2, quantity: 3, value: "237000", first_seen: "2026-12-10", last_seen: "2026-12-10" },
       { variant_id: null, lines: 1, orders: 1, quantity: 1, value: "49000", first_seen: "2026-12-10", last_seen: "2026-12-10" },
     ]);
-    expect(u.summary).toEqual({ variants: 2, lines: 3, value: "286000" });
+    expect(u.summary).toEqual({ variants: 2, lines: 3, value: "286000", paid_revenue: "0" });
     expect(JSON.stringify(u)).not.toContain("SCV-B-ONLY");
     // ringkasan sama muncul di daftar produk
     expect((await body<ProductListResponse>(await r.products(get("/products")))).unmapped).toEqual(u.summary);

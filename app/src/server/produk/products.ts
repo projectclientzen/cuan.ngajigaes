@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dayToDate, money, type ResolvedPeriod } from "@/domain/metrics";
+import { clampToData, dateToDay, dayToDate, money, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type { Metric, Money } from "@/types/api";
 import {
   allowedSalesTargets,
@@ -29,10 +29,24 @@ function recommendations(p: ProdukContext) {
   return { enabled: !p.metaHeld, reasons: p.metaReasons };
 }
 
-async function unmappedSummary(p: ProdukContext) {
+/** Omzet lunas pada rentang dari order yang produknya tidak ada di katalog (belum terpetakan). */
+function unmappedPaidRevenue(p: ProdukContext, range: DayRange): number {
+  const c = clampToData(range);
+  if (!c) return 0;
+  let sum = 0;
+  for (const o of p.ds.orders) if (o.status === "Lunas" && o.day >= c.from && o.day <= c.to && !p.ds.productById.has(o.product)) sum += o.amount;
+  return sum;
+}
+
+async function unmappedSummary(p: ProdukContext, range: DayRange) {
   if (isRestricted(p.ctx)) return null;
   const rows = await p.store.listUnmapped(p.ref);
-  return { variants: rows.length, lines: rows.reduce((s, r) => s + r.lines, 0), value: money(rows.reduce((s, r) => s + r.value, 0)) };
+  return {
+    variants: rows.length,
+    lines: rows.reduce((s, r) => s + r.lines, 0),
+    value: money(rows.reduce((s, r) => s + r.value, 0)),
+    paid_revenue: money(unmappedPaidRevenue(p, range)),
+  };
 }
 
 export async function getProducts(ctx: AuthContext, url: URL): Promise<Response> {
@@ -55,7 +69,7 @@ export async function getProducts(ctx: AuthContext, url: URL): Promise<Response>
     rows,
     counts,
     total_count: rows.length,
-    unmapped: await unmappedSummary(p),
+    unmapped: await unmappedSummary(p, period.value.range),
     recommendations: recommendations(p),
   };
   return json(body);
@@ -243,7 +257,12 @@ export async function getUnmapped(ctx: AuthContext): Promise<Response> {
   const body: UnmappedResponse = {
     ...buildEnvelope(ctx, p.ds, p.st, { from: "2026-12-01", to: "2026-12-15" }),
     rows: rows.map((r) => ({ variant_id: r.variant, lines: r.lines, orders: r.orders, quantity: r.quantity, value: money(r.value), first_seen: r.first, last_seen: r.last })),
-    summary: { variants: rows.length, lines: rows.reduce((s, r) => s + r.lines, 0), value: money(rows.reduce((s, r) => s + r.value, 0)) },
+    summary: {
+      variants: rows.length,
+      lines: rows.reduce((s, r) => s + r.lines, 0),
+      value: money(rows.reduce((s, r) => s + r.value, 0)),
+      paid_revenue: money(unmappedPaidRevenue(p, { from: dateToDay("2026-12-01"), to: dateToDay("2026-12-15") })),
+    },
     note: rows.length === 0 ? "Semua baris item memiliki produk. Daftar kosong hanya berarti tidak ada SKU yang menunggu pemetaan." : null,
   };
   return json(body);

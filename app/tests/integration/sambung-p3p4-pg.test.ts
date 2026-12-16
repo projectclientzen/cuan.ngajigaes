@@ -221,6 +221,34 @@ describe("belanja Meta P4 pada produk dan keuangan (PostgreSQL)", () => {
   });
 });
 
+describe("invarian omzet: jumlah per produk + belum terpetakan = omzet toko (PostgreSQL)", () => {
+  it("order lunas dengan SKU belum terpetakan tidak hilang dan tidak masuk produk mana pun", async () => {
+    const r = await routes();
+    await loginAs(OWNER);
+    const revenue = async () => line(await body<FinanceResponse>(await r.finance(get("/finance"))), "paid_revenue");
+    const check = async () => {
+      const l = await body<ProductListResponse>(await r.products(get("/products")));
+      return { perProduct: l.rows.reduce((a, x) => a + Number(x.paid_revenue), 0), unmapped: Number(l.unmapped!.paid_revenue) };
+    };
+    const before = await check();
+    expect(before.unmapped).toBe(0);
+    expect(before.perProduct).toBe(await revenue());
+
+    const o = await pool.query<{ id: string }>(
+      `insert into orders (store_id, external_id, ordered_at, order_status, payment_status, paid_at, goods_net, invoice_total, last_event_at)
+       values (${STORE}, 'UNMAP-O1', '2026-12-11T10:00:00+07:00', 'confirmed', 'paid', '2026-12-11T10:05:00+07:00', 237000, 237000, now()) returning id`,
+    );
+    await pool.query(
+      `insert into order_items (store_id, order_id, product_id, external_line, qty, line_net, external_variant_id) values (${STORE}, $1, null, 'L1', 3, 237000, 'SCV-X-9')`,
+      [o.rows[0]!.id],
+    );
+    const after = await check();
+    expect(after.unmapped).toBe(237_000);
+    expect(after.perProduct).toBe(before.perProduct);
+    expect(after.perProduct + after.unmapped).toBe(await revenue());
+  });
+});
+
 describe("penahan Meta nyata pada produk dan eksperimen (PostgreSQL)", () => {
   it("sinkron lewat 60 menit: belanja dan kontribusi produk sementara, rekomendasi mati; pulih = normal lagi", async () => {
     const r = await routes();

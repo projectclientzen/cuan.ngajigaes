@@ -117,7 +117,7 @@ describe("GET /products", () => {
 
   it("ringkasan SKU belum terpetakan", async () => {
     const l = await body<ProductListResponse>(await getProducts(get("/products")));
-    expect(l.unmapped).toEqual({ variants: 2, lines: 9, value: "691000" });
+    expect(l.unmapped).toEqual({ variants: 0, lines: 0, value: "0", paid_revenue: "0" });
   });
 });
 
@@ -197,8 +197,9 @@ describe("PATCH /products/{id}", () => {
 describe("GET /products/unmapped", () => {
   it("daftar SKU Scalev yang belum terpetakan", async () => {
     const r = await body<UnmappedResponse>(await getUnmapped(get("/products/unmapped")));
-    expect(r.rows.map((x) => x.variant_id)).toEqual(["SCV-VAR-7781", null]);
-    expect(r.summary).toEqual({ variants: 2, lines: 9, value: "691000" });
+    // Dataset demo tidak punya baris tanpa produk; omzet per produk sudah sama dengan omzet toko (lihat sambung-hpp-pagu.test.ts).
+    expect(r.rows).toEqual([]);
+    expect(r.summary).toEqual({ variants: 0, lines: 0, value: "0", paid_revenue: "0" });
     actAs("cs");
     expect((await getUnmapped(get("/products/unmapped"))).status).toBe(403);
   });

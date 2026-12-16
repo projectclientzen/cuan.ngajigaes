@@ -52,7 +52,13 @@ export interface ProductRow {
 export interface UnmappedSummary {
   variants: number;
   lines: number;
+  /** Nilai seluruh baris item tanpa produk (semua status order, seluruh waktu). */
   value: Money;
+  /**
+   * Omzet lunas pada periode dari order yang item pertamanya belum terpetakan. Tidak ada di omzet per produk, tetap ada di omzet toko:
+   * jumlah paid_revenue semua produk + nilai ini = omzet lunas toko pada periode yang sama.
+   */
+  paid_revenue: Money;
 }
 
 export interface ProductListResponse extends Envelope {

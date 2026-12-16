@@ -13,6 +13,7 @@ import { GET as getExperiments } from "@/app/api/v1/experiments/route";
 import { POST as postStale } from "@/app/api/v1/demo/meta-stale/route";
 import { PUT as putTarget } from "@/app/api/v1/targets/[id]/route";
 import { GET as getTargets } from "@/app/api/v1/targets/route";
+import demoJson from "@/demo/demo.json";
 import { costOnDate } from "@/domain/finance";
 import { loadDataset } from "@/server/dataset";
 import { resetDemoState } from "@/server/demo-state";
@@ -128,6 +129,32 @@ describe("HPP berversi pada layar produk (demo)", () => {
     expect(d.bundle.unit_cost).toMatchObject({ value: null, reason: "FORBIDDEN_FIELD" });
     const csv = await (await exportProducts(send("POST", "/products/export", { filters: {} }))).text();
     expect(csv).not.toContain("12000");
+  });
+});
+
+describe("invarian omzet: jumlah per produk + belum terpetakan = omzet toko", () => {
+  const storeRevenue = async (q = "") => Number((await body<FinanceResponse>(await getFinance(get(`/finance${q}`)))).statement.lines.find((l) => l.key === "paid_revenue")!.amount);
+  it("periode bawaan dan periode lain pada demo", async () => {
+    for (const [q, pq] of [["", ""], ["?from=2026-12-05&to=2026-12-12", "?from=2026-12-05&to=2026-12-12"], ["?from=2026-11-16&to=2026-11-30", "?from=2026-11-16&to=2026-11-30"]] as const) {
+      const l = await list(pq);
+      const perProduct = l.rows.reduce((a, r) => a + Number(r.paid_revenue), 0);
+      expect(perProduct + Number(l.unmapped!.paid_revenue)).toBe(await storeRevenue(q));
+    }
+    expect((await list()).rows.reduce((a, r) => a + Number(r.paid_revenue), 0)).toBe(52_007_000);
+  });
+  it("order yang produknya tidak ada di katalog masuk ke omzet belum terpetakan, bukan hilang", async () => {
+    // Ubah produk 40 order lunas pertama menjadi tidak dikenal (-1), lalu pulihkan.
+    const orders = (demoJson as unknown as { orders: { status: string; product: number }[] }).orders;
+    const changed = orders.filter((o) => o.status === "Lunas").slice(0, 40).map((o) => [o, o.product] as const);
+    for (const [o] of changed) o.product = -1;
+    const restore = () => changed.forEach(([o, prev]) => (o.product = prev));
+    try {
+      const l = await list();
+      expect(Number(l.unmapped!.paid_revenue)).toBeGreaterThan(0);
+      expect(l.rows.reduce((a, r) => a + Number(r.paid_revenue), 0) + Number(l.unmapped!.paid_revenue)).toBe(52_007_000);
+    } finally {
+      restore();
+    }
   });
 });
 
