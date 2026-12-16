@@ -1,6 +1,7 @@
 // Bentuk data mentah (indeks numerik seperti prototype/data/demo.json). Jangan kembalikan langsung dari API;
 // ubah ke tipe di src/types/api.ts setelah memeriksa izin.
-import type { SourceKey, SourceStatus } from "@/types/api";
+import type { AdLevel, SourceKey, SourceStatus } from "@/types/api";
+import type { MetaStatus } from "../meta/health";
 
 export interface RawProduct {
   id: number;
@@ -19,6 +20,20 @@ export interface RawAd {
   audience: string;
   frequency: number;
   prevFreq: number;
+  /** Identitas Meta (hanya mode test dari PostgreSQL; ID eksternal sebagai teks). */
+  ext?: string;
+  adsetExt?: string;
+  campaignExt?: string;
+  /** true bila frekuensi periode belum diambil langsung dari sumber (bukan nol): penilaian fatigue ditahan. */
+  freqMissing?: boolean;
+}
+
+/** Klasifikasi akuisisi order (PRD 16). primary = kredit paid ke satu iklan. */
+export type AttrClass = "primary" | "checkout_utm" | "ambiguous" | "organic" | "unmatched";
+
+export interface PeriodMetric {
+  reach: number | null;
+  frequency: number | null;
 }
 export interface RawContact {
   id: number;
@@ -36,6 +51,12 @@ export interface RawOrder {
   /** null = tidak teratribusi. 0 adalah ID iklan yang valid. */
   ad: number | null;
   status: "Lunas" | "Menunggu";
+  /** Klasifikasi akuisisi; kosong pada mode demo (hanya ad null/bukan-null yang diketahui). */
+  attr?: AttrClass;
+  /** Dibantu WhatsApp (terpisah dari kelas utama; tidak menambah omzet). */
+  waAssist?: boolean;
+  /** Indeks iklan kandidat bila atribusi ambigu. */
+  ambiguousAds?: number[];
 }
 export interface RawInsight {
   day: number;
@@ -93,4 +114,8 @@ export interface Repository {
   getGoalBase(storeId: string): Promise<number>;
   /** Pagu belanja iklan bulanan (integer rupiah). */
   getAdBudget(storeId: string): Promise<number>;
+  /** Kesehatan dan kelengkapan sinkron Meta (P4). null = toko tanpa akun iklan (mode demo atau Meta belum dipasang). */
+  getMetaStatus(storeId: string, range: { from: string; to: string; level: AdLevel }): Promise<MetaStatus | null>;
+  /** Reach dan frequency untuk tingkat dan rentang PERSIS (kunci: ID eksternal entitas). null = tidak diambil pada mode ini. */
+  getPeriodMetrics(storeId: string, level: AdLevel, from: string, to: string): Promise<ReadonlyMap<string, PeriodMetric> | null>;
 }

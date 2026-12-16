@@ -1,7 +1,10 @@
+import { demoClock } from "@/domain/clock";
 import { dateToDay, toWibIso } from "@/domain/metrics";
+import { loadMetaConfig } from "@/server/meta/config";
 import { getPool } from "@/server/db/pool";
 import { maybeOne, rows, toSafeInt, type Queryable } from "@/server/db/tx";
 import type { SourceKey, SourceState, SourceStatus } from "@/types/api";
+import { createAdsReader } from "./postgres-ads";
 import {
   NotAvailableError,
   StoreNotFoundError,
@@ -20,6 +23,8 @@ export interface PostgresRepoOptions {
   fixtures: boolean;
   /** Pool atau klien; default pool proses. Diberikan lambat agar tes dapat menyuntikkan koneksi sendiri. */
   db?: () => Queryable;
+  /** Jam untuk menilai keterlambatan Meta. Bawaan: jam demo tetap bila fixtures (simulasi), jam sistem bila tidak. */
+  now?: () => Date;
 }
 
 type FixtureKind = "ads" | "insights" | "tasks" | "finance_params" | "goal_base" | "ad_budget" | "pipeline_count" | "order_ad";
@@ -38,6 +43,10 @@ const SOURCE_STATES: readonly SourceState[] = ["live", "connected", "stale", "er
 export function createPostgresRepository(opts: PostgresRepoOptions): Repository {
   const db = (): Queryable => (opts.db ? opts.db() : getPool());
   const storeCache = new Map<string, string>();
+  // Data iklan nyata dari tabel P4 (hasil sinkron Meta sintetis) hanya pada mode simulasi/test; live menunggu validasi Hermes.
+  const adsDb = opts.fixtures
+    ? createAdsReader({ db, now: opts.now ?? (() => demoClock.now()), staleAfterMinutes: loadMetaConfig().staleAfterMinutes })
+    : null;
 
   async function sid(code: string): Promise<string> {
     const hit = storeCache.get(code);
@@ -65,6 +74,11 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         order by ${NATURAL("pm.external_variant_id")}`,
       [storeId],
     );
+  }
+
+  /** UUID produk -> indeks produk per toko (urutan sama dengan getProducts). */
+  async function productIndex(storeId: string): Promise<Map<string, number>> {
+    return new Map((await productRows(storeId)).map((p, i) => [p.pid, i]));
   }
 
   async function contactRows(storeId: string) {
@@ -126,7 +140,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
             order by o.ordered_at, o.external_id`,
           [storeId],
         ),
-        opts.fixtures ? fixture<Record<string, number>>(storeCode, "order_ad") : Promise.resolve<Record<string, number>>({}),
+        adsDb ? adsDb.attribution(storeId) : Promise.resolve(new Map()),
       ]);
       const pIdx = new Map(prods.map((p, i) => [p.pid, i]));
       const cIdx = new Map(contacts.map((c, i) => [c.id, i]));
@@ -138,13 +152,21 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         product: o.product_id ? (pIdx.get(o.product_id) ?? -1) : -1,
         contact: o.contact_id ? (cIdx.get(o.contact_id) ?? -1) : -1,
         amount: toSafeInt(o.amount),
-        ad: Object.hasOwn(orderAd, o.external_id) ? orderAd[o.external_id]! : null,
+        ad: orderAd.get(o.external_id)?.ad ?? null,
         status: o.paid ? "Lunas" : "Menunggu",
+        ...(adsDb
+          ? (() => {
+              const a = orderAd.get(o.external_id);
+              return { attr: a?.attr ?? ("unmatched" as const), waAssist: a?.waAssist ?? false, ambiguousAds: a?.ambiguousAds ?? [] };
+            })()
+          : {}),
       }));
     },
 
-    getAds: async (s) => fixture<RawAd[]>(s, "ads"),
-    getInsights: async (s) => fixture<RawInsight[]>(s, "insights"),
+    getAds: async (s) => (adsDb ? adsDb.ads(await sid(s), await productIndex(await sid(s))) : fixture<RawAd[]>(s, "ads")),
+    getInsights: async (s) => (adsDb ? adsDb.insights(await sid(s)) : fixture<RawInsight[]>(s, "insights")),
+    getMetaStatus: async (s, range) => (adsDb ? adsDb.status(await sid(s), range) : null),
+    getPeriodMetrics: async (s, level, from, to) => (adsDb ? adsDb.period(await sid(s), level, from, to) : null),
     getTasks: async (s) => fixture<RawTask[]>(s, "tasks"),
     getFinanceParams: async (s) => fixture<RawFinanceParams>(s, "finance_params"),
     getPipelineCount: async (s) => fixture<number>(s, "pipeline_count"),
@@ -173,6 +195,11 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
           status: (SOURCE_STATES as readonly string[]).includes(c.status) ? (c.status as SourceState) : "error",
           last_success_at: c.last_success_at ? toWibIso(c.last_success_at) : null,
         };
+      }
+      // Meta: status turunan dari sinkron nyata (terlambat 60 menit, akses gagal, parsial) bila toko punya akun iklan.
+      const meta = adsDb ? await adsDb.status(storeId, { from: "2026-12-01", to: "2026-12-15", level: "ad" }) : null;
+      if (meta) {
+        out.meta = { status: meta.health.state, last_success_at: meta.health.lastCompleteAt ? toWibIso(meta.health.lastCompleteAt) : null };
       }
       return out;
     },

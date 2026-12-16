@@ -8,6 +8,7 @@ import { claim, complete, fail, requeueStale } from "../src/server/db/jobs";
 import { safeErrorMessage } from "../src/server/scalev/errors";
 import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry";
 import "./scalev";
+import { scheduleMetaJobs } from "./meta";
 
 // API publik tetap: registerHandler/JobHandler/QUEUES diekspor dari sini.
 export { registerHandler, QUEUES };
@@ -51,8 +52,14 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   if (env.mode === "live" && !env.databaseUrl) throw new Error("Worker live butuh DATABASE_URL.");
   const id = `worker-${randomUUID().slice(0, 8)}`;
   let stop = false;
+  let lastSchedule = 0;
   const loop = (async () => {
     while (!stop) {
+      // Penjadwal Meta: mati bila META_SYNC_ENABLED=false; antre per slot waktu (idempoten).
+      if (Date.now() - lastSchedule >= 60_000) {
+        lastSchedule = Date.now();
+        await scheduleMetaJobs(getPool(), new Date()).catch((e) => console.error("[worker] jadwal Meta gagal:", safeErrorMessage(e)));
+      }
       const n = await tick(id, () => stop).catch((e) => {
         console.error("[worker] tick gagal:", safeErrorMessage(e));
         return 0;

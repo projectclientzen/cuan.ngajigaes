@@ -45,5 +45,8 @@ export function createDemoRepository(): Repository {
     getSourcesBase: async (s) => only(s, () => structuredClone(sources)),
     getGoalBase: async (s) => only(s, () => d.goal),
     getAdBudget: async (s) => only(s, () => d.adBudget),
+    // Mode demo tidak punya akun iklan: status dan reach harian tidak tersedia (pemanggil jatuh ke skenario demo).
+    getMetaStatus: async (s) => only(s, () => null),
+    getPeriodMetrics: async (s) => only(s, () => null),
   };
 }

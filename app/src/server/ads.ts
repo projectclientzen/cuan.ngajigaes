@@ -2,18 +2,24 @@ import { adApiId, adPeriodStats, adsTotals, evaluateAd, isEvalRange, parseAdId, 
 import { clampToData, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
   AdDetailResponse,
+  AdEvaluation,
   AdInsightRow,
+  AdLevel,
   AdPreviousStats,
+  AdsAttribution,
   AdsInsightsResponse,
   AdsSummary,
-  AdEvaluation,
 } from "@/types/api";
 import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
 import { latestDecision } from "./demo-state";
+import { metaHold } from "./meta-hold";
+import { getRepository } from "./repo";
+import type { PeriodMetric, RawOrder } from "./repo/types";
 
 const moneyOrNull = (n: number | null): string | null => (n === null ? null : money(n));
 const prevRangeOf = (r: DayRange): DayRange => ({ from: r.from - rangeDays(r), to: r.from - 1 });
+const PERIOD_NOTE = "Jangkauan dan frekuensi belum diambil untuk tingkat dan rentang ini. Nilai tidak dijumlahkan dari data harian.";
 const FREQ_NOTE = "Frekuensi dan jangkauan hanya tersedia untuk rentang penuh 1–15 Des 2026 dan tidak boleh dijumlahkan dari data harian.";
 
 function toPrevious(s: AdPeriodStats): AdPreviousStats {
@@ -31,16 +37,45 @@ function toPrevious(s: AdPeriodStats): AdPreviousStats {
   };
 }
 
+/** Konteks tambahan satu baris iklan (mode test): reach periode, penahanan fatigue dan atribusi ambigu. */
+export interface RowExtra {
+  fatigueHeld?: boolean;
+  /** ID internal iklan yang punya order ambigu pada rentang. */
+  ambiguousAdIds?: ReadonlySet<number>;
+  /** Reach/frequency PERSIS untuk rentang dan tingkat (kunci: ID eksternal iklan). */
+  period?: ReadonlyMap<string, PeriodMetric> | null;
+}
+
+/** Iklan dengan order lunas berstatus atribusi ambigu pada rentang (indeks iklan). */
+export function ambiguousAdIds(ds: Dataset, range: DayRange): Set<number> {
+  const out = new Set<number>();
+  const c = clampToData(range);
+  if (!c) return out;
+  for (const o of ds.orders) {
+    if (o.status !== "Lunas" || o.day < c.from || o.day > c.to || !o.ambiguousAds?.length) continue;
+    for (const i of o.ambiguousAds) {
+      const id = ds.ads[i]?.id;
+      if (id !== undefined) out.add(id);
+    }
+  }
+  return out;
+}
+
 /** Satu baris iklan; pembanding untuk evaluasi selalu dihitung dari rentang sebelumnya. */
-export function adRow(ds: Dataset, index: number, range: DayRange, metaStale: boolean): AdInsightRow {
+export function adRow(ds: Dataset, index: number, range: DayRange, metaStale: boolean, extra: RowExtra = {}): AdInsightRow {
   const ad = ds.ads[index]!;
   const cur = adPeriodStats(ad.id, ds.orders, ds.insights, range);
   const prev = adPeriodStats(ad.id, ds.orders, ds.insights, prevRangeOf(range));
   const evalRange = isEvalRange(range);
-  const frequency = evalRange ? ad.frequency : null;
-  const frequencyPrev = evalRange ? ad.prevFreq : null;
+  const exact = ad.ext !== undefined ? extra.period?.get(ad.ext) : undefined;
+  // Frekuensi hanya dari laporan yang diambil langsung; pada mode test yang belum diambil = tidak tersedia (bukan nol).
+  const freqOk = evalRange && !ad.freqMissing;
+  const frequency = exact?.frequency ?? (freqOk ? ad.frequency : null);
+  const frequencyPrev = freqOk ? ad.prevFreq : null;
   const { evaluation, note } = evaluateAd({
     metaStale,
+    fatigueHeld: extra.fatigueHeld || (evalRange && !!ad.freqMissing),
+    attributionAmbiguous: extra.ambiguousAdIds?.has(ad.id) ?? false,
     evalRange,
     paid: cur.paid,
     cpa: cur.cpa,
@@ -61,13 +96,91 @@ export function adRow(ds: Dataset, index: number, range: DayRange, metaStale: bo
     ...toPrevious(cur),
     frequency,
     frequency_previous: frequencyPrev,
+    reach: exact?.reach ?? null,
     evaluation,
     note,
   };
 }
 
-export const adRows = (ds: Dataset, range: DayRange, metaStale: boolean): AdInsightRow[] =>
-  ds.ads.map((_, i) => adRow(ds, i, range, metaStale));
+export const adRows = (ds: Dataset, range: DayRange, metaStale: boolean, extra: RowExtra = {}): AdInsightRow[] =>
+  ds.ads.map((_, i) => adRow(ds, i, range, metaStale, extra));
+
+/** Baris tingkat ad set, kampanye atau akun: agregat dari baris iklan yang saling lepas, jadi belanja tidak pernah ganda. */
+function groupRows(ds: Dataset, range: DayRange, level: Exclude<AdLevel, "ad">, hold: boolean, period: ReadonlyMap<string, PeriodMetric> | null): AdInsightRow[] {
+  const groups = new Map<string, { key: string; name: string; sub: string; members: number[]; ext?: string }>();
+  ds.ads.forEach((ad, i) => {
+    const key = level === "account" ? "account" : level === "campaign" ? (ad.campaignExt ?? `c:${ad.campaign}`) : (ad.adsetExt ?? `s:${ad.campaign}|${ad.audience}`);
+    const g = groups.get(key) ?? { key, name: level === "account" ? "Seluruh akun iklan" : level === "campaign" ? ad.campaign : ad.audience, sub: level === "adset" ? ad.campaign : "", members: [], ext: level === "account" ? undefined : key };
+    g.members.push(i);
+    groups.set(key, g);
+  });
+  const prefix = level === "account" ? "ACC" : level === "campaign" ? "CMP" : "SET";
+  const list = [...groups.values()];
+  return list.map((g, n) => {
+    let spend = 0;
+    let impressions = 0;
+    let clicks = 0;
+    let paid = 0;
+    let revenue = 0;
+    for (const i of g.members) {
+      const st = adPeriodStats(ds.ads[i]!.id, ds.orders, ds.insights, range);
+      spend += st.spend;
+      impressions += st.impressions;
+      clicks += st.clicks;
+      paid += st.paid;
+      revenue += st.revenue;
+    }
+    const products = new Set(g.members.map((i) => ds.ads[i]!.product));
+    const only = products.size === 1 ? ds.productById.get([...products][0]!) : undefined;
+    // Reach per tingkat diambil langsung; akun tunggal memakai satu-satunya entri tingkat akun. Tidak pernah dijumlahkan dari iklan.
+    const exact = period ? (level === "account" ? (period.size === 1 ? [...period.values()][0] : undefined) : period.get(g.key)) : undefined;
+    return {
+      id: `${prefix}-${String(n + 1).padStart(3, "0")}`,
+      name: g.name,
+      campaign: level === "campaign" ? `${g.members.length} iklan` : g.sub || `${g.members.length} iklan`,
+      product_id: only ? `product-${only.id}` : "",
+      product_name: only?.name ?? (products.size > 1 ? "Beberapa produk" : ""),
+      spend: money(spend),
+      impressions,
+      link_clicks: clicks,
+      ctr: impressions > 0 ? (clicks / impressions) * 100 : null,
+      cpc: moneyOrNull(clicks > 0 ? spend / clicks : null),
+      cpm: moneyOrNull(impressions > 0 ? (1000 * spend) / impressions : null),
+      frequency: exact?.frequency ?? null,
+      frequency_previous: null,
+      reach: exact?.reach ?? null,
+      paid_orders: paid,
+      attributed_revenue: money(revenue),
+      cpa: moneyOrNull(paid > 0 ? Math.round(spend / paid) : null),
+      roas: spend > 0 ? revenue / spend : null,
+      evaluation: hold ? "held" : "insufficient",
+      note: hold ? "Data Meta tertunda. Evaluasi ditahan sampai sinkronisasi selesai." : "Evaluasi dan saran hanya pada tingkat iklan.",
+    };
+  });
+}
+
+/** Pemisahan atribusi order lunas pada rentang. null bila sumber tidak menyimpan klasifikasi (mode demo). */
+export function attributionBreakdown(orders: readonly RawOrder[], range: DayRange): AdsAttribution | null {
+  if (orders.length === 0 || orders[0]!.attr === undefined) return null;
+  const c = clampToData(range);
+  const out: AdsAttribution = { attributed: 0, unmatched: 0, ambiguous: 0, checkout_utm_only: 0, organic: 0, whatsapp_assisted: 0, whatsapp_assisted_revenue: "0" };
+  if (!c) return out;
+  let waRev = 0;
+  for (const o of orders) {
+    if (o.status !== "Lunas" || o.day < c.from || o.day > c.to) continue;
+    if (o.attr === "primary") out.attributed++;
+    else if (o.attr === "ambiguous") out.ambiguous++;
+    else if (o.attr === "checkout_utm") out.checkout_utm_only++;
+    else if (o.attr === "organic") out.organic++;
+    else out.unmatched++;
+    if (o.waAssist) {
+      out.whatsapp_assisted++;
+      waRev += o.amount;
+    }
+  }
+  out.whatsapp_assisted_revenue = money(waRev);
+  return out;
+}
 
 function summaryOf(ds: Dataset, range: DayRange): AdsSummary {
   const t = adsTotals(ds.ads, ds.orders, ds.insights, range);
@@ -81,21 +194,33 @@ function summaryOf(ds: Dataset, range: DayRange): AdsSummary {
   };
 }
 
-const heldReasons = (stale: boolean) => ({ enabled: !stale, reasons: stale ? ["META_STALE"] : [] });
+const heldReasons = (reasons: string[]) => ({ enabled: reasons.length === 0, reasons });
 const filtersOf = (p: ResolvedPeriod) => ({ from: p.from, to: p.to, compare: p.compare });
 
-export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod): Promise<AdsInsightsResponse> {
+export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, level: AdLevel = "ad"): Promise<AdsInsightsResponse> {
   const { ds, st } = await loadContext(ctx);
+  const hold = metaHold(ds, st);
+  const repo = getRepository();
+  const [status, period] = await Promise.all([
+    repo.getMetaStatus(ctx.storeId, { from: p.from, to: p.to, level }),
+    repo.getPeriodMetrics(ctx.storeId, level, p.from, p.to),
+  ]);
   const prev = p.previous && clampToData(p.previous);
+  const extra: RowExtra = { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period: level === "ad" ? period : null };
+  const rows = level === "ad" ? adRows(ds, p.range, hold.held, extra) : groupRows(ds, p.range, level, hold.held, period);
+  const periodComplete = status?.sync.period.complete ?? false;
+  const note = isEvalRange(p.range) || periodComplete ? null : status ? PERIOD_NOTE : FREQ_NOTE;
   return {
     ...buildEnvelope(ctx, ds, st, filtersOf(p)),
-    level: "ad",
+    level,
     summary: summaryOf(ds, p.range),
-    rows: adRows(ds, p.range, st.metaStale),
+    rows,
     unattributed_orders: adsTotals(ds.ads, ds.orders, ds.insights, p.range).unattributedPaid,
-    recommendations: heldReasons(st.metaStale),
+    recommendations: heldReasons(hold.reasons),
     previous_summary: prev ? summaryOf(ds, prev) : null,
-    frequency_note: isEvalRange(p.range) ? null : FREQ_NOTE,
+    frequency_note: note,
+    sync: status?.sync ?? null,
+    attribution: attributionBreakdown(ds.orders, p.range),
   };
 }
 
@@ -105,7 +230,9 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
   const { ds, st } = await loadContext(ctx);
   const ad = ds.ads[index];
   if (!ad) return errorJson(404, "NOT_FOUND", "Iklan tidak ditemukan.");
-  const row = adRow(ds, index, p.range, st.metaStale);
+  const hold = metaHold(ds, st);
+  const period = await getRepository().getPeriodMetrics(ctx.storeId, "ad", p.from, p.to);
+  const row = adRow(ds, index, p.range, hold.held, { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period });
   const prevClamped = clampToData(prevRangeOf(p.range));
   const evalRange = isEvalRange(p.range);
   const c = clampToData(p.range);
@@ -121,8 +248,8 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
     row,
     audience: ad.audience,
     previous: prevClamped ? toPrevious(adPeriodStats(ad.id, ds.orders, ds.insights, prevClamped)) : null,
-    reach: evalRange ? Math.round(adPeriodStats(ad.id, ds.orders, ds.insights, p.range).impressions / ad.frequency) : null,
-    reach_note: evalRange ? "Estimasi simulasi: impresi ÷ frekuensi." : FREQ_NOTE,
+    reach: row.reach ?? (evalRange && !ad.freqMissing && ad.frequency > 0 ? Math.round(adPeriodStats(ad.id, ds.orders, ds.insights, p.range).impressions / ad.frequency) : null),
+    reach_note: row.reach !== null && row.reach !== undefined ? "Diambil langsung dari laporan periode Meta pada tingkat iklan (data sintetis)." : evalRange && !ad.freqMissing ? "Estimasi simulasi: impresi ÷ frekuensi." : FREQ_NOTE,
     orders: orders.slice(0, 100).map((o) => ({
       id: o.id,
       date: dayToDate(o.day),
@@ -130,7 +257,7 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
       amount: money(o.amount),
     })),
     orders_total: orders.length,
-    recommendations: heldReasons(st.metaStale),
+    recommendations: heldReasons(hold.reasons),
     latest_decision: latestDecision(st, row.id),
   };
   return json(body);

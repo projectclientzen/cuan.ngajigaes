@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { Client } from "pg";
 import demo from "../../src/demo/demo.json";
 import { hashPassword } from "../../src/server/db/password";
+import { seedMetaSimulation } from "./seed-meta";
 import { seedProduk } from "./seed-produk";
 import { seedKeuangan } from "./seed-keuangan";
 import { uuidv5 } from "./uuid";
@@ -278,5 +279,7 @@ export async function seedTestData(url: string, passwords: Record<string, string
   } finally {
     await c.end();
   }
+  // P4: akun iklan, biaya harian, reach dan jejak klik lewat jalur sinkron sintetis (bukan INSERT langsung).
+  await seedMetaSimulation(url);
   return summary;
 }

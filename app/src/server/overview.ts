@@ -22,6 +22,7 @@ import type {
 import { adRows, evaluationCounts } from "./ads";
 import { ctxCan, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, loadContext, type Dataset } from "./dataset";
+import { metaHold } from "./meta-hold";
 import type { DemoState } from "./demo-state";
 import { fmtTime } from "@/domain/format";
 import { overviewProfit } from "./finance/report";
@@ -36,7 +37,7 @@ function priorities(ctx: AuthContext, ds: Dataset, st: DemoState): Priority[] {
     out.push({ kind: "open_tasks", title: `${tasks} tugas CS terbuka`, subtitle: "Tindak lanjuti order tertunda", tone: "amber", href: "/data?status=pending", count: tasks });
   }
   if (ctxCan(ctx, "ads.read")) {
-    if (st.metaStale) {
+    if (metaHold(ds, st).held) {
       out.push({ kind: "source_stale", title: "Sinkron iklan tertunda", subtitle: "Cek koneksi Meta Ads", tone: "red", href: "/pengaturan" });
     } else {
       // Evaluasi matang hanya untuk 1–15 Des, apa pun periode yang sedang dilihat.
@@ -71,7 +72,8 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
   const { ds, st } = await loadContext(ctx);
   const finance = ctxCan(ctx, "finance.read");
   const showSpend = ctxCan(ctx, "ads.read");
-  const stale = st.metaStale;
+  const hold = metaHold(ds, st);
+  const stale = hold.held;
   const prevRange = p.previous && clampToData(p.previous);
   const cur = summarize(ds.orders, ds.insights, ds.finance, p.range);
   const prev: Summary | null = prevRange ? summarize(ds.orders, ds.insights, ds.finance, prevRange) : null;
@@ -130,7 +132,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     target: ctxCan(ctx, "targets.read") ? await buildTargetDetail(ctx, ds, st) : null,
     top_products: top,
     priorities: priorities(ctx, ds, st),
-    recommendations: { enabled: !stale, reasons: stale ? ["META_STALE"] : [] },
+    recommendations: { enabled: !stale, reasons: hold.reasons },
     previous_range: p.previous ? { from: dayToDate(p.previous.from), to: dayToDate(p.previous.to), state: prevState } : null,
   };
 }
@@ -152,8 +154,12 @@ export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsR
         simulated: true,
         message:
           meta.status === "stale"
-            ? `Sinkron terakhir ${fmtTime(meta.last_success_at!)} WIB. Saran iklan ditahan dan laba bersifat sementara.`
-            : "Adaptor simulasi baca saja. Belum divalidasi ke akun Meta asli.",
+            ? meta.last_success_at
+              ? `Sinkron terakhir ${fmtTime(meta.last_success_at)} WIB. Saran iklan ditahan dan laba bersifat sementara.`
+              : "Sinkron Meta belum lengkap. Saran iklan ditahan dan laba bersifat sementara."
+            : meta.status === "error"
+              ? "Akses Meta gagal atau dicabut. Saran iklan ditahan dan laba bersifat sementara. Validasi ulang akses di server."
+              : "Adaptor simulasi baca saja. Belum divalidasi ke akun Meta asli.",
       },
       { key: "woowa", name: "WooWa Eco", status: s.woowa.status, last_success_at: s.woowa.last_success_at, simulated: true, message: "Adaptor simulasi. Pengiriman pesan nonaktif." },
     ],

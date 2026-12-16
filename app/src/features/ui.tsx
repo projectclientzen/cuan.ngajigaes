@@ -38,7 +38,7 @@ export function LoadError({ error, onRetry, what }: { error: ApiRequestError; on
 
 /** Pita kuning bila Meta tertunda; null bila normal. */
 export function MetaBanner({ meta }: { meta: SourceStatus | undefined }) {
-  if (!meta || meta.status !== "stale") return null;
+  if (!meta || (meta.status !== "stale" && meta.status !== "error")) return null;
   const at = meta.last_success_at ? fmtTime(meta.last_success_at) : "—";
   return <WarningBanner href="/pengaturan">{`Biaya Meta terakhir ${at} WIB. Laba sementara, saran iklan ditahan.`}</WarningBanner>;
 }
