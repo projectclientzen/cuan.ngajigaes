@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { loginAs } from "./helpers";
 
 // P5 CRM dan pipeline di APP_MODE=demo (in-memory, tanpa PostgreSQL). Tidak ada pesan keluar.

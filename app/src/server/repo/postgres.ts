@@ -147,7 +147,12 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     getInsights: async (s) => fixture<RawInsight[]>(s, "insights"),
     getTasks: async (s) => fixture<RawTask[]>(s, "tasks"),
     getFinanceParams: async (s) => fixture<RawFinanceParams>(s, "finance_params"),
-    getPipelineCount: async (s) => fixture<number>(s, "pipeline_count"),
+    // Jumlah alur nyata (P5) bila ada; sebelum alur dibuat, jatuh ke angka fixture P1.
+    getPipelineCount: async (s) => {
+      const r = await maybeOne<{ n: string }>(db(), "select count(*)::text as n from pipelines p join stores st on st.id = p.store_id where st.code = $1 and p.status <> 'archived'", [s]);
+      const n = Number(r?.n ?? 0);
+      return n > 0 ? n : fixture<number>(s, "pipeline_count");
+    },
     getGoalBase: async (s) => fixture<number>(s, "goal_base"),
     getAdBudget: async (s) => fixture<number>(s, "ad_budget"),
 
