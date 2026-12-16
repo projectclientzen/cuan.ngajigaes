@@ -2,7 +2,6 @@
 import { z } from "zod";
 import { isExpenseCategory, VARIABLE_CATEGORIES, OPERATING_CATEGORIES } from "@/domain/finance";
 import { isIsoDate, wibDate, type ResolvedPeriod } from "@/domain/metrics";
-import { auditBestEffort } from "../audit";
 import { ctxCan, errorJson, json, type AuthContext } from "../auth";
 import { getClock } from "../dataset";
 import { parseBody, parsePeriod, queryObject, unprocessable, zodMessage } from "../params";
@@ -85,14 +84,7 @@ export async function postExpense(ctx: AuthContext, req: Request): Promise<Respo
     note: v.note ?? null,
   });
   if (!r.ok) return errorJson(409, "DUPLICATE_REF", "Referensi biaya ini sudah dipakai untuk biaya lain. Satu biaya hanya dicatat sekali.");
-  await auditBestEffort({
-    action: "finance.expense.create",
-    entity: "expense",
-    entityId: r.row.id,
-    storeUuid: ctx.storeUuid,
-    actorId: ctx.storeUuid ? ctx.user.id : null,
-    after: { category: v.category, amount: v.amount, booked_on: v.booked_on },
-  });
+  // Audit ditulis di dalam transaksi sumber PostgreSQL (satu commit dengan biaya dan revisi outbox).
   return json({ expense: toExpense(r.row), created: r.created }, { status: r.created ? 201 : 200 });
 }
 

@@ -12,9 +12,12 @@ import type { CostRow, CostVersion, ExpenseRow, FinanceSource, FundsView, Payout
 
 const WIB = "Asia/Jakarta";
 
-function storeOf(ctx: AuthContext): string {
-  if (!ctx.storeUuid) throw new Error("Sumber keuangan PostgreSQL membutuhkan toko ber-UUID.");
-  return ctx.storeUuid;
+/** UUID toko sesi. Konteks tanpa UUID (simulasi di atas DB uji) dipetakan dari kode toko, bukan dari input permintaan. */
+async function storeOf(ctx: AuthContext, q: Queryable): Promise<string> {
+  if (ctx.storeUuid) return ctx.storeUuid;
+  const r = await maybeOne<{ id: string }>(q, "select id from stores where code = $1 and status = 'active'", [ctx.storeId]);
+  if (!r) throw new Error(`Toko tidak ditemukan: ${ctx.storeId}`);
+  return r.id;
 }
 
 const iso = (d: Date | null): string | null => (d ? new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 19) + "+07:00" : null);
@@ -90,7 +93,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
 
   return {
     async daily(ctx, from, to) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       const q = db();
       const [paid, created, refunds, exps] = await Promise.all([
         rows<{ day: string; orders: number; revenue: string; hpp: string; missing: number }>(
@@ -185,7 +188,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async missingCosts(ctx, from, to): Promise<MissingCost[]> {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       const r = await rows<{ sku: string; name: string; items: number }>(
         db(),
         `select sku, name, items from (
@@ -208,7 +211,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async expenses(ctx, q) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       const where = `e.store_id = $1 and e.booked_on between $2::date and $3::date and ($4::text is null or e.cost_class = $4)`;
       const args = [store, q.from, q.to, q.costClass];
       const [list, tot] = await Promise.all([
@@ -223,7 +226,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async createExpense(ctx, input) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       return withTx(async (tx) => {
         const ins = await maybeOne<{ id: string }>(
           tx,
@@ -248,7 +251,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async voidExpense(ctx, id, reason) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       if (!/^[0-9a-f-]{36}$/i.test(id)) return "not_found";
       return withTx(async (tx) => {
         const cur = await maybeOne<{ voided_at: Date | null }>(tx, "select voided_at from expenses where id = $1 and store_id = $2 for update", [id, store]);
@@ -262,7 +265,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async costs(ctx) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       const prods = await rows<{ id: string; sku: string; name: string }>(
         db(),
         `select p.id, p.sku, p.name from product_map pm join products p on p.id = pm.product_id where pm.store_id = $1
@@ -283,7 +286,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async addCost(ctx, input) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       return withTx(async (tx) => {
         const ok = await maybeOne<{ id: string }>(tx, "select product_id as id from product_map where store_id = $1 and product_id = $2", [store, input.product_id]);
         if (!ok) return { ok: false as const, code: "PRODUCT_NOT_FOUND" as const };
@@ -317,7 +320,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async topups(ctx, from, to) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       const r = await rows<{ id: string; transferred_on: string; amount: string; external_ref: string | null; note: string | null }>(
         db(),
         `select id, transferred_on::text as transferred_on, amount::int8 as amount, external_ref, note
@@ -330,7 +333,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async funds(ctx, from, to): Promise<FundsView> {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       const q = db();
       const [pay, bal, pos] = await Promise.all([
         maybeOne<{ paid: string; settled: string }>(
@@ -403,7 +406,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     },
 
     async reconcile(ctx, payoutId, input) {
-      const store = storeOf(ctx);
+      const store = await storeOf(ctx, db());
       if (!/^[0-9a-f-]{36}$/i.test(payoutId)) return { ok: false, code: "NOT_FOUND" };
       return withTx(async (tx) => {
         const p = await maybeOne<{ amount_net: string; bank_amount: string | null; status: string }>(
