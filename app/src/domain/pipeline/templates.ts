@@ -30,7 +30,8 @@ export const TEMPLATES: readonly TemplateInfo[] = [
   { id: "cross_sell", name: "Cross-sell produk", kind: "cross_sell", summary: "Tujuh hari setelah bayar, tawarkan produk pelengkap bila belum dimiliki.", needs_products: true },
 ];
 
-const step = (step_key: string, kind: StepKind, label: string, x: number, y: number, config: Record<string, unknown>): StepDef => ({ step_key, kind, label, x, y, config });
+// Margin kanvas: blok tidak menempel pada tepi dan lencana Pantau tidak terpotong.
+const step = (step_key: string, kind: StepKind, label: string, x: number, y: number, config: Record<string, unknown>): StepDef => ({ step_key, kind, label, x: x + 44, y: y + 36, config });
 const edge = (from: string, to: string, port: Port): EdgeDef => ({ from, to, port });
 
 const COL = 270;

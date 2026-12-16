@@ -706,7 +706,7 @@ export function monitorPipeline(ctx: AuthContext, rawId: string, input: z.output
     outcomes: [...outcomes.values()].sort((a, b) => b.count - a.count).map((o) => ({ ...o, reason: reasonText(o.outcome ?? o.state) })),
     participants,
     next_cursor: next,
-    denominators: { edge_counts: "jumlah lintasan (token) pada garis, bukan kontak unik", step_counts: "peserta di blok saat ini menurut status" },
+    denominators: { edge_counts: "jumlah lintasan (token) pada garis, bukan kontak unik", step_counts: "Peserta di blok saat ini menurut status" },
   };
 }
 

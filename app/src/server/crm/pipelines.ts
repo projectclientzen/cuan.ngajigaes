@@ -632,6 +632,6 @@ export async function monitorPipeline(ctx: AuthContext, rawId: string, input: z.
     participants,
     next_cursor: nextCursor,
     // Jumlah lintasan, bukan kontak unik: satu kontak dapat melewati beberapa cabang atau alur (PRD frontend 7).
-    denominators: { edge_counts: "jumlah lintasan (token) pada garis, bukan kontak unik", step_counts: "peserta di blok saat ini menurut status" },
+    denominators: { edge_counts: "jumlah lintasan (token) pada garis, bukan kontak unik", step_counts: "Peserta di blok saat ini menurut status" },
   };
 }

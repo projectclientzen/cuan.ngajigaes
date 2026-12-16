@@ -114,6 +114,15 @@ export function Editor({ id, initial, list, canEdit, canActivate, reload }: { id
     defRef.current = def;
   }, [def]);
 
+  // Muat awal: perkecil kanvas agar seluruh alur terlihat bila lebih lebar dari wadah (sekali, setelah tata letak).
+  useEffect(() => {
+    const el = wbRef.current?.querySelector<HTMLElement>('[role="group"]');
+    if (!el) return;
+    const { w } = canvasSize(defRef.current);
+    const z = Math.max(0.5, Math.min(1, Math.round(((el.clientWidth - 8) / w) * 100) / 100));
+    if (z < 1) setZoom(z);
+  }, []);
+
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush().then(() => dirty.current && !saving.current && save.state !== "conflict" && void 0), 700);
