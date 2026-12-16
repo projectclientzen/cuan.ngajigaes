@@ -1,6 +1,6 @@
 // Rekonsiliasi dan backfill order Scalev lewat API baca (ScalevReadClient). Memakai applySnapshot yang sama
-// dengan worker webhook, jadi tidak menggandakan omzet dan tidak pernah membuat pekerjaan pesan/promosi
-// (origin 'reconcile'/'backfill'). Setiap run dicatat di sync_runs.
+// dengan worker webhook, jadi tidak menggandakan omzet. Rekonsiliasi membuat satu job pascapembelian untuk order
+// yang baru lunas dalam batas usia (lihat apply.ts); backfill tidak pernah. Setiap run dicatat di sync_runs.
 import type { Pool } from "pg";
 import { maybeOne, rows, withTx } from "../db/tx";
 import { applySnapshot, type Origin } from "./apply";
@@ -23,6 +23,8 @@ export interface ReconcileOptions {
   /** Tumpang tindih saat memakai watermark (ms). Bawaan 10 menit. */
   overlapMs?: number;
   now?: () => Date;
+  /** Timpa batas usia pascapembelian (jam); bawaan dari env RECONCILE_POSTPURCHASE_MAX_AGE_HOURS. */
+  postpurchaseMaxAgeHours?: number;
 }
 
 export interface ReconcileResult {
@@ -42,7 +44,7 @@ export interface ReconcileResult {
 
 const DEFAULT_OVERLAP_MS = 10 * 60_000;
 
-/** Backfill tidak memicu apa pun selain data order; rekonsiliasi malam/poll sama. Hanya dari webhook ada pekerjaan lanjutan. */
+/** Backfill tidak memicu apa pun selain data order. Rekonsiliasi/poll: job pascapembelian hanya dalam batas usia. */
 const originFor = (k: SyncKind): Origin => (k === "backfill" ? "backfill" : "reconcile");
 
 export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, opts: ReconcileOptions): Promise<ReconcileResult> {
@@ -94,6 +96,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
     try {
       const r = await withTx((tx) => applySnapshot(tx, {
         storeUuid: conn.store_id, snapshot: snap, eventTime: snap.updatedAt ?? hint ?? now(), origin, eventId: null,
+        now, postpurchaseMaxAgeHours: opts.postpurchaseMaxAgeHours,
       }), pool);
       if (r.changed) out.changed++;
       if (r.created) out.created++;

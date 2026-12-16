@@ -123,7 +123,6 @@ export function openLiveStream(o: StreamOptions): LiveStream {
 
   /** Baca semua yang tersisa setelah lastSent dan kirim sebagai satu `change`. Aman dipanggil berulang. */
   async function drain(): Promise<boolean> {
-    if (process.env.LIVE_DEBUG) console.log("DRAIN call", { closed, ready, draining, again, lastSent });
     if (closed || !ready) return true;
     if (draining) {
       again = true;
@@ -137,7 +136,6 @@ export function openLiveStream(o: StreamOptions): LiveStream {
         for (;;) {
           const cursor = batch.length ? batch[batch.length - 1]!.revision : lastSent;
           const page = await o.source.since(o.store, cursor, PAGE);
-          if (process.env.LIVE_DEBUG) console.log("SINCE", cursor, page.length);
           batch.push(...page);
           if (page.length < PAGE || batch.length >= maxCatchup) break;
         }

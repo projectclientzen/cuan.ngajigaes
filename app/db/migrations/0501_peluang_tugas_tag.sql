@@ -3,15 +3,7 @@
 -- Satu kontak boleh punya banyak peluang. Order asal (origin_order_id) dipisahkan dari order hasil penawaran
 -- (result_order_id). Tahap menang hanya sah bila order hasil sudah lunas (bukti transaksi, PRD 09).
 
--- Keanggotaan bundel dimiliki P3 (ERD 3). Dibuat bila belum ada supaya kepemilikan lewat bundel dapat diuji.
-create table if not exists bundle_lines (
-  id           uuid primary key default gen_random_uuid(),
-  bundle_id    uuid not null references products (id),
-  component_id uuid not null references products (id),
-  quantity     int not null default 1 check (quantity > 0),
-  unique (bundle_id, component_id),
-  check (bundle_id <> component_id)
-);
+-- Keanggotaan bundel (bundle_lines) dimiliki P3 (migrasi 0350); ng_contact_products di 0503 membacanya.
 
 create table offers (
   id          uuid primary key default gen_random_uuid(),

@@ -44,4 +44,13 @@ describe("loadEnv", () => {
   it("production wajib APP_MODE eksplisit", () => {
     expect(() => loadEnv({ NODE_ENV: "production" })).toThrow(/APP_MODE/);
   });
+
+  it("RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: bawaan 24, bisa diatur, nilai tidak valid ditolak", () => {
+    expect(loadEnv({}).reconcilePostpurchaseMaxAgeHours).toBe(24);
+    expect(loadEnv({ RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: "" }).reconcilePostpurchaseMaxAgeHours).toBe(24);
+    expect(loadEnv({ RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: "6" }).reconcilePostpurchaseMaxAgeHours).toBe(6);
+    for (const bad of ["0", "-1", "abc", "721"]) {
+      expect(() => loadEnv({ RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: bad })).toThrow(/RECONCILE_POSTPURCHASE_MAX_AGE_HOURS/);
+    }
+  });
 });

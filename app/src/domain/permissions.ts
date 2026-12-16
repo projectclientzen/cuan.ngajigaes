@@ -26,6 +26,11 @@ export const PERMISSIONS = [
   "orders.mark_paid", // tandai lunas manual (PRD 02: CS tidak boleh)
   "settings.write", // ubah pengaturan dan koneksi
   "access.manage", // kelola akses tim dan cabut sesi pengguna lain
+  "products.read", // P3: katalog, kesiapan, bundel (kolom HPP/kontribusi menunggu finance.read, belanja menunggu ads.read)
+  "products.write", // P3: status jual, cek kesiapan, bundel, PIC produk
+  "experiments.read", // P3
+  "experiments.write", // P3: buat, ubah, mulai, jeda, simpulkan eksperimen
+  "finance.write", // catat biaya, ubah HPP, catat rekonsiliasi pencairan (P3 Keuangan)
   "contacts.read", // daftar dan profil kontak (identitas mengikuti orders.contact.*)
   "crm.write", // hentikan pesan, tag, tugas dan tahap manual
   "pipelines.read", // lihat alur, Pantau dan simulasi
@@ -41,10 +46,14 @@ const GRANTS: Record<Role, readonly Permission[]> = {
   // CS: identitas penuh untuk menindaklanjuti; tanpa keuangan, status bayar atau iklan.
   cs: ["overview.read", "orders.read", "orders.contact.read", "contacts.read", "crm.write", "pipelines.read", "pipelines.edit"],
   // Keuangan: laporan dan target (baca); tidak mengaktifkan alur dan tidak melihat kontak penuh.
-  finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "targets.read", "export.create", "orders.mark_paid"],
+  finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "finance.write", "targets.read", "export.create", "orders.mark_paid"],
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
   viewer: ["overview.read", "targets.read"],
 };
+
+// P3 produk dan eksperimen. Pemilik sudah memperoleh semuanya lewat PERMISSIONS. CS dan pengamat tidak melihat katalog.
+GRANTS.marketing = [...GRANTS.marketing, "products.read", "experiments.read", "experiments.write"];
+GRANTS.finance = [...GRANTS.finance, "products.read"];
 
 export function permissionsOf(role: Role): Permission[] {
   return [...GRANTS[role]];
@@ -70,6 +79,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "access.manage": { maxAgeSec: 10 * 60, label: "kelola akses" },
   "pipelines.activate": { maxAgeSec: 10 * 60, label: "aktifkan atau ubah status alur" },
   "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
+  "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
 };
 
 export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: string } | null {
