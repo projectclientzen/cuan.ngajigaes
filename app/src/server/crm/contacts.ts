@@ -11,6 +11,7 @@ import { appendOutbox } from "@/server/db/outbox";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { CrmError, crmNow, db, initialsOf, labelName, money, parseId, requireContactScope, requireStoreUuid } from "./common";
 import { explain } from "./explain";
+import { blockContactDestinations } from "@/server/woowa/pg-outbound";
 import { cancelContactTokens } from "./runtime";
 
 export const listSchema = z.object({
@@ -246,11 +247,13 @@ export async function optOutContact(ctx: AuthContext, rawId: string, input: z.ou
       revoked++;
     }
     const cancelled = await cancelContactTokens(tx, storeUuid, id, "OPT_OUT", now);
+    // P6: antrean pesan kontak ini (semua kampanye dan alur) dibatalkan dan nomornya diblokir lintas profil.
+    const msgs = await blockContactDestinations(tx, storeUuid, id, "cs_manual", `optout:${ctx.user.id}:${now.toISOString()}`, now);
     await tx.query(
       "insert into tasks (store_id, contact_id, assignee_id, created_by, kind, title, note, status, completed_at) values ($1, $2, $3, $4, 'optout_note', 'Pesan dihentikan atas permintaan', $5, 'done', $6)",
       [storeUuid, id, ctx.user.id, ctx.user.id, input.reason, now],
     );
-    await audit(tx, { action: "contact.opt_out", entity: "contact", entityId: id, storeUuid, actorId: ctx.user.id, reason: input.reason, after: { identities_revoked: revoked, tokens_cancelled: cancelled } });
+    await audit(tx, { action: "contact.opt_out", entity: "contact", entityId: id, storeUuid, actorId: ctx.user.id, reason: input.reason, after: { identities_revoked: revoked, tokens_cancelled: cancelled, messages_cancelled: msgs.cancelled } });
     await appendOutbox(tx, storeUuid, "contact", id);
     const state = await maybeOne<{ s: string }>(tx, "select ng_contact_consent($1, 'marketing') as s", [id]);
     return { ok: true, marketing_consent: (state?.s ?? "revoked") as "revoked", identities_revoked: revoked, tokens_cancelled: cancelled };

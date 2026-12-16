@@ -8,6 +8,7 @@ import { claim, complete, fail, requeueStale } from "../src/server/db/jobs";
 import { safeErrorMessage } from "../src/server/scalev/errors";
 import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry";
 import "./scalev";
+import "./woowa";
 import { scheduleMetaJobs } from "./meta";
 
 // API publik tetap: registerHandler/JobHandler/QUEUES diekspor dari sini.
