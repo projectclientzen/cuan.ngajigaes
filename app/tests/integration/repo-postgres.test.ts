@@ -18,13 +18,23 @@ afterAll(async () => {
   await pool.end();
 });
 
+// P4: baris dari PostgreSQL membawa identitas Meta dan klasifikasi atribusi tambahan; bagian bersama tetap harus identik.
+const stripAdExtras = <T extends object>(l: readonly T[]) =>
+  l.map((x) => {
+    const { ext: _e, adsetExt: _s, campaignExt: _c, freqMissing: _f, attr: _a, waAssist: _w, ambiguousAds: _m, ...rest } = x as T & Record<string, unknown>;
+    return rest;
+  });
+
 describe("repository Postgres == repository demo (toko demo)", () => {
   const repo = pg();
 
   it("produk, kontak, iklan, insight, tugas, parameter, target dan pagu identik", async () => {
     expect(await repo.getProducts("store-demo")).toEqual(await demo.getProducts("demo"));
     expect(await repo.getContacts("store-demo")).toEqual(await demo.getContacts("demo"));
-    expect(await repo.getAds("store-demo")).toEqual(await demo.getAds("demo"));
+    expect(stripAdExtras(await repo.getAds("store-demo"))).toEqual(await demo.getAds("demo"));
+    const ads = await repo.getAds("store-demo");
+    expect(ads.map((a) => a.ext)).toEqual(["120000100", "120000101", "120000102", "120000103", "120000104", "120000105"]);
+    expect(ads.some((a) => a.freqMissing)).toBe(false);
     expect(await repo.getInsights("store-demo")).toEqual(await demo.getInsights("demo"));
     expect(await repo.getTasks("store-demo")).toEqual(await demo.getTasks("demo"));
     expect(await repo.getFinanceParams("store-demo")).toEqual(await demo.getFinanceParams("demo"));
@@ -36,7 +46,7 @@ describe("repository Postgres == repository demo (toko demo)", () => {
 
   it("995 order identik (urutan array bebas), termasuk ID iklan 0 yang valid dan null", async () => {
     const byId = <T extends { id: string }>(l: readonly T[]) => [...l].sort((a, b) => a.id.localeCompare(b.id));
-    const a = byId(await repo.getOrders("store-demo"));
+    const a = byId(stripAdExtras(await repo.getOrders("store-demo")));
     const b = byId(await demo.getOrders("demo"));
     expect(a.length).toBe(995);
     expect(a).toEqual(b);
@@ -127,6 +137,8 @@ describe("API P1 lewat APP_MODE=test (Postgres) sama dengan APP_MODE=demo", () =
     delete j.scope; // store_id berbeda ("demo" vs "store-demo")
     delete j.sync; // P4: status sinkron Meta dan pemisahan atribusi hanya ada pada mode test (PostgreSQL)
     delete j.attribution;
+    // reach per iklan diambil langsung dari laporan periode pada mode test; demo tidak punya
+    if (Array.isArray(j.rows)) for (const r of j.rows as Record<string, unknown>[]) delete r.reach;
     return j;
   };
 
