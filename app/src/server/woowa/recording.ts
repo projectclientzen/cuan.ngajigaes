@@ -91,6 +91,13 @@ export class RecordingTransport implements WoowaTransport {
     return { providerRef: row.providerRef, eventKey: `cb:${row.providerRef}:${state}` };
   }
 
+  /** Kosongkan catatan permintaan dan keadaan penyedia, tetapi pertahankan skrip hasil dan sakelar. */
+  clearLog(): void {
+    this.sends.length = 0;
+    this.provider.clear();
+    this.lookups = 0;
+  }
+
   reset(): void {
     this.sends.length = 0;
     this.provider.clear();

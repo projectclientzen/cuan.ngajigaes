@@ -43,7 +43,19 @@ export const createSchema = z.object({
   expires_at: z.string().datetime({ offset: true }).nullable().default(null),
 });
 
-export const updateSchema = createSchema.partial().extend({ revision: z.number().int().min(1) });
+/** Perubahan parsial: tanpa nilai bawaan, supaya kolom yang tidak dikirim tidak tertimpa. */
+export const updateSchema = z.object({
+  revision: z.number().int().min(1),
+  name: createSchema.shape.name.optional(),
+  mode: z.enum(BROADCAST_MODES).optional(),
+  template_key: z.string().min(1).max(80).optional(),
+  template_version: z.number().int().min(1).optional(),
+  segment: segmentSchema.optional(),
+  link_url: urlSchema.nullable().optional(),
+  link_expires_at: z.string().datetime({ offset: true }).nullable().optional(),
+  internal_numbers: z.array(z.string().max(30)).max(20).optional(),
+  expires_at: z.string().datetime({ offset: true }).nullable().optional(),
+});
 
 /** Penyimpanan, transport dan batas kirim; jam diambil dari penyimpanan (virtual di demo/test). */
 export type Svc = DispatchDeps;

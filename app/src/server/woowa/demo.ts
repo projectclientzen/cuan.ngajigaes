@@ -7,7 +7,7 @@ import { dispatchDue, reconcileUnknown, type DispatchDeps } from "./controller";
 import { phoneDestKey } from "./identity";
 import type { NewMessage } from "./model";
 import { MemoryWoowaStore, type MemoryWorld } from "./memory";
-import { recordingTransport, resetRecordingTransport } from "./index";
+import { recordingTransport } from "./index";
 
 const base = (i: number): string => `8${String(1_000_000_000 + i * 977).padStart(10, "0")}`;
 const fmt = (n: string, v: number): string => {
@@ -58,7 +58,7 @@ const g = globalThis as { __ngWoowaDemo?: { gen: object; store: MemoryWoowaStore
 export function demoStore(): MemoryWoowaStore {
   const gen = crmGeneration();
   if (g.__ngWoowaDemo?.gen === gen) return g.__ngWoowaDemo.store;
-  resetRecordingTransport();
+  recordingTransport().clearLog();
   const world = createDemoWorld();
   const store = new MemoryWoowaStore(world, "demo");
   g.__ngWoowaDemo = { gen, store };
