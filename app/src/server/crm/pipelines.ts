@@ -1,6 +1,7 @@
 // Layanan pipeline: daftar, draf (revisi 409), validasi server, simulasi, aktivasi terkunci, jeda/lanjut/batal/kembalikan versi
 // dan Pantau. Semua operasi berbasis toko sesi (ctx.storeUuid); tidak ada ID toko dari klien.
 
+import * as demo from "./demo";
 import { z } from "zod";
 import { reasonText, TRIGGER_EVENTS, type Definition } from "@/domain/pipeline/types";
 import { buildTemplate, blankDefinition, TEMPLATE_IDS, TEMPLATES, type TemplateId } from "@/domain/pipeline/templates";
@@ -152,6 +153,7 @@ export interface PipelineListItem {
 }
 
 export async function listPipelines(ctx: AuthContext) {
+  if (!ctx.storeUuid) return demo.listPipelines();
   const storeUuid = requireStoreUuid(ctx);
   requireContactScope(ctx);
   const r = await rows<{
@@ -205,6 +207,7 @@ async function versionsOf(q: Queryable, pipelineId: string): Promise<VersionRow[
 }
 
 export async function getPipeline(ctx: AuthContext, rawId: string) {
+  if (!ctx.storeUuid) return demo.getPipeline(rawId);
   const storeUuid = requireStoreUuid(ctx);
   requireContactScope(ctx);
   const id = parseId(rawId, "Alur");
@@ -229,6 +232,7 @@ const stripIds = (d: Definition & { stepIds?: unknown; edgeIds?: unknown }): Def
 
 /** Pilihan untuk editor dan dialog: produk, PIC, template pesan. Tanpa PII. */
 export async function crmOptions(ctx: AuthContext) {
+  if (!ctx.storeUuid) return demo.crmOptions();
   const storeUuid = requireStoreUuid(ctx);
   const products = await rows<{ id: string; name: string; sku: string }>(
     db(),
@@ -250,6 +254,7 @@ export async function crmOptions(ctx: AuthContext) {
 // ---- Tulis ----
 
 export async function createPipeline(ctx: AuthContext, input: z.output<typeof createSchema>) {
+  if (!ctx.storeUuid) return demo.createPipeline(input);
   const storeUuid = requireStoreUuid(ctx);
   requireContactScope(ctx);
   let def: Definition;
@@ -290,6 +295,7 @@ export async function createPipeline(ctx: AuthContext, input: z.output<typeof cr
 
 /** Buat draf baru (versi berikutnya) dari versi aktif supaya dapat diubah. Versi aktif tidak tersentuh. */
 export async function newDraft(ctx: AuthContext, rawId: string) {
+  if (!ctx.storeUuid) return demo.newDraft(rawId);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   return withTx(async (tx) => {
@@ -315,6 +321,7 @@ export async function newDraft(ctx: AuthContext, rawId: string) {
 
 /** Simpan draf dengan pemeriksaan revisi. Dua penyunting bersamaan: yang kedua menerima 409 dan draf tidak tertimpa. */
 export async function saveDraft(ctx: AuthContext, rawId: string, input: z.output<typeof draftSchema>) {
+  if (!ctx.storeUuid) return demo.saveDraft(rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   const def: Definition = { steps: input.steps as Definition["steps"], edges: input.edges as Definition["edges"] };
@@ -348,6 +355,7 @@ export async function saveDraft(ctx: AuthContext, rawId: string, input: z.output
 }
 
 export async function renamePipeline(ctx: AuthContext, rawId: string, name: string) {
+  if (!ctx.storeUuid) return demo.renamePipeline(rawId, name);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   const clean = name.trim();
@@ -373,6 +381,7 @@ async function targetDefinition(q: Queryable, storeUuid: string, id: string, sou
 }
 
 export async function validatePipeline(ctx: AuthContext, rawId: string, input: z.output<typeof actionSchema>) {
+  if (!ctx.storeUuid) return demo.validatePipeline(rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   const t = await targetDefinition(db(), storeUuid, id, input.source);
@@ -382,6 +391,7 @@ export async function validatePipeline(ctx: AuthContext, rawId: string, input: z
 
 /** Simulasi: murni dan tanpa efek samping (tidak menulis apa pun, tidak ada panggilan keluar). */
 export async function simulatePipeline(ctx: AuthContext, rawId: string, input: z.output<typeof actionSchema>): Promise<{ result: SimResult; issues: Issue[] }> {
+  if (!ctx.storeUuid) return demo.simulatePipeline(rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   const scenario = input.scenario ?? "baseline";
@@ -393,6 +403,7 @@ export { buildScenario };
 
 /** Aktivasi: kunci versi. Gagal validasi -> 422 dan versi aktif sebelumnya tetap berjalan (tidak ada yang berubah). */
 export async function activatePipeline(ctx: AuthContext, rawId: string, input: z.output<typeof actionSchema>, key: string | null) {
+  if (!ctx.storeUuid) return demo.activatePipeline(rawId, input, key);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   if (key && key.length > 120) throw new CrmError(422, "VALIDATION", "Idempotency-Key terlalu panjang.");
@@ -432,6 +443,7 @@ export async function activatePipeline(ctx: AuthContext, rawId: string, input: z
 }
 
 export async function pausePipeline(ctx: AuthContext, rawId: string, reason: string | undefined) {
+  if (!ctx.storeUuid) return demo.pausePipeline(rawId, reason);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   if (!reason) throw new CrmError(422, "VALIDATION", "Isi alasan menjeda alur.");
@@ -447,6 +459,7 @@ export async function pausePipeline(ctx: AuthContext, rawId: string, reason: str
 }
 
 export async function resumePipeline(ctx: AuthContext, rawId: string, reason: string | undefined) {
+  if (!ctx.storeUuid) return demo.resumePipeline(rawId);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   const out = await withTx(async (tx) => {
@@ -470,6 +483,7 @@ export async function resumePipeline(ctx: AuthContext, rawId: string, reason: st
 }
 
 export async function cancelPipeline(ctx: AuthContext, rawId: string, reason: string | undefined) {
+  if (!ctx.storeUuid) return demo.cancelPipeline(rawId, reason);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   if (!reason) throw new CrmError(422, "VALIDATION", "Isi alasan membatalkan sisa pekerjaan.");
@@ -485,6 +499,7 @@ export async function cancelPipeline(ctx: AuthContext, rawId: string, reason: st
 
 /** Kembalikan versi lama sebagai versi aktif untuk pemicu BERIKUTNYA. Peserta yang sudah dibatalkan tidak hidup lagi. */
 export async function rollbackPipeline(ctx: AuthContext, rawId: string, targetVersion: number | undefined, reason: string | undefined) {
+  if (!ctx.storeUuid) return demo.rollbackPipeline(rawId, targetVersion, reason);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Alur");
   if (!targetVersion) throw new CrmError(422, "VALIDATION", "Pilih versi tujuan.");
@@ -534,18 +549,11 @@ export interface Participant {
   version: number;
 }
 
-export function explain(t: { state: string; outcome: string | null; wait_kind: string | null; recheck_count: number }, pipelinePaused: boolean): { code: string | null; text: string } {
-  if (t.state === "done" || t.state === "cancelled" || t.state === "failed") {
-    const code = t.outcome ?? (t.state === "failed" ? "FAILED" : t.state);
-    return { code, text: reasonText(code) || (t.state === "failed" ? "Galat konfigurasi; diserahkan ke pemilik." : "") };
-  }
-  if (pipelinePaused) return { code: "PIPELINE_PAUSED", text: reasonText("PIPELINE_PAUSED") };
-  if (t.state === "held") return { code: "UNKNOWN_STATUS", text: `${reasonText("UNKNOWN_STATUS")} (pemeriksaan ulang ke-${t.recheck_count}).` };
-  if (t.state === "waiting") return t.wait_kind === "event" ? { code: "EVENT", text: reasonText("EVENT") } : { code: "TIMER", text: reasonText("TIMER") };
-  return { code: null, text: "Sedang diproses." };
-}
+import { explain } from "./explain";
+export { explain };
 
 export async function monitorPipeline(ctx: AuthContext, rawId: string, input: z.output<typeof monitorSchema>) {
+  if (!ctx.storeUuid) return demo.monitorPipeline(ctx, rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   requireContactScope(ctx);
   const id = parseId(rawId, "Alur");

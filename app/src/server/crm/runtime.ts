@@ -482,17 +482,17 @@ interface Candidate {
   intentId: string | null;
 }
 
-async function candidates(q: Queryable, storeUuid: string, p: ActivePipeline): Promise<Candidate[]> {
+async function candidates(q: Queryable, storeUuid: string, p: ActivePipeline, now: Date): Promise<Candidate[]> {
   const kind = p.trigger_kind;
   const productFilter = p.product_ids.length > 0;
-  const prodSql = productFilter ? "and exists (select 1 from order_items oi where oi.order_id = o.id and oi.product_id = any($4::uuid[]))" : "";
-  const args = (extra: unknown[] = []) => [storeUuid, p.pipeline_id, p.first_activated_at, ...extra];
+  const prodSql = productFilter ? "and exists (select 1 from order_items oi where oi.order_id = o.id and oi.product_id = any($5::uuid[]))" : "";
+  const args = (extra: unknown[] = []) => [storeUuid, p.pipeline_id, p.first_activated_at, now, ...extra];
   if (kind === "order.created") {
     return (
       await rows<{ ext: string; contact_id: string; id: string }>(
         q,
         `select o.external_id as ext, o.contact_id, o.id from orders o
-          where o.store_id = $1 and o.contact_id is not null and o.ordered_at >= $3 ${prodSql}
+          where o.store_id = $1 and o.contact_id is not null and o.ordered_at >= $3 and o.ordered_at <= $4 ${prodSql}
             and not exists (select 1 from runs r where r.pipeline_id = $2 and r.trigger_key = 'order.created:' || o.external_id)
           order by o.ordered_at limit 200`,
         productFilter ? args([p.product_ids]) : args(),
@@ -504,7 +504,7 @@ async function candidates(q: Queryable, storeUuid: string, p: ActivePipeline): P
       await rows<{ ext: string; contact_id: string; id: string }>(
         q,
         `select o.external_id as ext, o.contact_id, o.id from orders o
-          where o.store_id = $1 and o.contact_id is not null and o.paid_at is not null and o.paid_at >= $3 ${prodSql}
+          where o.store_id = $1 and o.contact_id is not null and o.paid_at is not null and o.paid_at >= $3 and o.paid_at <= $4 ${prodSql}
             and not exists (select 1 from runs r where r.pipeline_id = $2 and r.trigger_key = '${kind}:' || o.external_id)
           order by o.paid_at limit 200`,
         productFilter ? args([p.product_ids]) : args(),
@@ -516,7 +516,7 @@ async function candidates(q: Queryable, storeUuid: string, p: ActivePipeline): P
       await rows<{ ext: string; contact_id: string; id: string }>(
         q,
         `select i.external_id as ext, i.contact_id, i.id from intents i
-          where i.store_id = $1 and i.contact_id is not null and i.status = 'abandoned' and coalesce(i.last_activity, i.created_at) >= $3
+          where i.store_id = $1 and i.contact_id is not null and i.status = 'abandoned' and coalesce(i.last_activity, i.created_at) >= $3 and coalesce(i.last_activity, i.created_at) <= $4
             and not exists (select 1 from runs r where r.pipeline_id = $2 and r.trigger_key = 'intent.abandoned:' || i.external_id)
           order by i.last_activity limit 200`,
         args(),
@@ -528,7 +528,7 @@ async function candidates(q: Queryable, storeUuid: string, p: ActivePipeline): P
       await rows<{ id: string }>(
         q,
         `select c.id from contacts c
-          where c.store_id = $1 and c.first_seen >= $3
+          where c.store_id = $1 and c.first_seen >= $3 and c.first_seen <= $4
             and not exists (select 1 from runs r where r.pipeline_id = $2 and r.trigger_key = 'contact.created:' || c.id::text)
           order by c.first_seen limit 200`,
         args(),
@@ -552,7 +552,7 @@ export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise
   const stats: TickStats = { started: 0, processed: 0, dealsWon: 0 };
 
   for (const p of await activePipelines(pool, storeUuid)) {
-    const list = await candidates(pool, storeUuid, p);
+    const list = await candidates(pool, storeUuid, p, now);
     for (const c of list) {
       const startedHere = await withTx(async (tx) => {
         const dealId = await ensureAcquisitionDeal(tx, { storeUuid, contactId: c.contactId, pipelineId: p.pipeline_id, orderId: c.orderId, intentId: c.intentId, now });

@@ -1,6 +1,7 @@
 // Tugas CS dan perpindahan tahap manual peluang. Status lunas dilindungi: tahap menang hanya berubah lewat bukti
 // pembayaran (runtime.syncDealPayments), tidak pernah lewat API ini.
 
+import * as demo from "./demo";
 import { z } from "zod";
 import { MANUAL_STAGES } from "@/domain/pipeline/config";
 import { audit } from "@/server/audit";
@@ -17,6 +18,7 @@ export const taskListSchema = z.object({
 });
 
 export async function listTasks(ctx: AuthContext, input: z.output<typeof taskListSchema>) {
+  if (!ctx.storeUuid) return demo.listTasks(ctx, input);
   const storeUuid = requireStoreUuid(ctx);
   const { assignedOnly } = requireContactScope(ctx);
   const now = await crmNow(storeUuid);
@@ -93,6 +95,7 @@ async function checkAssignee(storeUuid: string, assigneeId: string | null | unde
 }
 
 export async function patchTask(ctx: AuthContext, rawId: string, input: z.output<typeof taskPatchSchema>) {
+  if (!ctx.storeUuid) return demo.patchTask(rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Tugas");
   await visibleTask(ctx, storeUuid, id);
@@ -129,6 +132,7 @@ export const taskCreateSchema = z.object({
 });
 
 export async function createTask(ctx: AuthContext, input: z.output<typeof taskCreateSchema>) {
+  if (!ctx.storeUuid) return demo.createTask(ctx, input);
   const storeUuid = requireStoreUuid(ctx);
   const { assignedOnly } = requireContactScope(ctx);
   const contactId = parseId(input.contact_id, "Kontak");
@@ -151,6 +155,7 @@ export const bulkSchema = z.object({ ids: z.array(z.string()).min(1).max(200), a
 
 /** Penugasan massal: jumlah yang berubah dan hasil per baris (PRD frontend 7). */
 export async function bulkAssign(ctx: AuthContext, input: z.output<typeof bulkSchema>) {
+  if (!ctx.storeUuid) return demo.bulkAssign(input);
   const storeUuid = requireStoreUuid(ctx);
   await checkAssignee(storeUuid, input.assignee_id);
   const results: { id: string; ok: boolean; error?: string }[] = [];
@@ -174,6 +179,7 @@ export const stageSchema = z.object({
 });
 
 export async function moveDealStage(ctx: AuthContext, rawId: string, input: z.output<typeof stageSchema>) {
+  if (!ctx.storeUuid) return demo.moveDealStage(ctx, rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   const { assignedOnly } = requireContactScope(ctx);
   const id = parseId(rawId, "Peluang");

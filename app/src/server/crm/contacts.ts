@@ -2,6 +2,7 @@
 // Identitas mengikuti izin: pemilik/CS melihat nama, marketing nama tersamarkan, tanpa izin = tersembunyi.
 // Nomor dan email tidak pernah dikembalikan oleh API ini (hanya jenis identitas dan status verifikasi).
 
+import * as demo from "./demo";
 import { z } from "zod";
 import { reasonText } from "@/domain/pipeline/types";
 import { audit } from "@/server/audit";
@@ -9,7 +10,7 @@ import type { AuthContext } from "@/server/auth";
 import { appendOutbox } from "@/server/db/outbox";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { CrmError, crmNow, db, initialsOf, labelName, money, parseId, requireContactScope, requireStoreUuid } from "./common";
-import { explain } from "./pipelines";
+import { explain } from "./explain";
 import { cancelContactTokens } from "./runtime";
 
 export const listSchema = z.object({
@@ -22,6 +23,7 @@ export const listSchema = z.object({
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
 export async function listContacts(ctx: AuthContext, input: z.output<typeof listSchema>) {
+  if (!ctx.storeUuid) return demo.listContacts(ctx, input);
   const storeUuid = requireStoreUuid(ctx);
   const { assignedOnly } = requireContactScope(ctx);
   const args: unknown[] = [storeUuid];
@@ -92,6 +94,7 @@ async function loadContact(q: Queryable, ctx: AuthContext, storeUuid: string, id
 }
 
 export async function getContact(ctx: AuthContext, rawId: string) {
+  if (!ctx.storeUuid) return demo.getContact(ctx, rawId);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Kontak");
   const c = await loadContact(db(), ctx, storeUuid, id);
@@ -223,6 +226,7 @@ export const optOutSchema = z.object({ reason: z.string().trim().min(3, "isi ala
  * mengembalikan "ok" setelah basis data mengonfirmasi izin dicabut (UI tidak boleh menampilkan sukses lokal).
  */
 export async function optOutContact(ctx: AuthContext, rawId: string, input: z.output<typeof optOutSchema>) {
+  if (!ctx.storeUuid) return demo.optOutContact(ctx, rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Kontak");
   await loadContact(db(), ctx, storeUuid, id);
@@ -256,6 +260,7 @@ export async function optOutContact(ctx: AuthContext, rawId: string, input: z.ou
 export const tagSchema = z.object({ name: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "tag memakai huruf kecil, angka, - atau _ (maks 40)") });
 
 export async function setTag(ctx: AuthContext, rawId: string, name: string, op: "add" | "remove") {
+  if (!ctx.storeUuid) return demo.setTag(rawId, name, op);
   const storeUuid = requireStoreUuid(ctx);
   const id = parseId(rawId, "Kontak");
   await loadContact(db(), ctx, storeUuid, id);
