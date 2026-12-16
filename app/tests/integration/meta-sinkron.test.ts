@@ -23,7 +23,7 @@ const seedRows = (ext = "5001") =>
 describe("sinkron harian per iklan", () => {
   it("menerbitkan semua halaman sekaligus; ambil dua kali tidak mengubah total (H04)", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, seedRows());
     const r1 = await runDailySync(ctx.pool, deps(src, NOW1), { accountId: a.accountId, kind: "manual", since: "2026-12-13", until: "2026-12-15" });
     expect(r1.status).toBe("published");
@@ -46,7 +46,7 @@ describe("sinkron harian per iklan", () => {
 
   it("koreksi satu nominal mengganti tepat satu baris dan meninggalkan audit (H04)", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, seedRows("5101"));
     const q = { accountId: a.accountId, kind: "manual" as const, since: "2026-12-13", until: "2026-12-15" };
     await runDailySync(ctx.pool, deps(src, NOW1), q);
@@ -65,7 +65,7 @@ describe("sinkron harian per iklan", () => {
 
   it("iklan tanpa order dan iklan tanpa impresi tetap menyumbang biaya; null berbeda dari nol (H03)", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, [row("5201", "2026-12-15", "365000"), row("5202", "2026-12-15", "10000", { impressions: null, linkClicks: 0 })]);
     await runDailySync(ctx.pool, deps(src, NOW1), { accountId: a.accountId, kind: "daily" });
     expect(await totalSpend(ctx.pool, a.accountId)).toBe(375_000);
@@ -79,7 +79,7 @@ describe("sinkron harian per iklan", () => {
 describe("kegagalan dan pemulihan (U25, H05)", () => {
   it("halaman kedua gagal: total parsial tidak menggantikan snapshot lengkap; saran ditahan; permintaan terbatas", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, seedRows("5301"));
     const q = { accountId: a.accountId, kind: "manual" as const, since: "2026-12-13", until: "2026-12-15" };
     await runDailySync(ctx.pool, deps(src, NOW1), q);
@@ -97,7 +97,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
     const st = await ctx.pool.query("select 1 from ad_insight_staging s join ad_sync_windows w on w.id = s.window_id where w.account_id = $1", [a.accountId]);
     expect(st.rowCount).toBe(0);
 
-    const status = await loadMetaStatus(ctx.pool, ctx.demo.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1(NOW2), 60);
+    const status = await loadMetaStatus(ctx.pool, a.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1(NOW2), 60);
     expect(status).not.toBeNull();
     expect(status!.health.holdRecommendations).toBe(true);
     expect(status!.health.reasons).toContain("META_PARTIAL");
@@ -110,13 +110,13 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
     src.failDailyFromPage = null;
     const ok = await runDailySync(ctx.pool, deps(src, "2026-12-15T11:00:00+07:00"), q);
     expect(ok.status).toBe("published");
-    const after = await loadMetaStatus(ctx.pool, ctx.demo.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1("2026-12-15T11:00:00+07:00"), 60);
+    const after = await loadMetaStatus(ctx.pool, a.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1("2026-12-15T11:00:00+07:00"), 60);
     expect(after!.health.reasons).not.toContain("META_PARTIAL");
   });
 
   it("akses dicabut: status error, tanpa percobaan berulang, data lama tetap (H05)", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, seedRows("5401"));
     const q = { accountId: a.accountId, kind: "daily" as const };
     await runDailySync(ctx.pool, deps(src, NOW1), q);
@@ -128,7 +128,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
     expect(r.errorCode).toBe("ACCESS_DENIED");
     expect(src.calls.identity + src.calls.daily - before).toBe(1);
     expect(await totalSpend(ctx.pool, a.accountId)).toBe(total);
-    const s = await loadMetaStatus(ctx.pool, ctx.demo.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1(NOW2), 60);
+    const s = await loadMetaStatus(ctx.pool, a.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1(NOW2), 60);
     expect(s!.health.state).toBe("error");
     expect(s!.health.reasons).toContain("META_ACCESS_ERROR");
     expect(s!.health.provisionalCost).toBe(true);
@@ -138,7 +138,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
 
   it("batas laju: percobaan ulang dengan jeda lalu berhasil; kursor berulang ditolak", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, seedRows("5501"));
     const waits: number[] = [];
     src.rateLimitCount = 2;
@@ -147,7 +147,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
     expect(waits.length).toBe(2);
 
     const loop = new FakeMetaSource();
-    const b = await newAccount(ctx.pool, ctx.demo.storeUuid, loop);
+    const b = await newAccount(ctx.pool, loop);
     loop.putDaily(b.ext, seedRows("5601"));
     loop.loopCursor = true;
     const r2 = await runDailySync(ctx.pool, deps(loop, NOW1), { accountId: b.accountId, kind: "manual", since: "2026-12-13", until: "2026-12-15" });
@@ -158,7 +158,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
 
   it("hasil lama yang selesai terlambat diabaikan", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, [row("5701", "2026-12-15", "100000")]);
     await runDailySync(ctx.pool, deps(src, NOW2), { accountId: a.accountId, kind: "daily" });
     src.correct(a.ext, "5701", "2026-12-15", "1");
@@ -169,7 +169,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
 
   it("baris lama yang hilang dari respons baru ditandai selisih, bukan dijadikan nol", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, seedRows("5801"));
     const q = { accountId: a.accountId, kind: "manual" as const, since: "2026-12-13", until: "2026-12-15" };
     await runDailySync(ctx.pool, deps(src, NOW1), q);
@@ -187,7 +187,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
 
   it("induk berpindah dikarantina (tidak dipindah diam-diam) dan jendela parsial", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, [row("5901", "2026-12-15", "1000")]);
     await runDailySync(ctx.pool, deps(src, NOW1), { accountId: a.accountId, kind: "daily" });
     src.putDaily(a.ext, [row("5901", "2026-12-15", "2000", { adsetExt: "9999", adsetName: "Ad set lain" })]);
@@ -199,7 +199,7 @@ describe("kegagalan dan pemulihan (U25, H05)", () => {
 
   it("jendela tumpang tindih yang sedang berjalan dilewati; jendela mati dibebaskan", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, [row("6001", "2026-12-15", "1000")]);
     const run = await ctx.pool.query<{ id: string }>("insert into sync_runs (connection_id, kind, started_at) values ($1, 'daily', $2) returning id::text", [a.connectionId, NOW1]);
     await ctx.pool.query(
@@ -217,21 +217,21 @@ describe("zona waktu dan mata uang akun", () => {
   it("hari berjalan mengikuti zona akun, bukan WIB; akun berbeda zona/mata uang tidak digabung", async () => {
     const src = new FakeMetaSource();
     // 16 Des 03.00 UTC = 15 Des 22.00 di New York (WIB sudah 16 Des 10.00)
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src, { tz: "America/New_York", currency: "USD" });
+    const a = await newAccount(ctx.pool, src, { tz: "America/New_York", currency: "USD" });
     src.putDaily(a.ext, [row("6101", "2026-12-15", "12.5", { currency: "USD" })]);
     const r = await runDailySync(ctx.pool, deps(src, "2026-12-16T03:00:00Z"), { accountId: a.accountId, kind: "daily" });
     expect(r.status).toBe("published");
     const d = await ctx.pool.query<{ report_date: string }>("select to_char(report_date, 'YYYY-MM-DD') as report_date from ad_insights where account_id = $1", [a.accountId]);
     expect(d.rows[0]!.report_date).toBe("2026-12-15"); // tanggal lokal akun dipertahankan
 
-    const s = await loadMetaStatus(ctx.pool, ctx.demo.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1("2026-12-16T03:05:00Z"), 60);
+    const s = await loadMetaStatus(ctx.pool, a.storeUuid, { from: "2026-12-15", to: "2026-12-15", level: "ad" }, D1("2026-12-16T03:05:00Z"), 60);
     expect(s!.health.incomparableAccounts).toContain(a.ext);
     expect(s!.health.reasons).toContain("META_ACCOUNT_INCOMPARABLE");
   });
 
   it("mata uang berubah di sumber: ditolak dan dicatat, tanpa data baru", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.putDaily(a.ext, [row("6201", "2026-12-15", "1000")]);
     src.setIdentity({ accountExt: a.ext, name: "x", currency: "USD", timezoneName: "Asia/Jakarta" });
     const r = await runDailySync(ctx.pool, deps(src, NOW1), { accountId: a.accountId, kind: "daily" });
@@ -243,7 +243,7 @@ describe("zona waktu dan mata uang akun", () => {
 
   it("akun di luar cakupan sumber ditolak (H01)", async () => {
     const src = new FakeMetaSource();
-    const a = await newAccount(ctx.pool, ctx.demo.storeUuid, src);
+    const a = await newAccount(ctx.pool, src);
     src.allowed = new Set(["111"]);
     const r = await runDailySync(ctx.pool, deps(src, NOW1), { accountId: a.accountId, kind: "daily" });
     expect(r.errorCode).toBe("ACCESS_DENIED");

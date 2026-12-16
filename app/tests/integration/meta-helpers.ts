@@ -25,15 +25,23 @@ export interface NewAccount {
   accountId: string;
   ext: string;
   connectionId: string;
+  storeUuid: string;
 }
 
-/** Akun iklan baru pada koneksi simulasi baru untuk toko tertentu (tidak menyentuh akun seed). */
+/** Toko baru yang terisolasi (status kesehatan Meta per toko tidak tercampur antar tes). */
+export async function newStore(pool: Pool): Promise<string> {
+  const code = `t-${uniqueExt()}`;
+  const r = await pool.query<{ id: string }>("insert into stores (code, external_id, name) values ($1, $1, $1) returning id::text", [code]);
+  return r.rows[0]!.id;
+}
+
+/** Akun iklan baru pada toko baru dan koneksi simulasi baru (tidak menyentuh akun seed). */
 export async function newAccount(
   pool: Pool,
-  storeUuid: string,
   src: FakeMetaSource,
-  o: { tz?: string; currency?: string; ext?: string; startsOn?: string } = {},
+  o: { tz?: string; currency?: string; ext?: string; startsOn?: string; storeUuid?: string } = {},
 ): Promise<NewAccount> {
+  const storeUuid = o.storeUuid ?? (await newStore(pool));
   const ext = o.ext ?? uniqueExt();
   const c = await pool.query<{ id: string }>(
     "insert into connections (store_id, provider, external_account, mode, status) values ($1, 'meta', $2, 'simulation', 'connected') returning id::text",
@@ -42,7 +50,7 @@ export async function newAccount(
   const identity = { accountExt: ext, name: `Akun uji ${ext}`, currency: o.currency ?? "IDR", timezoneName: o.tz ?? "Asia/Jakarta" };
   src.setIdentity(identity);
   const accountId = await registerAdAccount(pool, { connectionId: c.rows[0]!.id, identity, storeId: storeUuid, startsOn: o.startsOn ?? "2026-11-01" });
-  return { accountId, ext, connectionId: c.rows[0]!.id };
+  return { accountId, ext, connectionId: c.rows[0]!.id, storeUuid };
 }
 
 /** Baris harian sintetis. */
