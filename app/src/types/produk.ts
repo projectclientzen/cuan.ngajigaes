@@ -108,6 +108,8 @@ export interface ProductDetailResponse extends Envelope {
   assignable_owners: UserRef[] | null;
   /** Kandidat komponen bundel (produk lain di toko). null bila tidak boleh mengubah. */
   bundle_candidates: { id: string; name: string }[] | null;
+  /** Iklan produk ini untuk materi eksperimen baru. null tanpa ads.read. */
+  ad_options: { id: string; name: string; in_use_by: string | null }[] | null;
   can_write: boolean;
   allowed_sales_status: SalesStatus[];
   /** Alasan tindakan ditahan (kunci = nama tindakan). */

@@ -139,8 +139,8 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
                     <Row
                       key={e.id}
                       label={e.title}
-                      sub={`${e.id} · ${e.product_name} · ${EXPERIMENT_STATUS_LABEL[e.status]}${e.starts_on ? ` · mulai ${fmtDate(e.starts_on)}` : ""}`}
-                      value={e.spent.value === null ? rp(Number(e.spend_cap)) : rp(Number(e.spent.value))}
+                      sub={`${e.id} · ${e.product_name} · ${EXPERIMENT_STATUS_LABEL[e.status]}${e.starts_on ? ` · mulai ${fmtDate(e.starts_on)}` : ""} · pagu ${rp(Number(e.spend_cap))}`}
+                      value={e.spent.value === null ? "—" : rp(Number(e.spent.value))}
                       href={`/eksperimen/${e.id}`}
                     />
                   ))

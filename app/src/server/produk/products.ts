@@ -45,7 +45,8 @@ export async function getProducts(ctx: AuthContext, url: URL): Promise<Response>
   const facts = productFacts(p, period.value.range);
   const all = p.metas.filter((m) => p.visible.has(m.index)).map((m) => buildProductRow(p, m, facts.get(m.index), names));
   const counts = Object.fromEntries(PRODUCT_TABS.map((t) => [t, all.filter((r) => tabMatches(t, r.stage, r.testing)).length])) as Record<ProductTab, number>;
-  const rows = all.filter((r) => tabMatches(tab.data, r.stage, r.testing));
+  // Urut omzet menurun seperti desain acuan; seri mengikuti urutan katalog.
+  const rows = all.filter((r) => tabMatches(tab.data, r.stage, r.testing)).sort((a, b) => Number(b.paid_revenue) - Number(a.paid_revenue));
   const body: ProductListResponse = {
     ...buildEnvelope(ctx, p.ds, p.st, filtersOf(period.value)),
     tab: tab.data,
@@ -118,6 +119,15 @@ async function detail(p: ProdukContext, meta: ProductMeta, period: ResolvedPerio
     assignable_owners: canWrite ? await p.store.owners(p.ref) : null,
     bundle_candidates: canWrite
       ? p.metas.filter((m) => m.index !== meta.index && p.visible.has(m.index)).map((m) => ({ id: productApiId(m.index), name: p.ds.productById.get(m.index)?.name ?? m.sku }))
+      : null,
+    ad_options: ctxCan(ctx, "ads.read")
+      ? p.ds.ads
+          .filter((a) => a.product === meta.index)
+          .map((a) => {
+            const id = `AD-${String(a.id + 1).padStart(3, "0")}`;
+            const user = p.experiments.find((e) => isOpen(e.status) && e.materials.some((m) => m.adRef === id));
+            return { id, name: a.name, in_use_by: user?.code ?? null };
+          })
       : null,
     can_write: canWrite,
     allowed_sales_status: allowedSalesTargets(meta.salesStatus),
