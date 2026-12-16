@@ -19,11 +19,9 @@ afterAll(async () => {
 });
 
 // P4: baris dari PostgreSQL membawa identitas Meta dan klasifikasi atribusi tambahan; bagian bersama tetap harus identik.
+const AD_EXTRAS = ["ext", "adsetExt", "campaignExt", "freqMissing", "attr", "waAssist", "ambiguousAds"];
 const stripAdExtras = <T extends object>(l: readonly T[]): T[] =>
-  l.map((x) => {
-    const { ext: _e, adsetExt: _s, campaignExt: _c, freqMissing: _f, attr: _a, waAssist: _w, ambiguousAds: _m, ...rest } = x as Record<string, unknown>;
-    return rest as T;
-  });
+  l.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !AD_EXTRAS.includes(k))) as T);
 
 describe("repository Postgres == repository demo (toko demo)", () => {
   const repo = pg();
