@@ -1,6 +1,6 @@
 # Status implementasi NgajiGaes
 
-**Saat ini (16 Des 2026)** · P0 dan P1 selesai lokal dengan data simulasi di `app/`. Menunggu tinjauan visual pemilik sebelum P2. Tidak ada konektor asli, deploy atau push. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
+**Saat ini (16 Des 2026)** · P0, P1 dan P2 selesai lokal dengan data simulasi di `app/`. P2 menunggu tinjauan orchestrator di branch `agen/p2-penutup`. Tidak ada konektor asli, deploy atau push. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
 
 Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, menambah bukti dan menulis tindakan berikutnya. Status lokal dapat berupa Belum mulai, Berjalan, Terhambat atau Selesai lokal. Verifikasi eksternal dan izin rilis dicatat terpisah.
 
@@ -8,7 +8,7 @@ Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, m
 |---|---|---|---|
 | P0 | Fondasi, UI dan sesi demo | Selesai lokal | Next.js 16 + TS di `app/`, sesi demo 5 peran, RBAC server, shell sesuai desain. Bukti `bukti/P0/`, tes smoke |
 | P1 | Ringkasan → order → iklan | Selesai lokal (simulasi) | /ringkasan, /data, /data/[id], /iklan, /iklan/[id], /target, /pengaturan + Meta tertunda. lint, typecheck, 138 tes unit, build, 67/67 e2e lulus. Bukti `bukti/P1/` (1440 & 390). Berikutnya: tinjauan pemilik, lalu P2 |
-| P2 | PostgreSQL, akses, Scalev, SSE | Belum mulai | Uji dengan dua toko terisolasi |
+| P2 | PostgreSQL, akses, Scalev, SSE | Selesai lokal (simulasi) | Auth per toko, webhook Scalev simulasi, SSE di atas PostgreSQL. U01, U12, U15, U16, U17, F13, F14 lulus lokal (lihat UJI.md). Belum ada koneksi Scalev nyata. Berikutnya: tinjauan orchestrator, lalu P3 |
 | P3 | Keuangan, target, produk, eksperimen | Belum mulai | Cocokkan nilai kontrol |
 | P4 | Meta Ads Insights | Belum mulai | Siapkan adaptor dan kegagalan parsial |
 | P5 | CRM, editor dan pemantauan | Belum mulai | Simulasi tanpa kirim |
@@ -47,3 +47,14 @@ Salin blok ini saat pekerjaan dimulai. Jangan sertakan kredensial atau identitas
 - **Beda dari desain**: detail iklan berupa halaman `/iklan/[id]` (desain: modal); /data menambah baris ringkasan jumlah & omzet; /target menambah riwayat revisi; selisih jarak 5–7 px di beberapa panel.
 - **Masih simulasi**: Scalev, Meta Ads, WooWa, target & keputusan (in-memory, hilang saat restart). Halaman Keuangan, Produk, Kontak, Pipeline, Broadcast masih placeholder (P3–P6).
 - **Ditunda ke P2**: pencarian order pindah dari query string API ke body; laju target mode live memisah hari berjalan; rate-limit login dan autentikasi nyata.
+
+### 16 Des 2026 · P2 penutup
+
+- **Tujuan**: menutup bukti P2 (U12/F13, U15), membersihkan debug SSE, memperbarui status dan matriks uji.
+- **Berkas**: `app/tests/integration/akses-toko.test.ts`, `app/tests/integration/live-u15.test.ts`; hapus dua `console.log` `LIVE_DEBUG` di `app/src/server/live/stream.ts`.
+- **Hasil**: lint bersih, typecheck bersih, 217 tes unit, 111 tes integrasi (13 berkas, tanpa skip setelah `db:migrate` + `db:seed:test`), build berhasil, 67/67 e2e. `bukti/` dikembalikan dengan `git checkout -- bukti/` setelah e2e.
+- **U15 (replay lokal)**: 100 event valid (50 per toko) lewat webhook → `applyInboxEvent` → frame `change`, 3 run: 100/100 dalam 10 dtk, p50 ≈ 20 ms, p95 ≈ 24 ms, maks ≈ 52 ms, nol kebocoran antartoko. Angka ini murni lokal pada satu proses dan satu PostgreSQL; bukan ukuran produksi.
+- **Bukti koneksi nyata**: belum ada. Scalev, Meta, WooWa tetap simulasi; semua pengiriman keluar mati.
+- **Keputusan terbuka (perlu konfirmasi pemilik)**: order yang dipulihkan rekonsiliasi saat ini tidak membuat job pesan pascapembelian. Apakah itu benar (hindari pesan terlambat) atau perlu dibuat dengan batas usia order?
+- **Cara ulang**: `cd app && npm ci && npm run db:up && export DATABASE_URL=$(cat .pgdata/database-url) && npm run db:migrate && npm run db:seed:test && npm run test:integration`.
+- **Berikutnya**: P3 (keuangan, target, produk) setelah tinjauan; uji ekspor/keuangan CS diulang pada API keuangan P3.
