@@ -122,7 +122,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     previous,
     series,
     // CS tidak punya targets.read: kartu target disembunyikan (null).
-    target: ctxCan(ctx, "targets.read") ? buildTargetDetail(ctx, ds, st) : null,
+    target: ctxCan(ctx, "targets.read") ? await buildTargetDetail(ctx, ds, st) : null,
     top_products: top,
     priorities: priorities(ctx, ds, st),
     recommendations: { enabled: !stale, reasons: stale ? ["META_STALE"] : [] },
