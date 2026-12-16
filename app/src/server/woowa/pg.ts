@@ -197,6 +197,10 @@ export class PgWoowaStore implements WoowaStore {
     return new Map(list.map((c) => [c.id, { name: c.display_name, e164: normalizePhoneId(c.phone_enc ? decryptValue(c.phone_enc) : null) }]));
   }
 
+  async listProducts(): Promise<{ id: string; name: string }[]> {
+    return rows<{ id: string; name: string }>(this.pool, "select id, name from products order by name, id");
+  }
+
   async contactSummary(): Promise<{ contacts: number; granted: number }> {
     const r = await maybeOne<{ n: string; g: string }>(this.pool, "select count(*)::text as n, count(*) filter (where ng_contact_consent(id, 'marketing') = 'granted')::text as g from contacts where store_id = $1", [this.storeId]);
     return { contacts: toSafeInt(r?.n ?? "0"), granted: toSafeInt(r?.g ?? "0") };

@@ -56,6 +56,9 @@ export class TestWorld implements MemoryWorld {
     this.revoked.push(cid);
     return c?.tokens ?? 0;
   }
+  products() {
+    return [{ id: "P-FIQIH", name: "Produk P-FIQIH" }];
+  }
   summary() {
     const all = [...this.contacts.values()];
     return { contacts: all.length, granted: all.filter((c) => c.consent === "granted").length };

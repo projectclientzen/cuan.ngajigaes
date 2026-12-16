@@ -192,6 +192,8 @@ export interface WoowaStore {
   scheduleBroadcast(id: string, expectedRevision: number, patch: Partial<Broadcast>, jobKey: string, messages: NewMessage[], now: Date): Promise<{ ok: boolean; inserted: number; jobCreated: boolean }>;
   /** Nama dan nomor (E.164) kontak untuk tampilan tersamarkan dan penentuan tujuan. */
   describeContacts(ids: string[]): Promise<Map<string, { name: string; e164: string | null }>>;
+  /** Produk untuk pilihan segmen. */
+  listProducts(): Promise<{ id: string; name: string }[]>;
   /** Ringkasan kelayakan kontak untuk layar Broadcast. */
   contactSummary(): Promise<{ contacts: number; granted: number }>;
   /** Pekerjaan penjadwalan satu per broadcast. false bila sudah ada (klik ganda). */

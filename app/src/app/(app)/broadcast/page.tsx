@@ -1,8 +1,25 @@
 import type { Metadata } from "next";
-import { StagePlaceholder } from "@/components/StagePlaceholder";
+import { Suspense } from "react";
+import { PageHeader } from "@/components/PageHeader";
+import { sessionPermissions } from "@/features/guard";
+import { Forbidden } from "@/features/ui";
+import { BroadcastListView } from "./BroadcastListView";
 
 export const metadata: Metadata = { title: "Broadcast" };
 
-export default function Page() {
-  return <StagePlaceholder title="Broadcast" stage="P6" note="Draf, persetujuan dan jadwal kirim dikerjakan pada tahap P6. Pengiriman tetap mati pada mode simulasi." />;
+export default async function Page() {
+  const permissions = await sessionPermissions();
+  if (!permissions.includes("broadcasts.read")) {
+    return (
+      <>
+        <PageHeader title="Broadcast" />
+        <Forbidden what="broadcast" />
+      </>
+    );
+  }
+  return (
+    <Suspense>
+      <BroadcastListView canWrite={permissions.includes("broadcasts.write")} canControl={permissions.includes("broadcasts.control")} canApprove={permissions.includes("broadcasts.approve")} canPipelines={permissions.includes("pipelines.read")} />
+    </Suspense>
+  );
 }

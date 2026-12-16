@@ -32,6 +32,7 @@ export interface MemoryWorld {
   revokeContact(contactId: string, source: string, now: Date): number;
   contactsByPhone(e164: string): string[];
   summary(): { contacts: number; granted: number };
+  products(): { id: string; name: string }[];
 }
 
 const MIN = 60_000;
@@ -129,6 +130,9 @@ export class MemoryWoowaStore implements WoowaStore {
   }
   async describeContacts(ids: string[]): Promise<Map<string, { name: string; e164: string | null }>> {
     return new Map(ids.map((id) => [id, { name: this.world.nameOf(id), e164: normalizePhoneId(this.world.phoneOf(id)) }]));
+  }
+  async listProducts(): Promise<{ id: string; name: string }[]> {
+    return this.world.products();
   }
   async contactSummary(): Promise<{ contacts: number; granted: number }> {
     return this.world.summary();

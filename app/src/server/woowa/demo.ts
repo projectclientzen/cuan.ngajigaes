@@ -48,6 +48,7 @@ function createDemoWorld(): MemoryWorld {
     productName: (id) => b.productName(id),
     pipelinePaused: (tokenId) => b.pipelinePaused(tokenId),
     revokeContact: (cid, source, now) => b.revokeContact(cid, source, now),
+    products: () => b.productIds().map((id) => ({ id, name: b.productName(id) })),
     summary: () => ({ contacts: b.contactIds().length, granted: b.contactIds().filter((id) => b.consentOf(id) === "granted").length }),
     contactsByPhone: (e164) => [...phones.entries()].filter(([, raw]) => raw && pid(raw) === e164).map(([id]) => id),
   };

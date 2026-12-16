@@ -64,7 +64,7 @@ export async function listAll(ctx: AuthContext) {
 
 export async function options(ctx: AuthContext) {
   const svc = await svcFor(ctx);
-  return { templates: templateOptions(), modes: ["simulation", "internal_test", "production"].map((m) => ({ id: m, label: MODE_LABEL[m as keyof typeof MODE_LABEL] })), sender: await senderDto(svc), as_of: svc.store.now().toISOString() };
+  return { templates: templateOptions(), products: await svc.store.listProducts(), modes: ["simulation", "internal_test", "production"].map((m) => ({ id: m, label: MODE_LABEL[m as keyof typeof MODE_LABEL] })), sender: await senderDto(svc), as_of: svc.store.now().toISOString() };
 }
 
 export async function create(ctx: AuthContext, input: z.output<typeof createSchema>) {
