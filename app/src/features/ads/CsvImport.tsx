@@ -21,7 +21,11 @@ const STATUS: Record<CsvImportStatus, { label: string; tone: "amber" | "green" |
  * menyetujui berkasnya sendiri (diperiksa server). Sebelum disetujui, angka laporan tidak berubah.
  */
 export function CsvImportPanel({ className }: { className?: string }) {
-  const { data, error, reload } = useApi<AdCsvImportsResponse>("/api/v1/ads/imports", { revalidateOn: ["ad", "source"] });
+  const { data: fresh, error, reload } = useApi<AdCsvImportsResponse>("/api/v1/ads/imports", { revalidateOn: ["ad", "source"] });
+  // reload() mengosongkan data sesaat; data terakhir dipertahankan supaya dialog yang terbuka tidak ikut hilang.
+  const [kept, setKept] = useState<AdCsvImportsResponse | null>(null);
+  if (fresh && fresh !== kept) setKept(fresh);
+  const data = fresh ?? kept;
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
