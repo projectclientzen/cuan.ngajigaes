@@ -26,6 +26,7 @@ export const PERMISSIONS = [
   "orders.mark_paid", // tandai lunas manual (PRD 02: CS tidak boleh)
   "settings.write", // ubah pengaturan dan koneksi
   "access.manage", // kelola akses tim dan cabut sesi pengguna lain
+  "finance.write", // catat biaya, ubah HPP, catat rekonsiliasi pencairan (P3 Keuangan)
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -36,7 +37,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
   // CS: identitas penuh untuk menindaklanjuti; tanpa keuangan, status bayar atau iklan.
   cs: ["overview.read", "orders.read", "orders.contact.read"],
   // Keuangan: laporan dan target (baca); tidak mengaktifkan alur dan tidak melihat kontak penuh.
-  finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "targets.read", "export.create", "orders.mark_paid"],
+  finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "finance.write", "targets.read", "export.create", "orders.mark_paid"],
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
   viewer: ["overview.read", "targets.read"],
 };
@@ -64,6 +65,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "settings.write": { maxAgeSec: 10 * 60, label: "ubah pengaturan" },
   "access.manage": { maxAgeSec: 10 * 60, label: "kelola akses" },
   "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
+  "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
 };
 
 export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: string } | null {

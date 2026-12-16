@@ -10,6 +10,8 @@ export interface TargetInput {
   daysInMonth: number;
   /** Hari yang sudah ditutup (0..daysInMonth). */
   daysClosed: number;
+  /** Bobot harian dalam basis poin (jumlah 10000, panjang daysInMonth). null/kosong = merata. */
+  weights?: readonly number[] | null;
 }
 
 export type TargetStatus = "ahead" | "on_track" | "behind";
@@ -46,7 +48,7 @@ export function computeTarget(i: TargetInput): TargetCalc {
   const remaining = hasGoal ? Math.max(0, i.goal - i.actual) : 0;
   const exceeded = hasGoal && remaining === 0;
   const dailyNeed = !hasGoal ? null : remaining === 0 ? 0 : daysLeft === 0 ? null : Math.ceil(remaining / daysLeft);
-  const expectedToDate = hasGoal ? Math.round((i.goal * daysClosed) / i.daysInMonth) : 0;
+  const expectedToDate = hasGoal ? expectedByDay(i.goal, daysClosed, i.daysInMonth, i.weights) : 0;
   const gap = i.actual - expectedToDate;
   const status: TargetStatus | null = !hasGoal
     ? null
@@ -73,4 +75,49 @@ export function computeTarget(i: TargetInput): TargetCalc {
     ordersPerDayNeeded,
     exceeded,
   };
+}
+
+/** Total bobot basis poin yang berlaku (bobot harian harus berjumlah tepat ini). */
+export const WEIGHT_TOTAL = 10_000;
+
+/** Bobot valid: panjang sesuai bulan, bilangan bulat tidak negatif, jumlah tepat 100%. */
+export function weightsValid(weights: readonly number[], daysInMonthN: number): boolean {
+  return weights.length === daysInMonthN && weights.every((w) => Number.isInteger(w) && w >= 0) && weights.reduce((a, b) => a + b, 0) === WEIGHT_TOTAL;
+}
+
+/** Target kumulatif sampai akhir hari ke-`day` (1..n). Merata bila bobot kosong. */
+export function expectedByDay(goal: number, day: number, daysInMonthN: number, weights?: readonly number[] | null): number {
+  const d = Math.min(Math.max(Math.trunc(day), 0), daysInMonthN);
+  if (!weights || weights.length === 0) return Math.round((goal * d) / daysInMonthN);
+  let w = 0;
+  for (let k = 0; k < d; k++) w += weights[k] ?? 0;
+  return Math.round(Number((BigInt(goal) * BigInt(w)) / BigInt(WEIGHT_TOTAL)));
+}
+
+/** Target per hari (bulat, jumlah = goal). Sisa pembulatan ke hari berbobot terbesar. */
+export function dailyTargets(goal: number, daysInMonthN: number, weights?: readonly number[] | null): number[] {
+  const w = weights && weights.length === daysInMonthN ? weights : Array.from({ length: daysInMonthN }, () => 1);
+  const total = w.reduce((a, b) => a + b, 0);
+  const parts = w.map((x) => Number((BigInt(goal) * BigInt(x)) / BigInt(total)));
+  let big = 0;
+  w.forEach((x, k) => {
+    if (x > w[big]!) big = k;
+  });
+  parts[big]! += goal - parts.reduce((a, b) => a + b, 0);
+  return parts;
+}
+
+export interface ChildSplit {
+  /** Nominal anak yang sudah dialokasikan (jumlah pecahan). */
+  allocated: number;
+  /** Induk dikurangi pecahan anak; selalu ≥ 0 bila valid. */
+  unallocated: number;
+  /** false bila pecahan anak melebihi induk. */
+  ok: boolean;
+}
+
+/** Pecahan per produk harus cocok dengan induk atau menyisakan pos belum dialokasikan; induk dan anak tidak dijumlahkan. */
+export function splitTarget(parentGoal: number, childGoals: readonly number[]): ChildSplit {
+  const allocated = childGoals.reduce((a, b) => a + b, 0);
+  return { allocated, unallocated: Math.max(0, parentGoal - allocated), ok: allocated <= parentGoal };
 }
