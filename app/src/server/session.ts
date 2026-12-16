@@ -3,7 +3,12 @@ import { getIronSession, type SessionOptions } from "iron-session";
 import type { Role } from "@/domain/permissions";
 import { getEnv } from "./env";
 
+/**
+ * Cookie bersegel (iron-session). Test/live: hanya `sid` (id auth_sessions); semua keputusan dibaca dari DB.
+ * Demo: userId/role/storeId/simulation (akun simulasi tanpa DB).
+ */
 export interface SessionData {
+  sid?: string;
   userId?: string;
   role?: Role;
   storeId?: string;

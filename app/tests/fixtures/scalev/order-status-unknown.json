@@ -1,0 +1,6 @@
+{
+  "event": "order.payment_status_changed",
+  "unique_id": "{{EVENT}}",
+  "created_at": "2026-12-11T10:00:00+07:00",
+  "data": { "order_id": "{{ORDER}}", "payment_status": "menunggu_verifikasi_manual" }
+}

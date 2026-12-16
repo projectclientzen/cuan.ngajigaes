@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadEnv } from "@/server/env";
 
 const SECRET = "x".repeat(32);
+const MFA_KEY = Buffer.alloc(32, 7).toString("base64");
 
 describe("loadEnv", () => {
   it("default demo tanpa secret memakai secret acak per proses", () => {
@@ -20,9 +21,10 @@ describe("loadEnv", () => {
   it("live tanpa konfigurasi wajib melempar error", () => {
     expect(() => loadEnv({ APP_MODE: "live" })).toThrow(/SESSION_SECRET/);
     expect(() => loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET })).toThrow(/DATABASE_URL/);
+    expect(() => loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x" })).toThrow(/MFA_ENCRYPTION_KEY/);
   });
   it("live lengkap menghormati flag", () => {
-    const e = loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x", CONNECTORS_ENABLED: "true" });
+    const e = loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: MFA_KEY, CONNECTORS_ENABLED: "true" });
     expect(e.simulation).toBe(false);
     expect(e.connectorsEnabled).toBe(true);
     expect(e.woowaSendEnabled).toBe(false);
@@ -30,6 +32,14 @@ describe("loadEnv", () => {
   it("menolak mode tidak dikenal dan secret pendek", () => {
     expect(() => loadEnv({ APP_MODE: "prod" })).toThrow();
     expect(() => loadEnv({ SESSION_SECRET: "pendek" })).toThrow(/32/);
+  });
+  it("kunci MFA: demo menurunkan dari secret, nilai eksplisit harus 32 byte base64", () => {
+    const a = loadEnv({ SESSION_SECRET: SECRET });
+    expect(a.mfaKey.length).toBe(32);
+    expect(loadEnv({ SESSION_SECRET: SECRET }).mfaKey.equals(a.mfaKey)).toBe(true);
+    expect(loadEnv({ SESSION_SECRET: SECRET, MFA_ENCRYPTION_KEY: MFA_KEY }).mfaKey.equals(Buffer.alloc(32, 7))).toBe(true);
+    expect(() => loadEnv({ MFA_ENCRYPTION_KEY: "pendek" })).toThrow(/32 byte/);
+    expect(() => loadEnv({ MFA_ENCRYPTION_KEY: Buffer.alloc(16, 1).toString("base64") })).toThrow(/32 byte/);
   });
   it("production wajib APP_MODE eksplisit", () => {
     expect(() => loadEnv({ NODE_ENV: "production" })).toThrow(/APP_MODE/);

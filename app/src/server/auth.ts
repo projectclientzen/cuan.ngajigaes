@@ -1,46 +1,274 @@
-import { demoUserById, type DemoUser } from "@/demo/users";
-import { can, type Permission, type Role } from "@/domain/permissions";
+import { demoUserById, simStoreFor, type DemoUser } from "@/demo/users";
+import { effectivePermissions, permissionsOf, sensitivePolicy, type Permission, type Role } from "@/domain/permissions";
 import type { ApiError } from "@/types/api";
+import { auditBestEffort } from "./audit";
+import { buildStoreGrants, isRestricted, UNRESTRICTED, type StoreGrants } from "./auth-grants";
+import { mfaStatus } from "./auth-mfa";
+import { loadAccess, resolveSession, revokeSession, setSessionStore } from "./auth-session";
+import { getPool } from "./db/pool";
+import { getEnv } from "./env";
 import { getSession } from "./session";
 
 export function json(data: unknown, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
   headers.set("Cache-Control", "private, no-store");
+  headers.append("Vary", "Cookie");
   return Response.json(data, { ...init, headers });
 }
 
-export function errorJson(status: number, code: string, message: string): Response {
+export function errorJson(status: number, code: string, message: string, headers?: HeadersInit): Response {
   const body: ApiError = { error: { code, message } };
-  return json(body, { status });
+  return json(body, { status, headers });
 }
 
+export interface AuthUser {
+  /** UUID pengguna (test/live) atau ID akun demo ("demo-owner"). */
+  id: string;
+  login: string;
+  name: string;
+  initials: string;
+  /** Peran utama = roles[0]. */
+  role: Role;
+  roles: Role[];
+}
+
+/**
+ * Konteks akses per permintaan (P2-DESAIN 6.1). `storeId` adalah kode toko dan HANYA berasal dari sesi dan grant;
+ * tidak pernah dari parameter permintaan. `permissions` sudah memperhitungkan cakupan terbatas (produk/PIC).
+ */
 export interface AuthContext {
-  user: DemoUser;
+  user: AuthUser;
   role: Role;
   storeId: string;
+  /** UUID toko; null pada mode demo (tanpa basis data). */
+  storeUuid: string | null;
+  grants: StoreGrants;
+  permissions: Permission[];
   simulation: boolean;
+  /** id auth_sessions; null pada mode demo. */
+  sessionId: string | null;
+  mfaVerifiedAt: Date | null;
 }
 
 export type Auth = { ok: true; ctx: AuthContext } | { ok: false; response: Response };
 
-/** Baca sesi untuk Server Component; null bila belum masuk. */
-export async function currentContext(): Promise<AuthContext | null> {
-  const s = await getSession();
-  const user = s.userId ? demoUserById(s.userId) : undefined;
-  if (!user || s.role !== user.role || !s.storeId) return null;
-  return { user, role: user.role, storeId: s.storeId, simulation: s.simulation === true };
+/** Izin efektif (peran dikurangi pembatasan cakupan). Gunakan ini, bukan can(ctx.role, ...), untuk keputusan akses data. */
+export const ctxCan = (ctx: AuthContext, perm: Permission): boolean => ctx.permissions.includes(perm);
+
+/** Konteks akun simulasi tanpa DB (mode demo; juga dipakai tes yang memanggil builder langsung). */
+export function simulationContext(user: DemoUser, storeId: string, simulation = true): AuthContext {
+  return {
+    user: { id: user.id, login: user.id, name: user.name, initials: user.initials, role: user.role, roles: [user.role] },
+    role: user.role,
+    storeId,
+    storeUuid: null,
+    grants: UNRESTRICTED,
+    permissions: permissionsOf(user.role),
+    simulation,
+    sessionId: null,
+    mfaVerifiedAt: null,
+  };
 }
 
-export async function requireSession(): Promise<Auth> {
+function demoContext(s: { userId?: string; role?: Role; storeId?: string; simulation?: boolean }): AuthContext | null {
+  const user = s.userId ? demoUserById(s.userId) : undefined;
+  if (!user || s.role !== user.role || !s.storeId) return null;
+  return simulationContext(user, s.storeId, s.simulation === true);
+}
+
+/**
+ * Baca sesi untuk Server Component dan rute; null bila belum masuk atau sesi tidak sah.
+ * Demo: cookie berisi akun simulasi tanpa DB. Test/live: cookie hanya membawa id sesi; keabsahan,
+ * peran dan grant dibaca dari PostgreSQL pada setiap permintaan sehingga pencabutan berlaku seketika.
+ */
+export async function currentContext(): Promise<AuthContext | null> {
+  const s = await getSession();
+  if (getEnv().mode === "demo") return demoContext(s);
+  if (!s.sid) return null;
+
+  const pool = getPool();
+  const r = await resolveSession(pool, s.sid);
+  if (!r) return null;
+  const access = await loadAccess(pool, r.user.id);
+
+  let storeUuid = r.storeUuid;
+  let grants = storeUuid ? await buildStoreGrants(pool, r.user.id, storeUuid, access) : null;
+  if (!grants || !storeUuid) {
+    // Belum memilih toko atau grant toko aktif dicabut: pindah ke toko pertama yang masih diizinkan.
+    const first = access[0];
+    if (!first) {
+      await revokeSession(pool, r.sessionId, "store_revoked");
+      return null;
+    }
+    storeUuid = first.storeUuid;
+    grants = await buildStoreGrants(pool, r.user.id, storeUuid, access);
+    await setSessionStore(pool, r.sessionId, storeUuid);
+  }
+  const store = access.find((a) => a.storeUuid === storeUuid)!;
+  const role = r.user.roles[0]!;
+  return {
+    user: { id: r.user.id, login: r.user.login, name: r.user.name, initials: r.user.initials, role, roles: r.user.roles },
+    role,
+    storeId: store.code,
+    storeUuid,
+    grants: grants!,
+    permissions: effectivePermissions(role, isRestricted(grants!)),
+    simulation: getEnv().simulation,
+    sessionId: r.sessionId,
+    mfaVerifiedAt: r.mfaVerifiedAt,
+  };
+}
+
+const FORBIDDEN_MSG = "Anda tidak memiliki akses ke data ini.";
+const forbidden = () => errorJson(403, "FORBIDDEN", FORBIDDEN_MSG);
+
+/** Toko hanya boleh berasal dari sesi. Parameter permintaan yang menyebut toko lain ditolak dan dicatat (U12/F13). */
+export async function guardRequestedStore(ctx: AuthContext, req: Request): Promise<Response | null> {
+  const url = new URL(req.url);
+  const asked = ["store_id", "store", "storeId"].map((k) => url.searchParams.get(k)).concat(req.headers.get("x-store-id"));
+  const other = asked.find((v) => v && v !== ctx.storeId);
+  if (!other) return null;
+  await auditBestEffort({
+    action: "access.denied",
+    entity: "store",
+    entityId: other.slice(0, 80),
+    storeUuid: ctx.storeUuid,
+    actorId: ctx.storeUuid ? ctx.user.id : null,
+    reason: "Permintaan menyebut toko selain toko sesi",
+    after: { path: url.pathname, method: req.method },
+  });
+  return errorJson(403, "FORBIDDEN_STORE", "Anda tidak memiliki akses ke toko ini.");
+}
+
+/** Tolak input toko dalam body (mis. filters.store_id) yang berbeda dari toko sesi. */
+export async function guardStoreInput(ctx: AuthContext, input: Record<string, unknown>, where: string): Promise<Response | null> {
+  const asked = ["store_id", "store", "storeId"].map((k) => input[k]).find((v) => typeof v === "string" && v !== ctx.storeId);
+  if (typeof asked !== "string") return null;
+  await auditBestEffort({
+    action: "access.denied",
+    entity: "store",
+    entityId: asked.slice(0, 80),
+    storeUuid: ctx.storeUuid,
+    actorId: ctx.storeUuid ? ctx.user.id : null,
+    reason: "Input menyebut toko selain toko sesi",
+    after: { where },
+  });
+  return errorJson(403, "FORBIDDEN_STORE", "Anda tidak memiliki akses ke toko ini.");
+}
+
+export async function requireSession(req?: Request): Promise<Auth> {
   const ctx = await currentContext();
   if (!ctx) return { ok: false, response: errorJson(401, "UNAUTHENTICATED", "Sesi tidak ditemukan atau sudah berakhir.") };
+  if (req) {
+    const bad = await guardRequestedStore(ctx, req);
+    if (bad) return { ok: false, response: bad };
+  }
   return { ok: true, ctx };
 }
 
-/** 403 tanpa membocorkan data atau alasan rinci. */
-export async function requirePermission(perm: Permission): Promise<Auth> {
-  const a = await requireSession();
+/**
+ * 403 tanpa membocorkan data atau alasan rinci; penolakan dicatat. Izin sensitif (SENSITIVE_PERMISSIONS)
+ * otomatis menuntut MFA segar di test/live, sehingga tidak ada rute sensitif yang lupa memeriksanya.
+ */
+export async function requirePermission(perm: Permission, req?: Request): Promise<Auth> {
+  const a = await requireSession(req);
   if (!a.ok) return a;
-  if (!can(a.ctx.role, perm)) return { ok: false, response: errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.") };
+  const { ctx } = a;
+  if (!ctxCan(ctx, perm)) {
+    await auditBestEffort({
+      action: "access.denied",
+      entity: "permission",
+      entityId: perm,
+      storeUuid: ctx.storeUuid,
+      actorId: ctx.storeUuid ? ctx.user.id : null,
+      reason: "Izin peran tidak mencukupi",
+      after: { role: ctx.role, path: req ? new URL(req.url).pathname : null },
+    });
+    return { ok: false, response: forbidden() };
+  }
+  const policy = sensitivePolicy(perm);
+  if (policy) {
+    const m = await requireFreshMfa(ctx, policy.maxAgeSec, { action: perm, label: policy.label });
+    if (!m.ok) return m;
+    await auditBestEffort({
+      action: "sensitive.access",
+      entity: "permission",
+      entityId: perm,
+      storeUuid: ctx.storeUuid,
+      actorId: ctx.storeUuid ? ctx.user.id : null,
+      after: { path: req ? new URL(req.url).pathname : null, method: req?.method ?? null },
+    });
+  }
   return a;
+}
+
+export type Step = { ok: true } | { ok: false; response: Response };
+
+/**
+ * Aksi sensitif butuh verifikasi MFA yang masih segar (maxAgeSec). Demo dikecualikan (tanpa DB/TOTP; data sintetis).
+ * Belum terdaftar → MFA_ENROLL_REQUIRED, sudah terdaftar tetapi tidak segar → MFA_REQUIRED; keduanya 403 dan dicatat.
+ */
+export async function requireFreshMfa(ctx: AuthContext, maxAgeSec: number, opts: { action?: string; label?: string; now?: Date } = {}): Promise<Step> {
+  if (getEnv().mode === "demo") return { ok: true };
+  const now = opts.now ?? new Date();
+  if (ctx.mfaVerifiedAt && now.getTime() - ctx.mfaVerifiedAt.getTime() <= maxAgeSec * 1000) return { ok: true };
+  const enrolled = (await mfaStatus(getPool(), ctx.user.id)).enrolled;
+  const code = enrolled ? "MFA_REQUIRED" : "MFA_ENROLL_REQUIRED";
+  await auditBestEffort({
+    action: "mfa.required",
+    entity: "permission",
+    entityId: opts.action ?? null,
+    storeUuid: ctx.storeUuid,
+    actorId: ctx.user.id,
+    reason: enrolled ? "Verifikasi MFA tidak segar" : "MFA belum terdaftar",
+  });
+  const what = opts.label ? ` untuk ${opts.label}` : "";
+  const msg = enrolled
+    ? `Aksi ini butuh verifikasi dua langkah${what}. Buka /masuk/mfa, masukkan kode, lalu ulangi.`
+    : `Aksi ini butuh verifikasi dua langkah${what}. Daftarkan MFA di /masuk/mfa lebih dulu.`;
+  return { ok: false, response: errorJson(403, code, msg, { "X-Auth-Step-Up": "mfa" }) };
+}
+
+export interface StoreInfo {
+  uuid: string;
+  code: string;
+  name: string;
+}
+
+export type StoreAccess = { ok: true; store: StoreInfo; grants: StoreGrants } | { ok: false; response: Response };
+
+/** Daftar toko yang boleh diakses pengguna sesi (kode dan nama). */
+export async function listUserStores(ctx: AuthContext): Promise<{ id: string; name: string }[]> {
+  if (!ctx.storeUuid) return [{ id: ctx.storeId, name: simStoreFor(getEnv().mode).name }];
+  const access = await loadAccess(getPool(), ctx.user.id);
+  const seen = new Map<string, { id: string; name: string }>();
+  for (const a of access) if (!seen.has(a.code)) seen.set(a.code, { id: a.code, name: a.name });
+  return [...seen.values()];
+}
+
+/**
+ * Pastikan pengguna punya grant pada toko `storeCode` (dibaca dari access_grants, bukan dari klien).
+ * Dipakai endpoint ganti toko; penolakan dicatat dan tidak membedakan toko yang ada dan yang tidak.
+ */
+export async function requireStoreAccess(ctx: AuthContext, storeCode: string): Promise<StoreAccess> {
+  const deny = async (): Promise<StoreAccess> => {
+    await auditBestEffort({
+      action: "access.denied",
+      entity: "store",
+      entityId: storeCode.slice(0, 80),
+      storeUuid: ctx.storeUuid,
+      actorId: ctx.storeUuid ? ctx.user.id : null,
+      reason: "Tidak ada grant untuk toko yang diminta",
+    });
+    return { ok: false, response: errorJson(403, "FORBIDDEN_STORE", "Anda tidak memiliki akses ke toko ini.") };
+  };
+  if (!ctx.storeUuid) {
+    return storeCode === ctx.storeId ? { ok: true, store: { uuid: "", code: ctx.storeId, name: simStoreFor(getEnv().mode).name }, grants: UNRESTRICTED } : deny();
+  }
+  const pool = getPool();
+  const access = await loadAccess(pool, ctx.user.id);
+  const row = access.find((a) => a.code === storeCode);
+  if (!row) return deny();
+  const grants = await buildStoreGrants(pool, ctx.user.id, row.storeUuid, access);
+  return grants ? { ok: true, store: { uuid: row.storeUuid, code: row.code, name: row.name }, grants } : deny();
 }

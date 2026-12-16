@@ -4,8 +4,11 @@ import { Bell, ChevronDown, ChevronRight, LogOut, Menu, PanelsTopLeft, Search, X
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { LiveIndicator } from "@/features/live/LiveIndicator";
+import { LiveProvider } from "@/features/live/LiveProvider";
 import { Wordmark } from "./Wordmark";
 import { NAV_GROUPS, navForPath } from "./nav";
+import { ProfileMenuExtras, type ProfileStore } from "./ProfileMenuExtras";
 import { SearchDialog } from "./SearchDialog";
 import styles from "./shell.module.css";
 
@@ -21,10 +24,15 @@ export interface ShellProps {
   simulation: boolean;
   pipelineCount?: number;
   sources: ShellSource[];
+  /** Toko yang boleh diakses dan toko aktif; pemilih tampil bila lebih dari satu. */
+  stores?: ProfileStore[];
+  activeStoreId?: string;
+  /** Tautan verifikasi dua langkah (hanya test/live). */
+  mfaLink?: boolean;
   children: ReactNode;
 }
 
-export function AppShell({ user, simulation, pipelineCount, sources, children }: ShellProps) {
+export function AppShell({ user, simulation, pipelineCount, sources, stores = [], activeStoreId = "", mfaLink = false, children }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -69,6 +77,7 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
   }
 
   return (
+    <LiveProvider>
     <div className={open ? styles.open : undefined}>
       <a href="#main" className={styles.skip}>
         Lewati ke konten
@@ -116,6 +125,7 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
         <div className={styles.profileWrap}>
           {menuOpen && (
             <div className={styles.menu}>
+              <ProfileMenuExtras stores={stores} activeStoreId={activeStoreId} mfaLink={mfaLink} />
               <button type="button" className={styles.menuItem} onClick={logout}>
                 <LogOut size={17} aria-hidden="true" />
                 Keluar
@@ -156,6 +166,7 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
             <span>Cari menu, produk...</span>
             <kbd>⌘ K</kbd>
           </button>
+          <LiveIndicator />
           {simulation && (
             <span className={styles.demo}>
               <i aria-hidden="true" />
@@ -174,5 +185,6 @@ export function AppShell({ user, simulation, pipelineCount, sources, children }:
       </div>
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
+    </LiveProvider>
   );
 }

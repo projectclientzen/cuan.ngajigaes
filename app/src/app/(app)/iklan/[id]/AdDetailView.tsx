@@ -17,7 +17,7 @@ import styles from "./ad.module.css";
 export function AdDetailView({ id }: { id: string }) {
   const sp = useSearchParams();
   const { from, to } = readPeriod(sp);
-  const { data, error, reload } = useApi<AdDetailResponse>(`/api/v1/ads/insights/${encodeURIComponent(id)}${qs({ from, to })}`);
+  const { data, error, reload } = useApi<AdDetailResponse>(`/api/v1/ads/insights/${encodeURIComponent(id)}${qs({ from, to })}`, { revalidateOn: ["ad", "decision", "source", "order", "payment"] });
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<DecisionRecord | null>(null);
   const back = `/iklan${from === "2026-12-01" && to === "2026-12-15" ? "" : qs({ from, to })}`;

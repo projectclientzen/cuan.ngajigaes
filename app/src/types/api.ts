@@ -68,6 +68,8 @@ export interface MeResponse {
   role: Role;
   permissions: Permission[];
   stores: { id: string; name: string }[];
+  /** Kode toko aktif sesi (salah satu id di `stores`). */
+  active_store_id?: string;
   simulation: boolean;
   /** Pipeline aktif untuk lencana sidebar. */
   nav_counts?: { pipeline?: number };

@@ -6,6 +6,7 @@ import { safeNext } from "@/domain/redirect";
 import { currentContext } from "@/server/auth";
 import { getEnv } from "@/server/env";
 import { LoginForm } from "./LoginForm";
+import { PasswordLoginForm } from "./PasswordLoginForm";
 import styles from "./login.module.css";
 
 export const metadata: Metadata = { title: "Masuk" };
@@ -14,7 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const next = safeNext(Array.isArray(sp.next) ? sp.next[0] : sp.next);
   if (await currentContext()) redirect(next);
-  const simulation = getEnv().mode !== "live";
+  const mode = getEnv().mode;
 
   return (
     <div className={styles.page}>
@@ -23,7 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <Wordmark height={32} />
         </div>
         <h1>Masuk ke NgajiGaes</h1>
-        {simulation ? (
+        {mode === "demo" ? (
           <>
             <div className={styles.note}>
               <Info size={17} aria-hidden="true" style={{ marginTop: 2 }} />
@@ -32,7 +33,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <LoginForm next={next} />
           </>
         ) : (
-          <p>Login produksi belum tersedia pada versi ini. Hubungi pemilik sistem.</p>
+          <>
+            {mode === "test" && (
+              <div className={styles.note}>
+                <Info size={17} aria-hidden="true" style={{ marginTop: 2 }} />
+                <span>Mode uji dengan basis data sintetis. Tidak ada pesan atau perubahan iklan yang dikirim ke akun asli.</span>
+              </div>
+            )}
+            <PasswordLoginForm next={next} />
+          </>
         )}
       </main>
     </div>

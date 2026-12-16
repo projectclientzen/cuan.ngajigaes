@@ -1,8 +1,12 @@
 import { requirePermission } from "@/server/auth";
+import { auditCrossStoreOrderProbe } from "@/server/auth-probe";
 import { getOrder } from "@/server/orders";
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const a = await requirePermission("orders.read");
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const a = await requirePermission("orders.read", req);
   if (!a.ok) return a.response;
-  return getOrder(a.ctx, (await params).id);
+  const id = (await params).id;
+  const res = await getOrder(a.ctx, id);
+  await auditCrossStoreOrderProbe(a.ctx, id, res.status);
+  return res;
 }

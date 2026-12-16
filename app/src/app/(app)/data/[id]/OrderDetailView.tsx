@@ -10,7 +10,7 @@ import { longDateLabel } from "@/features/period";
 import { LoadError } from "@/features/ui";
 
 export function OrderDetailView({ id }: { id: string }) {
-  const { data, error, reload } = useApi<OrderDetail>(`/api/v1/orders/${encodeURIComponent(id)}`);
+  const { data, error, reload } = useApi<OrderDetail>(`/api/v1/orders/${encodeURIComponent(id)}`, { revalidateOn: ["order", "payment", "refund", "contact"] });
   const badge = data ? orderStatusBadge(data.order.status) : null;
   return (
     <>

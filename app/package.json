@@ -16,7 +16,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed:test": "tsx scripts/seed-test.ts",
     "test:integration": "vitest run --config vitest.integration.config.mts",
-    "worker": "tsx workers/index.ts"
+    "worker": "tsx workers/index.ts",
+    "scalev:replay": "tsx scripts/scalev-replay.ts"
   },
   "dependencies": {
     "iron-session": "^9.1.1",

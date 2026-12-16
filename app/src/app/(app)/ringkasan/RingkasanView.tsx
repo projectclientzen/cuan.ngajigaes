@@ -57,7 +57,7 @@ export function RingkasanView({ permissions }: { permissions: Permission[] }) {
   const sp = useSearchParams();
   const { from, to } = readPeriod(sp);
   const url = `/api/v1/overview${qs({ from, to })}`;
-  const { data, error, reload } = useApi<OverviewResponse>(url);
+  const { data, error, reload } = useApi<OverviewResponse>(url, { revalidateOn: ["order", "payment", "refund", "ad", "target", "decision", "source", "product"] });
   const roleCan: RoleCan = (p) => permissions.includes(p);
   if (!roleCan("overview.read")) {
     return (

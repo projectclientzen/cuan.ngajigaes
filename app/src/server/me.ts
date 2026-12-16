@@ -1,7 +1,6 @@
-import { permissionsOf, ROLE_LABEL } from "@/domain/permissions";
-import { simStoreFor } from "@/demo/users";
+import { ROLE_LABEL } from "@/domain/permissions";
 import type { MeResponse, SourceKey, SourceStatus } from "@/types/api";
-import type { AuthContext } from "./auth";
+import { listUserStores, type AuthContext } from "./auth";
 import { sourcesWithScenario } from "./dataset";
 import { demoState } from "./demo-state";
 import { getEnv } from "./env";
@@ -11,8 +10,9 @@ export async function buildMe(ctx: AuthContext): Promise<MeResponse> {
   return {
     user: { id: ctx.user.id, name: ctx.user.name, initials: ctx.user.initials, role: ctx.role, role_label: ROLE_LABEL[ctx.role] },
     role: ctx.role,
-    permissions: permissionsOf(ctx.role),
-    stores: [{ id: ctx.storeId, name: simStoreFor(getEnv().mode).name }],
+    permissions: ctx.permissions,
+    stores: await listUserStores(ctx),
+    active_store_id: ctx.storeId,
     simulation: ctx.simulation,
     nav_counts: { pipeline: await getRepository().getPipelineCount(ctx.storeId) },
   };
@@ -22,5 +22,5 @@ export async function buildMe(ctx: AuthContext): Promise<MeResponse> {
 export async function getShellSources(storeId: string): Promise<Record<SourceKey, SourceStatus>> {
   const base = await getRepository().getSourcesBase(storeId);
   if (getEnv().mode === "live") return base;
-  return sourcesWithScenario(base, (await demoState()).metaStale);
+  return sourcesWithScenario(base, (await demoState(storeId)).metaStale);
 }

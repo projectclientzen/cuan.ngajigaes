@@ -1,0 +1,6 @@
+{
+  "event": "checkout_intent.abandoned",
+  "unique_id": "{{EVENT}}",
+  "created_at": "2026-12-10T08:30:00+07:00",
+  "data": { "intent_id": "INT-{{ORDER}}", "status": "abandoned", "last_activity": "2026-12-10T08:15:00+07:00" }
+}

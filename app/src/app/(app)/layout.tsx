@@ -6,6 +6,7 @@ import { AppShell, type ShellSource } from "@/components/shell/AppShell";
 import { safeNext } from "@/domain/redirect";
 import { fmtTime } from "@/domain/format";
 import { currentContext } from "@/server/auth";
+import { getEnv } from "@/server/env";
 import { buildMe, getShellSources } from "@/server/me";
 
 const NAMES = { scalev: "Scalev", meta: "Meta Ads", woowa: "WooWa" } as const;
@@ -28,6 +29,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       simulation={me.simulation}
       pipelineCount={me.nav_counts?.pipeline}
       sources={sources}
+      stores={me.stores}
+      activeStoreId={ctx.storeId}
+      mfaLink={getEnv().mode !== "demo"}
     >
       <ToastProvider>{children}</ToastProvider>
     </AppShell>

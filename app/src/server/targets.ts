@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { can } from "@/domain/permissions";
 import { dateToDay, money, summarize, toWibIso, wibDate } from "@/domain/metrics";
 import { computeTarget, daysInMonth } from "@/domain/target";
 import type { TargetDetail, TargetResponse } from "@/types/api";
-import { errorJson, json, type AuthContext } from "./auth";
+import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, getClock, loadContext, type Dataset } from "./dataset";
 import { demoState, updateTarget, type DemoState } from "./demo-state";
 import { parseBody } from "./params";
@@ -31,7 +30,7 @@ export function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoState):
     remaining: money(c.remaining),
     days_left: c.daysLeft,
     daily_need: c.dailyNeed === null ? null : money(c.dailyNeed),
-    can_edit: can(ctx.role, "targets.write"),
+    can_edit: ctxCan(ctx, "targets.write"),
     revision: st.target.revision,
     days_in_month: m.daysInMonth,
     days_closed: m.daysClosed,
@@ -46,7 +45,7 @@ export function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoState):
 }
 
 async function respond(ctx: AuthContext, init?: ResponseInit): Promise<Response> {
-  const { ds, st } = await loadContext(ctx.storeId);
+  const { ds, st } = await loadContext(ctx);
   const m = currentMonth(getClock().now());
   const body: TargetResponse = {
     ...buildEnvelope(ctx, ds, st, { from: m.start, to: m.closed }),
@@ -72,7 +71,7 @@ export async function putTarget(ctx: AuthContext, id: string, req: Request): Pro
   if (id !== TARGET_ID) return errorJson(404, "NOT_FOUND", "Target untuk bulan ini tidak ditemukan.");
   const body = await parseBody(req, updateSchema);
   if (!body.ok) return body.response;
-  const st = await demoState();
+  const st = await demoState(ctx.storeId);
   const r = updateTarget(st, {
     goal: body.value.goal,
     reason: body.value.reason || null,

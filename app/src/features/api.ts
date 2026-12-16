@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { LiveKind } from "@/domain/live";
+import { useLiveRevalidate } from "./live/context";
 
 export type ApiErrorKind = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "validation" | "network" | "server";
 
@@ -67,21 +69,46 @@ export interface ApiState<T> {
   reload: () => void;
 }
 
+export interface ApiOptions {
+  /**
+   * Jenis perubahan (pembaruan langsung) yang memuat ulang data ini. Muat ulang berjalan diam-diam: data lama tetap tampil
+   * sampai data baru tiba (tanpa kerangka pemuatan, fokus dan scroll tidak bergeser), dengan filter/URL yang sedang aktif.
+   * Gagal saat muat ulang diam tidak menghapus data yang sudah tampil.
+   */
+  revalidateOn?: readonly LiveKind[] | "all";
+}
+
 /** GET JSON. 401 → /masuk?next=…; 403 → error.kind "forbidden". url null = tidak memuat. */
-export function useApi<T>(url: string | null): ApiState<T> {
+export function useApi<T>(url: string | null, opts: ApiOptions = {}): ApiState<T> {
   const router = useRouter();
   const [tick, setTick] = useState(0);
+  const [liveTick, setLiveTick] = useState(0);
   const [slot, setSlot] = useState<Slot<T>>({ url: null, data: null, error: null, tick: 0 });
   const routerRef = useRef(router);
+  const slotRef = useRef(slot);
+  const silentRef = useRef(false);
   useEffect(() => {
     routerRef.current = router;
+    slotRef.current = slot;
+  });
+
+  useLiveRevalidate(url === null ? undefined : opts.revalidateOn, () => {
+    silentRef.current = true;
+    setLiveTick((t) => t + 1);
   });
 
   useEffect(() => {
     if (url === null) return;
+    const silent = silentRef.current && slotRef.current.url === url && slotRef.current.data !== null;
+    silentRef.current = false;
     const ctl = new AbortController();
     apiFetch<T>(url, { signal: ctl.signal })
-      .then((data) => setSlot({ url, data, error: null, tick }))
+      .then((data) =>
+        setSlot((prev) =>
+          // Data identik: pertahankan objek lama agar tidak ada render ulang.
+          silent && prev.url === url && prev.tick === tick && JSON.stringify(prev.data) === JSON.stringify(data) ? prev : { url, data, error: null, tick },
+        ),
+      )
       .catch((e: unknown) => {
         if (e instanceof DOMException && e.name === "AbortError") return;
         const err = e instanceof ApiRequestError ? e : new ApiRequestError("network", 0, "NETWORK", "Terjadi kesalahan. Coba lagi.");
@@ -89,10 +116,11 @@ export function useApi<T>(url: string | null): ApiState<T> {
           routerRef.current.replace(`/masuk?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;
         }
+        if (silent && err.kind !== "forbidden") return; // pertahankan data yang sudah tampil; indikator status yang memberi tahu
         setSlot({ url, data: null, error: err, tick });
       });
     return () => ctl.abort();
-  }, [url, tick]);
+  }, [url, tick, liveTick]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const fresh = url !== null && slot.url === url && slot.tick === tick;
