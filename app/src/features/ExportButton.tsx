@@ -6,7 +6,7 @@ import { Button, useToast } from "@/components/ui";
 import { downloadExport } from "./export";
 
 /** Tombol primer "Ekspor". */
-export function ExportButton({ kind, filters, disabled }: { kind: "orders" | "ads" | "overview"; filters: Record<string, string>; disabled?: boolean }) {
+export function ExportButton({ kind, filters, disabled }: { kind: "orders" | "ads" | "overview" | "finance"; filters: Record<string, string>; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   async function run() {

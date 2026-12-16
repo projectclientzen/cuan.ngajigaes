@@ -4,13 +4,15 @@ import { auditBestEffort } from "./audit";
 import { ctxCan, errorJson, guardStoreInput, type AuthContext } from "./auth";
 import { buildAdsInsights } from "./ads";
 import { buildEnvelope, loadContext } from "./dataset";
+import { buildFinance } from "./finance/report";
+import { getFinanceSource } from "./finance/source";
 import { buildOverview } from "./overview";
 import { parseOrderQuery, selectOrders } from "./orders";
 import { parseBody, parsePeriod } from "./params";
 import type { Envelope } from "@/types/api";
 
 const bodySchema = z.object({
-  kind: z.enum(["orders", "ads", "overview"]),
+  kind: z.enum(["orders", "ads", "overview", "finance"]),
   /** Tidak dipakai (toko = toko sesi); bila diisi dan berbeda ditolak 403 dan dicatat. */
   store_id: z.string().optional(),
   filters: z.record(z.string(), z.unknown()).default({}),
@@ -40,7 +42,7 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
   const { kind, filters } = body.value;
   const wrongStore = await guardStoreInput(ctx, { store_id: body.value.store_id, ...filters }, "exports");
   if (wrongStore) return wrongStore;
-  const needed = { orders: "orders.read", ads: "ads.read", overview: "overview.read" } as const;
+  const needed = { orders: "orders.read", ads: "ads.read", overview: "overview.read", finance: "finance.read" } as const;
   if (!ctxCan(ctx, needed[kind])) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
 
   let from: string;
@@ -79,6 +81,23 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
         r.ctr === null ? null : Number(r.ctr.toFixed(2)), num(r.cpc), num(r.cpm), r.frequency,
         r.paid_orders, Number(r.attributed_revenue), num(r.cpa), r.roas === null ? null : Number(r.roas.toFixed(2)), r.evaluation,
       ]),
+    ];
+  } else if (kind === "finance") {
+    const p = parsePeriod(filters);
+    if (!p.ok) return p.response;
+    const res = await buildFinance(ctx, p.value);
+    const list = await getFinanceSource().expenses(ctx, { from: p.value.from, to: p.value.to, costClass: null, offset: 0, limit: 5000 });
+    ({ from, to } = p.value);
+    scope = `keuangan ${from} s.d. ${to}`;
+    head = [...metaRows(res, scope), `# Laba sementara: ${res.statement.provisional ? "ya" : "tidak"}`];
+    dataRows = res.statement.lines.length + list.rows.length;
+    rows = [
+      ["Baris laporan", "Jumlah (Rp, tanpa tanda)", "Jenis", "Status", "Alasan"],
+      ...res.statement.lines.map((l) => [l.label, num(l.amount), l.kind === "minus" ? "pengurang" : l.kind === "subtotal" ? "subtotal" : "pemasukan", l.state, l.reason ?? null]),
+      ...res.statement.causes.map((c) => [`Penyebab sementara: ${c.label}`, null, null, null, c.code]),
+      [],
+      ["Tanggal", "Kategori", "Jenis biaya", "Jumlah", "Sumber", "Referensi", "Order", "Dibatalkan"],
+      ...list.rows.map((e) => [e.booked_on, e.category, e.cost_class === "variable" ? "variabel" : "operasional", e.amount, e.source, e.external_ref ?? e.evidence_ref, e.order_ref, e.voided ? "ya" : "tidak"]),
     ];
   } else {
     const p = parsePeriod(filters);

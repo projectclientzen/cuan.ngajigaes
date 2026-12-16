@@ -21,3 +21,6 @@
 .radio:has(input:focus-visible){outline:3px solid #59bfa6;outline-offset:2px}
 .sub{margin-top:8px}
 .skelRow{display:grid;gap:12px}
+.defs{display:grid;grid-template-columns:minmax(90px,max-content) minmax(0,1fr);gap:10px 16px;margin:0 0 18px;font-size:13.5px}
+.defs dt{color:var(--muted)}
+.defs dd{margin:0;font-weight:560;overflow-wrap:anywhere}

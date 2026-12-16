@@ -3,7 +3,7 @@
 import { toRequestError } from "./api";
 
 /** POST /api/v1/exports lalu unduh CSV sebagai blob. Mengembalikan nama berkas. */
-export async function downloadExport(kind: "orders" | "ads" | "overview", filters: Record<string, string>): Promise<string> {
+export async function downloadExport(kind: "orders" | "ads" | "overview" | "finance", filters: Record<string, string>): Promise<string> {
   const res = await fetch("/api/v1/exports", {
     method: "POST",
     credentials: "same-origin",

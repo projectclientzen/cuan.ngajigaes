@@ -93,7 +93,7 @@ export interface OverviewPoint {
 export interface TargetSummary {
   /** "2026-12" */
   month: string;
-  basis: "paid_revenue";
+  basis: "paid_revenue" | "net_sales";
   goal: Money;
   actual: Money;
   /** Persentase realisasi; boleh > 100. */
@@ -124,6 +124,13 @@ export interface TargetDetail extends TargetSummary {
   avg_order: Money | null;
   /** null bila rata-rata order ≤ 0 atau tak ada sisa hari. */
   orders_per_day_needed: number | null;
+  /** false bila bulan ini belum punya rencana: tampilkan "Atur target". */
+  configured?: boolean;
+  /** Pagu iklan bulanan dan pagu dana tes; null = belum diatur. */
+  spend_limit?: Money | null;
+  test_limit?: Money | null;
+  /** Bobot harian dalam basis poin (jumlah 10000); null = merata. */
+  day_weights?: number[] | null;
 }
 
 export interface TopProduct {
@@ -331,14 +338,24 @@ export interface TargetRevision {
   reason: string | null;
   changed_at: IsoDateTime;
   changed_by: string;
+  basis?: "paid_revenue" | "net_sales";
+  spend_limit?: Money | null;
+  /** true bila revisi memakai bobot harian khusus. */
+  custom_weights?: boolean;
 }
 
 export interface TargetUpdateRequest {
   /** Integer rupiah; number atau string digit. */
   goal: number | string;
   reason?: string;
-  /** Revisi yang dilihat klien; tak cocok → 409. */
+  /** Revisi yang dilihat klien; tak cocok → 409. 0 untuk bulan yang belum punya rencana. */
   revision: number;
+  /** Pagu iklan dan dana tes (integer rupiah); null menghapus. Dihilangkan = pertahankan. */
+  spend_limit?: number | string | null;
+  test_limit?: number | string | null;
+  basis?: "paid_revenue" | "net_sales";
+  /** Basis poin per hari, jumlah 10000. null = merata. */
+  day_weights?: number[] | null;
 }
 
 export interface TargetResponse extends Envelope {
@@ -349,7 +366,7 @@ export interface TargetResponse extends Envelope {
 // ---------- /exports ----------
 
 export interface ExportRequest {
-  kind: "orders" | "ads" | "overview";
+  kind: "orders" | "ads" | "overview" | "finance";
   filters?: Record<string, string | number | boolean | undefined>;
 }
 
@@ -357,4 +374,162 @@ export interface ExportRequest {
 
 export interface DemoMetaStaleResponse extends Envelope {
   stale: boolean;
+}
+
+// ---------- /finance ----------
+
+export type FinanceLineKind = "plus" | "minus" | "subtotal";
+
+export interface FinanceLine {
+  key: string;
+  label: string;
+  /** Besaran tanpa tanda. null = belum ada data (berbeda dari Rp0). */
+  amount: Money | null;
+  kind: FinanceLineKind;
+  state: DataState;
+  reason?: string;
+  /** Tautan ke bukti untuk baris ini. */
+  href?: string;
+}
+
+export interface FinanceCause {
+  code: string;
+  line: string;
+  label: string;
+  count?: number;
+}
+
+export interface FinanceKpi {
+  key: "paid_revenue" | "paid_orders" | "ad_spend" | "operating_profit";
+  value: Money | number | null;
+  previous: Money | number | null;
+  state: DataState;
+  series: { date: IsoDate; value: Money | number | null }[];
+}
+
+export interface FinanceBudget {
+  /** Bulan pagu (bulan akhir periode), "2026-12". */
+  month: string;
+  limit: Money | null;
+  spent: Money | null;
+  remaining: Money | null;
+  used_pct: number | null;
+  exhausted: boolean;
+  /** Top-up akun iklan pada bulan itu: perpindahan dana, bukan beban. */
+  topups: Money;
+  topup_count: number;
+  /** Keadaan angka terpakai: stale bila sinkron iklan tertunda. */
+  state: DataState;
+}
+
+export interface FinanceResponse extends Envelope {
+  statement: {
+    lines: FinanceLine[];
+    provisional: boolean;
+    causes: FinanceCause[];
+    contribution_before_ads: Money | null;
+    created_value: Money;
+    missing_costs: { sku: string; name: string; items: number }[];
+    variable_breakdown: { category: string; label: string; amount: Money }[];
+    operating_breakdown: { category: string; label: string; amount: Money }[];
+  };
+  counts: { paid_orders: number; pending_orders: number; created_orders: number; refunds: number };
+  kpis: FinanceKpi[];
+  budget: FinanceBudget;
+  /** false pada demo: data pencairan bank tidak disimulasikan. */
+  funds_available: boolean;
+  can_write: boolean;
+  /** Catatan sumber data (mis. data simulasi). */
+  note: string | null;
+  previous_range: { from: IsoDate; to: IsoDate; state: DataState } | null;
+}
+
+export interface FinanceExpense {
+  id: string;
+  booked_on: IsoDate;
+  cost_class: "variable" | "operating";
+  category: string;
+  category_label: string;
+  amount: Money;
+  source: "manual" | "provider" | "simulation";
+  external_ref: string | null;
+  evidence_ref: string | null;
+  note: string | null;
+  order_ref: string | null;
+  created_by: string | null;
+  voided: boolean;
+  void_reason: string | null;
+}
+
+export interface FinanceExpensesResponse extends Envelope {
+  rows: FinanceExpense[];
+  total_count: number;
+  /** Jumlah biaya aktif (tidak dibatalkan) pada seluruh hasil filter. */
+  total_amount: Money;
+  next_cursor: string | null;
+  can_write: boolean;
+}
+
+export interface FinanceExpenseCreate {
+  category: string;
+  amount: number | string;
+  booked_on: IsoDate;
+  external_ref?: string;
+  evidence_ref?: string;
+  note?: string;
+}
+
+export interface FinanceCostVersion {
+  id: string;
+  effective_at: IsoDateTime;
+  unit_cost: Money;
+  zero_confirmed: boolean;
+  reason: string | null;
+}
+
+export interface FinanceCostRow {
+  product_id: string;
+  sku: string;
+  name: string;
+  current: FinanceCostVersion | null;
+  versions: FinanceCostVersion[];
+}
+
+export interface FinanceCostsResponse extends Envelope {
+  rows: FinanceCostRow[];
+  can_write: boolean;
+  /** false bila mode tidak menyimpan perubahan HPP (demo). */
+  editable: boolean;
+}
+
+export interface FinancePayout {
+  id: string;
+  external_ref: string;
+  status: "requested" | "processing" | "transferred" | "received" | "failed";
+  requested_at: IsoDateTime;
+  transferred_at: IsoDateTime | null;
+  bank_received_at: IsoDateTime | null;
+  gross: Money;
+  deductions: Money;
+  net: Money;
+  bank_amount: Money | null;
+  difference: Money | null;
+  lines: number;
+  reconciliation: { outcome: "matched" | "difference_explained" | "difference_open"; reason: string; checked_at: IsoDateTime } | null;
+}
+
+export interface FinanceFundsResponse extends Envelope {
+  /** false = data pencairan belum tersedia pada mode ini; tidak ditebak dari omzet. */
+  available: boolean;
+  reason?: string;
+  paid: Money | null;
+  settled: Money | null;
+  unsettled: Money | null;
+  balances: { provider: string; as_of: IsoDateTime; available: Money; pending: Money }[];
+  requested: Money | null;
+  in_transit: Money | null;
+  bank_received: Money | null;
+  difference: Money | null;
+  payouts: FinancePayout[];
+  can_write: boolean;
 }

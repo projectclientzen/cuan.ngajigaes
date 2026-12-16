@@ -1,8 +1,25 @@
 import type { Metadata } from "next";
-import { StagePlaceholder } from "@/components/StagePlaceholder";
+import { Suspense } from "react";
+import { PageHeader } from "@/components/PageHeader";
+import { sessionPermissions } from "@/features/guard";
+import { Forbidden } from "@/features/ui";
+import { KeuanganView } from "./KeuanganView";
 
 export const metadata: Metadata = { title: "Keuangan" };
 
-export default function Page() {
-  return <StagePlaceholder title="Keuangan" stage="P3" note="Laba rugi, pencairan dan rekonsiliasi dikerjakan pada tahap P3." />;
+export default async function Page() {
+  const permissions = await sessionPermissions();
+  if (!permissions.includes("finance.read")) {
+    return (
+      <>
+        <PageHeader title="Keuangan" />
+        <Forbidden what="laporan keuangan" />
+      </>
+    );
+  }
+  return (
+    <Suspense>
+      <KeuanganView />
+    </Suspense>
+  );
 }
