@@ -189,7 +189,8 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
     curOk ? getFinanceSource().productCosts(ctx, dayToDate(win.current.from), dayToDate(win.current.to)) : null,
     getPlanStore(ctx).history(ctx, month.id).then((h) => h[0] ?? null),
     getDecisionStore(ctx).appliedAt(ctx),
-    getProdukStore().listProducts(ref),
+    // Sesi simulasi tanpa UUID toko (tes yang memanggil builder langsung) tidak punya katalog PostgreSQL: PIC dikosongkan.
+    ctx.storeUuid || getEnv().mode === "demo" ? getProdukStore().listProducts(ref) : Promise.resolve([]),
   ]);
 
   // PIC = pemilik produk iklan. Hanya nama pengguna dengan akses toko yang ditampilkan.

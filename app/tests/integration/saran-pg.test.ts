@@ -162,7 +162,7 @@ describe("keputusan persisten (ad_decisions)", () => {
     await loginAs(OWNER);
     const before = await suggestionsOf(r);
     const inc = before.suggestions.find((x) => x.action === "increase");
-    expect(inc).toBeTruthy();
+    if (!inc) throw new Error("seed tanpa iklan layak naik");
     const ok = await decide(r, { ad_id: inc.ad_id, choice: "approve", reason: "naik 10% manual", suggestion_key: inc.key, applied: true });
     expect(ok.status).toBe(201);
     const after = await suggestionsOf(r);

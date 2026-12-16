@@ -136,7 +136,9 @@ describe("API P1 lewat APP_MODE=test (Postgres) sama dengan APP_MODE=demo", () =
     delete j.sync; // P4: status sinkron Meta dan pemisahan atribusi hanya ada pada mode test (PostgreSQL)
     delete j.attribution;
     // reach per iklan diambil langsung dari laporan periode pada mode test; demo tidak punya
-    if (Array.isArray(j.rows)) for (const r of j.rows as Record<string, unknown>[]) delete r.reach;
+    // saran P7 butuh HPP berversi dari PostgreSQL per UUID toko; konteks simulasi tanpa UUID tidak memilikinya (diuji di saran-pg.test.ts)
+    if (Array.isArray(j.rows)) for (const r of j.rows as Record<string, unknown>[]) { delete r.reach; delete r.suggestion; }
+    if (Array.isArray(j.priorities)) j.priorities = (j.priorities as Record<string, unknown>[]).filter((x) => x.kind !== "review_ad");
     return j;
   };
 

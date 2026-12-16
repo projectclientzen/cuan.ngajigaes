@@ -1,9 +1,23 @@
 "use client";
 
-import { Notice, Panel, Row, SuggestionBadge } from "@/components/ui";
+import type { ReactNode } from "react";
+import { Notice, Panel, SuggestionBadge } from "@/components/ui";
 import { fmtTime, mult, num, pct, rp } from "@/domain/format";
 import type { AdSuggestion, SuggestionPeriod } from "@/types/saran";
 import styles from "./suggestion.module.css";
+
+/** Baris fakta: nilai tidak dipecah ke baris kedua (angka rupiah tetap utuh di ponsel). */
+function Row({ label, sub, value }: { label: string; sub?: string; value: ReactNode }) {
+  return (
+    <div className={styles.fact}>
+      <div>
+        <span>{label}</span>
+        {sub ? <small>{sub}</small> : null}
+      </div>
+      <b>{value}</b>
+    </div>
+  );
+}
 
 const rpOrDash = (v: string | null) => (v === null ? "—" : rp(Number(v)));
 

@@ -152,7 +152,7 @@ function DecisionForm({ adId, adName, today, suggestion, pics = [], onSaved, onC
         </label>
       ) : null}
       {canApply ? (
-        <label className={shared.radio}>
+        <label className={shared.check}>
           <input type="checkbox" checked={applied} onChange={(e) => setApplied(e.target.checked)} />
           <span>Perubahan ini sudah saya lakukan manual di Ads Manager</span>
         </label>

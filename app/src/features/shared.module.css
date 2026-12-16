@@ -16,6 +16,8 @@
 .radios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .radio{position:relative;display:flex;align-items:center;justify-content:center;min-height:42px;border:1px solid #cdd9d5;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;background:#fff;padding:0 8px;text-align:center}
 .radio input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0;margin:0;border:0;pointer-events:none}
+.check{display:flex;align-items:flex-start;gap:9px;margin:4px 0 14px;font-size:13.5px;cursor:pointer}
+.check input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--green)}
 .field select{display:block;margin-top:6px;font-weight:400;min-height:42px;width:100%;border:1px solid #cdd9d5;border-radius:9px;background:#fff;padding:9px 12px}
 .radio:has(input:checked){border-color:var(--green);background:#e8f4ef;color:var(--green)}
 .radio:has(input:focus-visible){outline:3px solid #59bfa6;outline-offset:2px}
