@@ -55,5 +55,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 export function navForPath(pathname: string): NavItem | undefined {
+  // Eksperimen (FE06) tinggal di bawah menu Produk & tes.
+  if (pathname === "/eksperimen" || pathname.startsWith("/eksperimen/")) return NAV_ITEMS.find((i) => i.key === "produk");
   return NAV_ITEMS.find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
 }

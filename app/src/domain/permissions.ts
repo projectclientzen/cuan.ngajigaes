@@ -26,6 +26,10 @@ export const PERMISSIONS = [
   "orders.mark_paid", // tandai lunas manual (PRD 02: CS tidak boleh)
   "settings.write", // ubah pengaturan dan koneksi
   "access.manage", // kelola akses tim dan cabut sesi pengguna lain
+  "products.read", // P3: katalog, kesiapan, bundel (kolom HPP/kontribusi menunggu finance.read, belanja menunggu ads.read)
+  "products.write", // P3: status jual, cek kesiapan, bundel, PIC produk
+  "experiments.read", // P3
+  "experiments.write", // P3: buat, ubah, mulai, jeda, simpulkan eksperimen
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -40,6 +44,10 @@ const GRANTS: Record<Role, readonly Permission[]> = {
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
   viewer: ["overview.read", "targets.read"],
 };
+
+// P3 produk dan eksperimen. Pemilik sudah memperoleh semuanya lewat PERMISSIONS. CS dan pengamat tidak melihat katalog.
+GRANTS.marketing = [...GRANTS.marketing, "products.read", "experiments.read", "experiments.write"];
+GRANTS.finance = [...GRANTS.finance, "products.read"];
 
 export function permissionsOf(role: Role): Permission[] {
   return [...GRANTS[role]];
