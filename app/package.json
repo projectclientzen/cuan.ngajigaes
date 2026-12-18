@@ -20,6 +20,7 @@
     "worker:crm": "tsx workers/crm.ts",
     "worker:woowa": "tsx workers/woowa.ts",
     "db:seed:crm": "tsx scripts/seed-crm.ts",
+    "db:seed:woowa": "tsx scripts/seed-woowa.ts",
     "scalev:replay": "tsx scripts/scalev-replay.ts",
     "test:e2e:p4": "playwright test -c playwright.p4.config.ts",
     "perf:seed": "tsx scripts/perf-seed.ts",
