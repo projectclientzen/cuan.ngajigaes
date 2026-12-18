@@ -10,6 +10,7 @@ import type { OutboundPurpose } from "@/domain/woowa/types";
 import { appendOutbox } from "@/server/db/outbox";
 import { enqueueFlowMessage } from "@/server/woowa/pg-outbound";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
+import { linkOfferOrders } from "./offer-link";
 
 // ---- Definisi ----
 
@@ -575,6 +576,9 @@ export interface TickStats {
   started: number;
   processed: number;
   dealsWon: number;
+  /** Order hasil penawaran yang tertaut (U07) dan penawaran yang baru ditandai ambigu pada putaran ini. */
+  offersLinked: number;
+  offersAmbiguous: number;
 }
 
 /**
@@ -582,7 +586,12 @@ export interface TickStats {
  * hanya yang terjadi sejak aktivasi pertama), sinkronkan tahap menang dengan bukti bayar, lalu proses token jatuh tempo.
  */
 export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise<TickStats> {
-  const stats: TickStats = { started: 0, processed: 0, dealsWon: 0 };
+  const stats: TickStats = { started: 0, processed: 0, dealsWon: 0, offersLinked: 0, offersAmbiguous: 0 };
+
+  // U07: order tujuan penawaran diklaim peluang lanjutan lebih dulu, sebelum pemicu akuisisi membuat kartu untuk order itu.
+  const offer = await withTx((tx) => linkOfferOrders(tx, storeUuid, now), pool);
+  stats.offersLinked = offer.linked;
+  stats.offersAmbiguous = offer.ambiguous;
 
   for (const p of await activePipelines(pool, storeUuid)) {
     const list = await candidates(pool, storeUuid, p, now);

@@ -1,5 +1,6 @@
 // Konteks bersama builder produk dan eksperimen: dataset terpotong cakupan, metadata dari store, pagu dan hari ini.
 import { costOnDate } from "@/domain/finance";
+import { netProductEconomy, type ProductEconomy } from "@/domain/produk-ekonomi";
 import { wibDate, toWibIso, money, productBreakdown, clampToData, dayToDate, type DayRange } from "@/domain/metrics";
 import {
   isOpen,
@@ -85,7 +86,18 @@ export async function productCostFacts(p: ProdukContext, range: DayRange): Promi
   return getFinanceSource().productCosts(p.ctx, dayToDate(c ? c.from : 1), dayToDate(c ? c.to : 0));
 }
 
+/**
+ * Penjualan bersih dan biaya variabel nyata per produk dari keuangan (A4). null = peran tanpa finance.read (tidak ada kueri).
+ * Refund menurut tanggal konfirmasi; biaya variabel dari tabel biaya keuangan, bukan laju fee fixture.
+ */
+export async function productEconomyFacts(p: ProdukContext, range: DayRange): Promise<ProductEconomy | null> {
+  if (!ctxCan(p.ctx, "finance.read")) return null;
+  const c = clampToData(range);
+  return getFinanceSource().productEconomy(p.ctx, dayToDate(c ? c.from : 1), dayToDate(c ? c.to : 0));
+}
+
 const COST_MISSING: Metric<Money> = { value: null, state: "unavailable", reason: "COST_MISSING" };
+const FEE_MISSING: Metric<Money> = { value: null, state: "unavailable", reason: "FEE_MISSING" };
 
 /** HPP berlaku hari ini: versi terpilih, atau "belum diisi" (null) yang berbeda dari nol yang dikonfirmasi. */
 export function currentCost(versions: readonly CostVersion[], today: string): CostVersion | null {
@@ -127,6 +139,7 @@ export function buildProductRow(
   facts: ProductFacts | undefined,
   names: Map<string, string>,
   costs: ReadonlyMap<number, ProductCostFacts> | null,
+  economy: ProductEconomy | null,
 ): ProductRow {
   const raw = p.ds.productById.get(meta.index);
   const canCost = ctxCan(p.ctx, "finance.read");
@@ -138,14 +151,17 @@ export function buildProductRow(
   const stale = p.metaHeld;
   const why = metaReason(p);
   const cost = canCost ? (costs?.get(meta.index) ?? null) : null;
-  const fees = Math.round(f.revenue * p.ds.finance.feeRate);
-  // Kontribusi hanya angka bila HPP seluruh barang terjual diketahui; HPP kosong = tidak tersedia, bukan nol.
+  // Kontribusi = omzet - refund produk (tanggal konfirmasi) - HPP bersih - biaya variabel nyata - belanja iklan (A4).
+  const net = economy ? netProductEconomy(economy.products.get(meta.index), economy) : null;
+  // Kontribusi hanya angka bila HPP seluruh barang terjual dan biaya variabel diketahui; kosong = tidak tersedia, bukan nol.
   const contribution: Metric<Money> =
     !canCost || !canSpend
       ? HIDDEN
       : !cost || cost.missing_items > 0
         ? COST_MISSING
-        : { value: money(f.revenue - cost.cogs - fees - f.spend), state: stale ? "stale" : "complete", ...(stale ? { reason: why } : {}) };
+        : !net || !net.feeKnown
+          ? FEE_MISSING
+          : { value: money(f.revenue - net.refundAmount - (cost.cogs - net.costReversed) - net.fee - f.spend), state: stale ? "stale" : "complete", ...(stale ? { reason: why } : {}) };
   return {
     id: productApiId(meta.index),
     sku: meta.sku,

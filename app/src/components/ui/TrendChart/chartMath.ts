@@ -1,3 +1,4 @@
+import type { PointInfo, PointStatus } from "@/domain/data-status";
 import { isNum } from "../Sparkline/curve";
 
 export type ChartFormat = "money" | "count";
@@ -9,6 +10,48 @@ export interface TrendPoint {
   /** Tanggal pembanding pada posisi yang sama. */
   previousDate: string;
   previousValue: number | null;
+  /** F16: status data titik periode ini. Kosong = final. */
+  info?: PointInfo;
+}
+
+export const isNonFinal = (p: { info?: PointInfo } | undefined): boolean => !!p?.info && p.info.status !== "final";
+
+export interface StyledSegment {
+  start: number;
+  end: number;
+  /** final = garis penuh; sementara dan parsial = garis putus dengan pola berbeda. */
+  style: PointStatus;
+}
+
+const SEVERITY: Record<PointStatus, number> = { final: 0, provisional: 1, partial: 2 };
+
+/**
+ * Pecah rentang bernilai menjadi segmen bergaya. Ruas k→k+1 mengikuti status terburuk di antara kedua ujungnya,
+ * jadi garis menuju titik sementara ikut putus-putus. Segmen berurutan yang bergaya sama digabung dan berbagi titik ujung.
+ */
+export function styledSegments(run: { start: number; end: number }, status: readonly PointStatus[]): StyledSegment[] {
+  const out: StyledSegment[] = [];
+  for (let k = run.start; k < run.end; k++) {
+    const a = status[k] ?? "final";
+    const b = status[k + 1] ?? "final";
+    const style = SEVERITY[a] >= SEVERITY[b] ? a : b;
+    const last = out[out.length - 1];
+    if (last && last.style === style && last.end === k) last.end = k + 1;
+    else out.push({ start: k, end: k + 1, style });
+  }
+  return out;
+}
+
+/** Blok hari berurutan yang berstatus sama dan bukan final (untuk pita latar). */
+export function statusBlocks(status: readonly PointStatus[]): { start: number; end: number; status: PointStatus }[] {
+  const out: { start: number; end: number; status: PointStatus }[] = [];
+  status.forEach((s, i) => {
+    if (s === "final") return;
+    const last = out[out.length - 1];
+    if (last && last.status === s && last.end === i - 1) last.end = i;
+    else out.push({ start: i, end: i, status: s });
+  });
+  return out;
 }
 
 const MONEY_STEPS = [1, 2, 2.5, 5, 10];
@@ -103,14 +146,15 @@ export interface SeriesRow {
 }
 
 /** Pasangkan periode ini (from..to) dengan periode sebelumnya yang sama panjang. Tanggal tanpa data → null. */
-export function buildTrendPoints(rows: readonly SeriesRow[], from: string, to: string): TrendPoint[] {
+export function buildTrendPoints(rows: readonly SeriesRow[], from: string, to: string, infoOf?: (date: string) => PointInfo | undefined): TrendPoint[] {
   const map = new Map(rows.map((r) => [r.date, r.value] as const));
   const n = daysBetween(from, to) + 1;
   const prevFrom = addDays(from, -n);
   return Array.from({ length: n }, (_, i) => {
     const date = addDays(from, i);
     const previousDate = addDays(prevFrom, i);
-    return { date, value: map.get(date) ?? null, previousDate, previousValue: map.get(previousDate) ?? null };
+    const info = infoOf?.(date);
+    return { date, value: map.get(date) ?? null, previousDate, previousValue: map.get(previousDate) ?? null, ...(info && info.status !== "final" ? { info } : {}) };
   });
 }
 

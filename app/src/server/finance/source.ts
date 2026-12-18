@@ -1,5 +1,6 @@
 // Sumber data keuangan. Dua implementasi dengan kontrak sama: PostgreSQL (test/live) dan memori (demo).
 // Semua metode menerima konteks akses dan hanya membaca/menulis toko sesi (ctx.storeId / ctx.storeUuid).
+import type { ProductEconomy } from "@/domain/produk-ekonomi";
 import type { CostClass, DayAgg, ExpenseCategory, MissingCost } from "@/domain/finance";
 import type { IsoDate } from "@/types/api";
 import { getEnv } from "../env";
@@ -136,6 +137,12 @@ export interface FinanceSource {
    * Semua produk toko ikut, juga yang tanpa penjualan. Pemanggil wajib menahan hasilnya untuk peran tanpa finance.read.
    */
   productCosts(ctx: AuthContext, from: IsoDate, to: IsoDate): Promise<Map<number, ProductCostFacts>>;
+  /**
+   * Penjualan bersih dan biaya variabel nyata per produk (A4): refund menurut tanggal konfirmasi, biaya variabel dari tabel
+   * biaya keuangan (terikat order, atau tanpa order lalu dialokasikan proporsional omzet). Aturan pembebanan produk sama
+   * dengan productCosts. Pemanggil wajib menahan hasilnya untuk peran tanpa finance.read.
+   */
+  productEconomy(ctx: AuthContext, from: IsoDate, to: IsoDate): Promise<ProductEconomy>;
   expenses(ctx: AuthContext, q: ExpenseQuery): Promise<{ rows: ExpenseRow[]; total: number; sum: number }>;
   createExpense(ctx: AuthContext, input: ExpenseInput): Promise<CreateExpenseResult>;
   voidExpense(ctx: AuthContext, id: string, reason: string): Promise<VoidResult>;

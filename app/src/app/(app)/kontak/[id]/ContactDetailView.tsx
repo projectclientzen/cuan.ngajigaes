@@ -136,6 +136,16 @@ export function ContactDetailView({ id, canWrite, canPrivacy = false }: { id: st
                         {d.pipeline ? ` · ${d.pipeline}` : ""}
                         {d.loss_reason ? ` · ${d.loss_reason}` : ""}
                       </small>
+                      {d.link?.state === "linked" ? (
+                        <small data-testid="deal-link">
+                          Tertaut ke order tujuan {d.result_order} (terverifikasi){d.actual_value !== null ? ` · nilai aktual ${rp(Number(d.actual_value))}` : ""}
+                        </small>
+                      ) : null}
+                      {d.link?.state === "ambiguous" ? (
+                        <small data-testid="deal-link" style={{ fontWeight: 600 }}>
+                          Perlu tinjau: {d.link.candidates.length > 1 ? `${d.link.candidates.length} kandidat order (${d.link.candidates.join(", ")})` : `kandidat order ${d.link.candidates.join(", ")}`}. {d.link.reason_text}
+                        </small>
+                      ) : null}
                     </div>
                     <div className={styles.right}>
                       <StatusBadge tone={stageTone(d.stage)}>{stageLabel(d.stage)}</StatusBadge>

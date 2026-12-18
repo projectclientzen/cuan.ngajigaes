@@ -21,6 +21,7 @@ import {
   changePct,
   type Column,
 } from "@/components/ui";
+import { classifyDays, wibDay, type PointInfo, type StatusInput } from "@/domain/data-status";
 import { fmtTime, num, parseMoney, rp } from "@/domain/format";
 import type { Permission } from "@/domain/permissions";
 import type { OverviewMetricKey, OverviewResponse, Priority, TopProduct } from "@/types/api";
@@ -40,6 +41,13 @@ const METRICS = [
   { value: "ad_spend", label: "Belanja iklan", noun: "belanja iklan", format: "money" as const },
   { value: "operating_profit", label: "Laba operasional", noun: "laba operasional", format: "money" as const },
 ];
+
+/** Metrik yang memuat belanja iklan: ikut parsial bila sinkron Meta tertunda. */
+const META_METRICS = new Set<OverviewMetricKey>(["ad_spend", "operating_profit"]);
+
+function statusInput(data: OverviewResponse, key: OverviewMetricKey): StatusInput {
+  return { today: wibDay(data.as_of), usesMeta: META_METRICS.has(key), metaState: data.sources.meta?.status, metaLastSuccessAt: data.sources.meta?.last_success_at ?? null };
+}
 
 const PRIORITY_ICON: Record<Priority["kind"], ReactNode> = {
   open_tasks: <Clock size={18} aria-hidden="true" />,
@@ -102,10 +110,12 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
   const points = useMemo(() => {
     if (!data) return [];
     const k = metricKey as OverviewMetricKey;
+    const infos = classifyDays(data.series.map((r) => r.date), statusInput(data, k));
     return buildTrendPoints(
       data.series.map((r) => ({ date: r.date, value: r[k] === null ? null : Number(r[k]) })),
       from,
       to,
+      (d) => infos.get(d),
     );
   }, [data, metricKey, from, to]);
 
@@ -127,7 +137,12 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
     );
   }
 
-  const spark = (k: OverviewMetricKey) => data.series.filter((s) => s.date >= from && s.date <= to).map((s) => (s[k] === null ? null : Number(s[k])));
+  const inRange = data.series.filter((s) => s.date >= from && s.date <= to);
+  const spark = (k: OverviewMetricKey) => inRange.map((s) => (s[k] === null ? null : Number(s[k])));
+  const sparkInfo = (k: OverviewMetricKey): (PointInfo | undefined)[] => {
+    const infos = classifyDays(inRange.map((s) => s.date), statusInput(data, k));
+    return inRange.map((s) => infos.get(s.date));
+  };
   const kpi = (
     key: OverviewMetricKey,
     label: string,
@@ -150,6 +165,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
         delta={changePct(cur, prevRaw === null ? null : Number(prevRaw))}
         kind={opts.cost ? "cost" : "benefit"}
         spark={opts.hidden ? undefined : spark(key)}
+        sparkInfo={opts.hidden ? undefined : sparkInfo(key)}
         href={opts.href}
       />
     );

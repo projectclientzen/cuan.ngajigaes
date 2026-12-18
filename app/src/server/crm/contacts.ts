@@ -4,6 +4,7 @@
 
 import * as demo from "./demo";
 import { z } from "zod";
+import { LINK_REASON_TEXT, type LinkReason } from "@/domain/pipeline/offer-link";
 import { reasonText } from "@/domain/pipeline/types";
 import { audit } from "@/server/audit";
 import type { AuthContext } from "@/server/auth";
@@ -124,10 +125,13 @@ export async function getContact(ctx: AuthContext, rawId: string) {
     rows<{
       id: string; kind: string; stage: string; potential: string; opened_at: Date; closed_at: Date | null; loss_reason: string | null; pipeline_name: string | null;
       origin_ext: string | null; result_ext: string | null; result_paid_at: Date | null; target_name: string | null;
+      link_state: "linked" | "ambiguous" | null; link_reason: LinkReason | null; actual_value: string | null; cand_ext: string[] | null;
     }>(
       db(),
       `select d.id, d.kind, d.stage, d.potential::text, d.opened_at, d.closed_at, d.loss_reason, pl.name as pipeline_name,
-              oo.external_id as origin_ext, ro.external_id as result_ext, ro.paid_at as result_paid_at, tp.name as target_name
+              oo.external_id as origin_ext, ro.external_id as result_ext, ro.paid_at as result_paid_at, tp.name as target_name,
+              d.link_state, d.link_reason, d.actual_value::text, 
+              (select array_agg(co.external_id order by co.external_id) from deal_link_candidates c join orders co on co.id = c.order_id where c.deal_id = d.id) as cand_ext
          from deals d left join pipelines pl on pl.id = d.pipeline_id
          left join orders oo on oo.id = d.origin_order_id left join orders ro on ro.id = d.result_order_id
          left join offers f on f.id = d.offer_id left join products tp on tp.id = f.target_id
@@ -206,6 +210,8 @@ export async function getContact(ctx: AuthContext, rawId: string) {
       loss_reason: d.loss_reason, pipeline: d.pipeline_name,
       // Order asal dipisahkan dari order hasil penawaran (PRD 10).
       origin_order: d.origin_ext, result_order: d.result_ext, result_paid: d.result_paid_at !== null, target_product: d.target_name,
+      link: d.link_state ? { state: d.link_state, reason: d.link_reason, reason_text: d.link_reason ? LINK_REASON_TEXT[d.link_reason] : null, candidates: d.cand_ext ?? [] } : null,
+      actual_value: d.actual_value,
     })),
     tags: tags.map((t) => t.name),
     tasks: tasks.map((t) => ({ id: t.id, title: t.title, kind: t.kind, status: t.status, due_at: t.due_at?.toISOString() ?? null, assignee: t.assignee_id ? { id: t.assignee_id, name: t.assignee_name } : null, note: t.note })),

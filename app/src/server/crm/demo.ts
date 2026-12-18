@@ -20,6 +20,7 @@ import type { AuthContext } from "@/server/auth";
 import { CrmError, initialsOf, isUuid, labelName, parseId } from "./common";
 import type { actionSchema, createSchema, draftSchema, monitorSchema } from "./pipelines";
 import { explain } from "./explain";
+import { decideOfferLink, LINK_REASON_TEXT, type LinkReason } from "@/domain/pipeline/offer-link";
 import type { listSchema, optOutSchema } from "./contacts";
 import type { bulkSchema, stageSchema, taskCreateSchema, taskListSchema, taskPatchSchema } from "./tasks";
 
@@ -43,6 +44,8 @@ interface DProduct { id: string; name: string; sku: string; price: number }
 interface DDeal {
   id: string; contactId: string; kind: "acquisition" | "upsell" | "cross_sell"; stage: string; potential: number; openedAt: Date; closedAt: Date | null; lossReason: string | null;
   pipelineId: string | null; originOrder: string | null; resultOrder: string | null; targetProduct: string | null; ownerId: string | null;
+  /** U07: tautan order hasil penawaran. */
+  link?: { state: "linked" | "ambiguous"; reason: LinkReason | null; candidates: string[]; actualValue: number | null };
   history: { prev: string | null; next: string; at: Date; reason: string | null; source: string }[];
 }
 interface DTask { id: string; contactId: string; dealId: string | null; title: string; kind: string; status: "open" | "done" | "cancelled"; dueAt: Date | null; assigneeId: string | null; note: string | null; createdAt: Date; dedupe: string | null }
@@ -359,14 +362,42 @@ function syncPayments(s: State, now: Date): void {
   }
 }
 
-export function demoTick(now: Date): { started: number; processed: number } {
+/** U07: order lunas berisi produk tujuan dalam masa berlaku penawaran ditautkan ke peluang lanjutan (tepat satu kandidat), selainnya ditandai ambigu. */
+function linkOffers(s: State, now: Date): { linked: number; ambiguous: number } {
+  const stats = { linked: 0, ambiguous: 0 };
+  for (const d of s.deals.values()) {
+    if (d.kind === "acquisition" || d.resultOrder || !d.targetProduct || (d.stage !== "ditawari" && d.stage !== "berminat")) continue;
+    const offered = d.history.find((h) => h.next === "ditawari" || h.next === "berminat");
+    if (!offered) continue;
+    const candidates = s.orders
+      .filter((o) => o.contactId === d.contactId && o.productId === d.targetProduct && o.paidAt !== null && o.paidAt.getTime() <= now.getTime())
+      .map((o) => ({ orderId: o.id, paidAt: o.paidAt!, targetValue: o.total, takenByOtherDeal: [...s.deals.values()].some((x) => x !== d && x.resultOrder === o.id) }));
+    const r = decideOfferLink({ offeredAt: offered.at, validHours: null, originOrderId: d.originOrder, candidates });
+    if (r.kind === "linked") {
+      d.history.push({ prev: d.stage, next: "menang", at: now, reason: "Order hasil penawaran terverifikasi", source: "event" });
+      d.stage = "menang";
+      d.closedAt = r.paidAt;
+      d.resultOrder = r.orderId;
+      d.link = { state: "linked", reason: null, candidates: [], actualValue: r.actualValue };
+      stats.linked++;
+    } else if (r.kind === "ambiguous") {
+      const had = d.link?.state === "ambiguous" && d.link.reason === r.reason;
+      d.link = { state: "ambiguous", reason: r.reason, candidates: r.orderIds, actualValue: null };
+      if (!had) stats.ambiguous++;
+    }
+  }
+  return stats;
+}
+
+export function demoTick(now: Date): { started: number; processed: number; offersLinked: number; offersAmbiguous: number } {
   const s = state();
+  const offer = linkOffers(s, now); // sebelum kartu akuisisi dibuat untuk order tujuan (PRD 10)
   for (const o of s.orders) if (o.orderedAt <= now) ensureDeal(s, o, null, o.orderedAt);
   const started = discover(s, now);
   syncPayments(s, now);
   let processed = 0;
   for (const t of s.tokens.values()) if (processToken(s, t, now)) processed++;
-  return { started, processed };
+  return { started, processed, offersLinked: offer.linked, offersAmbiguous: offer.ambiguous };
 }
 
 function seedPipelines(s: State): void {
@@ -805,6 +836,8 @@ export function getContact(ctx: AuthContext, rawId: string) {
       id: d.id, kind: d.kind, kind_label: d.kind === "acquisition" ? "Akuisisi" : d.kind === "upsell" ? "Upsell" : "Cross-sell", stage: d.stage, potential: money(d.potential), opened_at: d.openedAt.toISOString(),
       closed_at: d.closedAt?.toISOString() ?? null, loss_reason: d.lossReason, pipeline: d.pipelineId ? (s.pipelines.get(d.pipelineId)?.name ?? null) : null, origin_order: extOf(d.originOrder), result_order: extOf(d.resultOrder),
       result_paid: d.resultOrder ? (s.orders.find((o) => o.id === d.resultOrder)?.paidAt ?? null) !== null : false, target_product: d.targetProduct ? (nameOf(d.targetProduct)?.name ?? null) : null,
+      link: d.link ? { state: d.link.state, reason: d.link.reason, reason_text: d.link.reason ? LINK_REASON_TEXT[d.link.reason] : null, candidates: d.link.candidates.map((id) => extOf(id) ?? id).sort() } : null,
+      actual_value: d.link?.actualValue != null ? money(d.link.actualValue) : null,
     })),
     tags: [...c.tags].sort(),
     tasks: tasks.map((t) => ({ id: t.id, title: t.title, kind: t.kind, status: t.status, due_at: t.dueAt?.toISOString() ?? null, assignee: t.assigneeId ? { id: t.assigneeId, name: userName(t.assigneeId) } : null, note: t.note })),
@@ -1090,18 +1123,35 @@ export function messagingBridge() {
 
 // ---- Kontrol jam demo ----
 
+/** Demo U07: kontak membeli produk tujuan sebuah penawaran (order lunas pada jam virtual). count > 1 menghasilkan kandidat ganda (ambigu). */
+export function simulateOfferOrders(rawDealId: string, count: number): string[] {
+  const s = state();
+  const d = s.deals.get(parseId(rawDealId, "Peluang"));
+  if (!d) throw new CrmError(404, "NOT_FOUND", "Peluang tidak ditemukan.");
+  if (d.kind === "acquisition" || !d.targetProduct) throw new CrmError(422, "NOT_AN_OFFER", "Peluang ini bukan penawaran lanjutan.");
+  const price = s.products.find((p) => p.id === d.targetProduct)?.price ?? 0;
+  const made: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const n = ++s.seq;
+    const ext = `SIM-TUJUAN-${n}`;
+    s.orders.push({ id: detUuid(`order:sim-offer:${n}`), ext, contactId: d.contactId, productId: d.targetProduct, orderedAt: s.clock, paidAt: s.clock, total: price });
+    made.push(ext);
+  }
+  return made;
+}
+
 export function demoControl(input: { action: "tick" | "advance" | "set_clock" | "reset_clock"; minutes?: number; at?: string }) {
   if (input.action === "reset_clock") {
     resetDemoCrm();
     idemSeen = new Map();
     const s = state();
-    return { clock: s.clock.toISOString(), virtual: false, stats: { started: 0, processed: 0, dealsWon: 0 } };
+    return { clock: s.clock.toISOString(), virtual: false, stats: { started: 0, processed: 0, dealsWon: 0, offersLinked: 0, offersAmbiguous: 0 } };
   }
   const s = state();
   if (input.action === "advance") s.clock = new Date(s.clock.getTime() + (input.minutes ?? 0) * MIN);
   if (input.action === "set_clock" && input.at) s.clock = new Date(input.at);
   const r = demoTick(s.clock);
-  return { clock: s.clock.toISOString(), virtual: true, stats: { started: r.started, processed: r.processed, dealsWon: 0 } };
+  return { clock: s.clock.toISOString(), virtual: true, stats: { started: r.started, processed: r.processed, dealsWon: 0, offersLinked: r.offersLinked, offersAmbiguous: r.offersAmbiguous } };
 }
 
 export { SIM_STORE, definitionSchema };

@@ -35,6 +35,10 @@ export interface DealRow {
   result_order: string | null;
   result_paid: boolean;
   target_product: string | null;
+  /** U07: tautan order hasil penawaran. null = belum ada order tujuan yang cocok (atau peluang akuisisi). */
+  link: { state: "linked" | "ambiguous"; reason: "MULTIPLE_CANDIDATES" | "ORDER_TAKEN" | null; reason_text: string | null; candidates: string[] } | null;
+  /** Hanya nilai baris produk tujuan pada order hasil (uang yang benar-benar dibayar). null bila belum tertaut. */
+  actual_value: string | null;
 }
 export interface TaskLite {
   id: string;
