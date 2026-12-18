@@ -139,7 +139,7 @@ describe("keluaran komponen", () => {
     const html = renderToStaticMarkup(
       createElement(MetricCard, { label: "Omzet lunas", icon: null, hue: "#09866c", value: "Rp1.000", spark: [1, 2, 3], sparkInfo: ["2026-12-13", "2026-12-14", "2026-12-15"].map((d) => infos.get(d)) }),
     );
-    expect(html).toMatch(/Grafik mini: 1 hari berstatus sementara/);
+    expect(html).toMatch(/Grafik mini: 1 hari belum final, hari berjalan belum tutup/);
     expect(html).toContain("stroke-dasharray");
   });
 });

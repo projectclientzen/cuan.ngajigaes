@@ -1,7 +1,7 @@
 import { ArrowDownRight, ArrowUpRight, CircleDashed, Clock, Minus } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { POINT_STATUS_LABEL, type PointInfo, type PointStatus } from "@/domain/data-status";
+import { type PointInfo, type PointStatus } from "@/domain/data-status";
 import type { DataState } from "@/types/api";
 import { Sparkline } from "../Sparkline/Sparkline";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
@@ -71,7 +71,7 @@ export function MetricCard({
         {!unavailable ? <Sparkline values={spark ?? []} status={sparkStatus} color={hue} /> : null}
         {!unavailable && worst ? (
           <VisuallyHidden>
-            . Grafik mini: {nonFinal.length} hari berstatus {POINT_STATUS_LABEL[worst].toLowerCase()} ({nonFinal[nonFinal.length - 1]!.reason.toLowerCase()}).
+            . Grafik mini: {nonFinal.length} hari belum final, {nonFinal[nonFinal.length - 1]!.reason.toLowerCase()}.
           </VisuallyHidden>
         ) : null}
       </span>
