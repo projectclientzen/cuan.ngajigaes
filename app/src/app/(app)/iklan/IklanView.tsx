@@ -8,6 +8,7 @@ import type { AdInsightRow, AdLevel, AdsInsightsResponse } from "@/types/api";
 import { useApi } from "@/features/api";
 import { DEFAULT_FROM, DEFAULT_TO } from "@/features/constants";
 import { CsvImportPanel } from "@/features/ads/CsvImport";
+import { ReconciliationPanel, ReconStatusRows } from "@/features/ads/Reconciliation";
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
@@ -120,6 +121,7 @@ export function IklanView() {
                 value={<StatusBadge tone={sync.period.complete ? "green" : "gray"}>{sync.period.complete ? "Lengkap" : "Belum diambil"}</StatusBadge>}
               />
               <Row label="Sinkron lengkap terakhir" value={sync.last_complete_at ? `${fmtTime(sync.last_complete_at)} WIB` : "—"} />
+              <ReconStatusRows reconciliation={data.reconciliation} fullReport={data.full_report} />
               {sync.csv_recovery_active ? <Row label="Sumber cadangan" sub="Sebagian hari berasal dari impor CSV yang disetujui pemilik" value={<StatusBadge tone="amber">CSV aktif</StatusBadge>} /> : null}
               {sync.open_discrepancies > 0 ? <Row label="Selisih terbuka" sub="Baris lama tidak ada pada respons baru; tidak diubah jadi nol" value={<StatusBadge tone="amber">{num(sync.open_discrepancies)}</StatusBadge>} /> : null}
               {data.recommendations.reasons.length > 0 ? (
@@ -129,6 +131,12 @@ export function IklanView() {
               ) : null}
             </Panel>
           ) : null}
+          {!sync && data.reconciliation ? (
+            <Panel title="Status laporan Meta" className={styles.panel} aria-label="Status laporan Meta">
+              <ReconStatusRows reconciliation={data.reconciliation} fullReport={data.full_report} />
+            </Panel>
+          ) : null}
+          {data.reconciliation ? <ReconciliationPanel className={styles.panel} /> : null}
           {sync ? <CsvImportPanel className={styles.panel} /> : null}
           {sync ? <Tabs label="Tingkat laporan" items={LEVELS.map((l) => ({ value: l.value, label: l.label, href: tabHref(l.value) }))} value={level} className={styles.levelTabs} /> : null}
           <Panel

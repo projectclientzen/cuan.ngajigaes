@@ -453,4 +453,13 @@ const pgStore: ReconStore = {
   },
 };
 
+/** Hanya demo: kosongkan rekonsiliasi toko simulasi. */
+export async function resetReconDemo(storeId: string): Promise<void> {
+  const st = await demoState(storeId);
+  if (st.reconciliations.length === 0) return;
+  st.reconciliations = [];
+  st.counter++;
+  publishFixtureChange("source");
+}
+
 export const getReconStore = (ctx: AuthContext): ReconStore => (ctx.storeUuid ? pgStore : demoStore);
