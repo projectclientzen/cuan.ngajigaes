@@ -8,6 +8,7 @@ import type { AdInsightRow, AdLevel, AdsInsightsResponse } from "@/types/api";
 import { useApi } from "@/features/api";
 import { DEFAULT_FROM, DEFAULT_TO } from "@/features/constants";
 import { CsvImportPanel } from "@/features/ads/CsvImport";
+import { DailySpend } from "@/features/ads/DailySpend";
 import { ReconciliationPanel, ReconStatusRows } from "@/features/ads/Reconciliation";
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
@@ -104,6 +105,7 @@ export function IklanView() {
               { label: "ROAS internal", value: data.summary.roas === null ? null : mult(data.summary.roas), note: "Omzet teratribusi ÷ belanja" },
             ]}
           />
+          <DailySpend data={data} from={from} to={to} className={styles.panel} />
           {sync ? (
             <Panel title="Status sinkron Meta" className={styles.panel} aria-label="Status sinkron Meta">
               <Row

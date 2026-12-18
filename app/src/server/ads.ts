@@ -1,6 +1,6 @@
 import { fullReport } from "@/domain/rekonsiliasi";
 import { adApiId, adPeriodStats, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
-import { clampToData, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
+import { clampToData, dailySeries, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
   AdDetailResponse,
   AdEvaluation,
@@ -235,6 +235,9 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
     attribution: attributionBreakdown(ds.orders, p.range),
     reconciliation,
     full_report,
+    daily: ctxCan(ctx, "ads.read")
+      ? dailySeries(ds.orders, ds.insights, ds.finance, { from: (prev ?? p.range).from, to: p.range.to }).map(({ date, summary }) => ({ date, spend: money(summary.spend) }))
+      : null,
   };
 }
 

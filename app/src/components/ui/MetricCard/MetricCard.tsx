@@ -1,6 +1,7 @@
 import { ArrowDownRight, ArrowUpRight, CircleDashed, Clock, Minus } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
+import { POINT_STATUS_LABEL, type PointInfo, type PointStatus } from "@/domain/data-status";
 import type { DataState } from "@/types/api";
 import { Sparkline } from "../Sparkline/Sparkline";
 import { StatusBadge } from "../StatusBadge/StatusBadge";
@@ -25,6 +26,8 @@ export interface MetricCardProps {
   reason?: string;
   /** Deret nilai untuk grafik mini. */
   spark?: readonly (number | null)[];
+  /** F16: status tiap titik spark (sejajar). Titik sementara/parsial digambar putus-putus dan dijelaskan lewat teks. */
+  sparkInfo?: readonly (PointInfo | undefined)[];
   href?: string;
   onClick?: () => void;
   className?: string;
@@ -41,10 +44,14 @@ export function MetricCard({
   kind = "benefit",
   reason,
   spark,
+  sparkInfo,
   href,
   onClick,
   className,
 }: MetricCardProps) {
+  const sparkStatus: PointStatus[] | undefined = sparkInfo?.map((x) => x?.status ?? "final");
+  const nonFinal = sparkInfo?.filter((x): x is PointInfo => !!x && x.status !== "final") ?? [];
+  const worst: PointStatus | null = nonFinal.some((x) => x.status === "partial") ? "partial" : nonFinal.length > 0 ? "provisional" : null;
   const unavailable = value == null || state === "unavailable";
   const size = value ? valueSize(value) : "md";
   const cls = [styles.card, styles[size], unavailable ? styles.unavailable : "", className ?? ""].filter(Boolean).join(" ");
@@ -61,7 +68,12 @@ export function MetricCard({
       <span className={styles.value}>{unavailable ? "Belum tersedia" : value}</span>
       <span className={styles.foot}>
         <Foot state={state} unavailable={unavailable} delta={delta} kind={kind} reason={reason} />
-        {!unavailable ? <Sparkline values={spark ?? []} color={hue} /> : null}
+        {!unavailable ? <Sparkline values={spark ?? []} status={sparkStatus} color={hue} /> : null}
+        {!unavailable && worst ? (
+          <VisuallyHidden>
+            . Grafik mini: {nonFinal.length} hari berstatus {POINT_STATUS_LABEL[worst].toLowerCase()} ({nonFinal[nonFinal.length - 1]!.reason.toLowerCase()}).
+          </VisuallyHidden>
+        ) : null}
       </span>
     </>
   );

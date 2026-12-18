@@ -368,6 +368,12 @@ export interface AdsAttribution {
   whatsapp_assisted_revenue: Money;
 }
 
+/** Belanja iklan per hari untuk grafik (periode ini dan pembanding digabung, urut naik). null untuk peran tanpa ads.read. */
+export interface AdsDailyPoint {
+  date: IsoDate;
+  spend: Money;
+}
+
 export interface AdsInsightsResponse extends Envelope {
   level: AdLevel;
   summary: AdsSummary;
@@ -387,6 +393,8 @@ export interface AdsInsightsResponse extends Envelope {
   reconciliation?: ReconSummary | null;
   /** Label "laporan lengkap" hanya bila sinkron lengkap, tidak tertahan dan rekonsiliasi cocok. */
   full_report?: FullReportInfo | null;
+  /** Belanja harian untuk grafik tren (F16). */
+  daily?: AdsDailyPoint[] | null;
 }
 
 export type AdPreviousStats = Pick<

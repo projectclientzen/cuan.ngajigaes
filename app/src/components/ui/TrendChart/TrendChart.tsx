@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { POINT_STATUS_LABEL, statusNotes, type PointStatus } from "@/domain/data-status";
 import { smoothPath, isNum, type Pt } from "../Sparkline/curve";
 import { VisuallyHidden } from "../VisuallyHidden/VisuallyHidden";
 import {
@@ -12,6 +13,9 @@ import {
   tickPlan,
   tickStepFor,
   visibleTicks,
+  isNonFinal,
+  statusBlocks,
+  styledSegments,
   toRuns,
   yPercent,
   type ChartFormat,
@@ -46,6 +50,8 @@ export function TrendChart({
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [showTable, setShowTable] = useState(false);
   const n = points.length;
+  const kinds = new Set<PointStatus>(points.map((p) => p.info?.status ?? "final"));
+  const notes = statusNotes(points.map((p) => ({ date: p.date, info: p.info })));
   return (
     <div className={[styles.root, className ?? ""].filter(Boolean).join(" ")}>
       <div className={styles.legendRow}>
@@ -58,6 +64,18 @@ export function TrendChart({
             <i className={`${styles.swatch} ${styles.swatchPrev}`} aria-hidden="true" />
             {previousLabel}
           </span>
+          {kinds.has("provisional") ? (
+            <span className={styles.legendItem}>
+              <i className={`${styles.swatch} ${styles.swatchProv}`} aria-hidden="true" />
+              Sementara
+            </span>
+          ) : null}
+          {kinds.has("partial") ? (
+            <span className={styles.legendItem}>
+              <i className={`${styles.swatch} ${styles.swatchPart}`} aria-hidden="true" />
+              Parsial
+            </span>
+          ) : null}
         </div>
         {n > 0 ? (
           <button
@@ -82,6 +100,11 @@ export function TrendChart({
           <Plot uid={uid} points={points} format={format} metricLabel={metricLabel} currentLabel={currentLabel} previousLabel={previousLabel} />
         )}
       </div>
+      {notes.length > 0 ? (
+        <p className={styles.statusNote} role="note" data-testid="chart-status-note">
+          {notes.join(". ")}.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -129,6 +152,8 @@ function Plot({
 
   const curRuns = toRuns(cur);
   const prevRuns = toRuns(prev);
+  const status = useMemo(() => points.map((p) => p.info?.status ?? ("final" as PointStatus)), [points]);
+  const blocks = useMemo(() => statusBlocks(status), [status]);
   const toPts = (vals: (number | null)[], s: number, e: number): Pt[] =>
     vals.slice(s, e + 1).map((v, k) => [(s + k) * dx, yOf(v as number)] as Pt);
 
@@ -174,6 +199,14 @@ function Plot({
             <span>{formatAxis(v, format)}</span>
           </div>
         ))}
+        {blocks.map((b) => (
+          <div
+            key={`b${b.start}`}
+            className={`${styles.band} ${b.status === "partial" ? styles.bandPartial : styles.bandProv}`}
+            style={{ left: `${(100 * Math.max(0, b.start - 0.5)) / (n - 1)}%`, width: `${(100 * (Math.min(n - 1, b.end + 0.5) - Math.max(0, b.start - 0.5))) / (n - 1)}%` }}
+            aria-hidden="true"
+          />
+        ))}
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
           <defs>
             <linearGradient id={`${uid}-fill`} x2="0" y2="1">
@@ -205,15 +238,17 @@ function Plot({
             ))}
           {curRuns
             .filter((r) => r.end > r.start)
-            .map((r) => (
+            .flatMap((r) => styledSegments(r, status))
+            .map((g) => (
               <path
-                key={`c${r.start}`}
-                d={smoothPath(toPts(cur, r.start, r.end))}
+                key={`c${g.start}-${g.style}`}
+                d={smoothPath(toPts(cur, g.start, g.end))}
                 fill="none"
                 stroke={CUR}
                 strokeWidth="2.7"
                 strokeLinejoin="round"
-                strokeLinecap="round"
+                strokeLinecap={g.style === "final" ? "round" : "butt"}
+                strokeDasharray={g.style === "provisional" ? "7 5" : g.style === "partial" ? "2 5" : undefined}
                 vectorEffect="non-scaling-stroke"
               />
             ))}
@@ -234,12 +269,12 @@ function Plot({
                 btns.current[i] = el;
               }}
               type="button"
-              className={[styles.point, isActive ? styles.active : "", i === lastIdx ? styles.last : "", solo ? styles.solo : ""]
+              className={[styles.point, isActive ? styles.active : "", i === lastIdx ? styles.last : "", solo ? styles.solo : "", isNonFinal(p) ? styles.nonfinal : ""]
                 .filter(Boolean)
                 .join(" ")}
               style={style}
               tabIndex={i === tabbable ? 0 : -1}
-              aria-label={`${shortDate(p.date)}, ${formatPointValue(v, format)}. ${shortDate(p.previousDate)} periode sebelumnya, ${formatPointValue(p.previousValue, format)}`}
+              aria-label={`${shortDate(p.date)}, ${formatPointValue(v, format)}${isNonFinal(p) ? ` (data ${POINT_STATUS_LABEL[p.info!.status].toLowerCase()}: ${p.info!.reason})` : ""}. ${shortDate(p.previousDate)} periode sebelumnya, ${formatPointValue(p.previousValue, format)}`}
               onMouseEnter={() => setActive(i)}
               onMouseLeave={(e) => {
                 if (document.activeElement !== e.currentTarget) setActive(null);
@@ -264,6 +299,12 @@ function Plot({
                       {shortDate(p.previousDate)} · {formatPointValue(p.previousValue, format)}
                     </span>
                   </span>
+                  {isNonFinal(p) ? (
+                    <span className={styles.tipRow}>
+                      <b>{POINT_STATUS_LABEL[p.info!.status]}</b>
+                      <span>{p.info!.reason}</span>
+                    </span>
+                  ) : null}
                 </span>
               ) : null}
             </button>
@@ -283,7 +324,8 @@ function Plot({
         )}
       </div>
       <VisuallyHidden>
-        {currentLabel} garis hijau, {previousLabel} garis putus-putus abu-abu. Gunakan tombol Lihat tabel untuk data lengkap.
+        {currentLabel} garis hijau, {previousLabel} garis putus-putus abu-abu.
+        {status.some((x) => x !== "final") ? " Bagian garis hijau yang putus-putus adalah data sementara atau parsial; rinciannya ada di catatan di bawah grafik dan kolom Status pada tabel." : ""} Gunakan tombol Lihat tabel untuk data lengkap.
       </VisuallyHidden>
     </div>
   );
@@ -301,8 +343,8 @@ function PairBars({
   previousLabel: string;
 }) {
   const items = [
-    { v: point.previousValue, date: point.previousDate, label: previousLabel, color: "#adc1bf" },
-    { v: point.value, date: point.date, label: currentLabel, color: "#07836b" },
+    { v: point.previousValue, date: point.previousDate, label: previousLabel, color: "#adc1bf", info: undefined },
+    { v: point.value, date: point.date, label: currentLabel, color: "#07836b", info: point.info },
   ];
   const top = Math.max(1, ...items.map((i) => (isNum(i.v) ? Math.abs(i.v) : 0)));
   return (
@@ -311,13 +353,18 @@ function PairBars({
         <div key={it.label}>
           <b>{formatPointValue(it.v, format)}</b>
           <span
-            className={styles.bar}
+            className={`${styles.bar} ${isNonFinal({ info: it.info }) ? styles.barNonFinal : ""}`}
             style={{ height: isNum(it.v) ? Math.max(4, (145 * Math.abs(it.v)) / top) : 4, background: it.color, opacity: isNum(it.v) ? 1 : 0.4 }}
             aria-hidden="true"
           />
           <span className={styles.pairDate}>
             {longDate(it.date)}
             <small>{it.label}</small>
+            {isNonFinal({ info: it.info }) ? (
+              <small className={styles.pairStatus}>
+                {POINT_STATUS_LABEL[it.info!.status]}: {it.info!.reason}
+              </small>
+            ) : null}
           </span>
         </div>
       ))}
@@ -338,6 +385,7 @@ function TrendTable({
   currentLabel: string;
   previousLabel: string;
 }) {
+  const withStatus = points.some(isNonFinal);
   return (
     <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`Tabel tren ${metricLabel}`}>
       <table className={styles.table}>
@@ -352,6 +400,7 @@ function TrendTable({
             <th scope="col" className={styles.num}>
               {previousLabel}
             </th>
+            {withStatus ? <th scope="col">Status</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -361,6 +410,7 @@ function TrendTable({
               <td className={styles.num}>{formatPointValue(p.value, format)}</td>
               <td>{longDate(p.previousDate)}</td>
               <td className={styles.num}>{formatPointValue(p.previousValue, format)}</td>
+              {withStatus ? <td>{isNonFinal(p) ? `${POINT_STATUS_LABEL[p.info!.status]}: ${p.info!.reason}` : "Final"}</td> : null}
             </tr>
           ))}
         </tbody>
