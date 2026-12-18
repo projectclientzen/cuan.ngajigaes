@@ -16,5 +16,5 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       </>
     );
   }
-  return <ContactDetailView id={(await params).id} canWrite={permissions.includes("crm.write")} />;
+  return <ContactDetailView id={(await params).id} canWrite={permissions.includes("crm.write")} canPrivacy={permissions.includes("privacy.manage")} />;
 }

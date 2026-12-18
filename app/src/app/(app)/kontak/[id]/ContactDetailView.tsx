@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, Plus, X } from "lucide-react";
+import { ArrowLeft, Ban, Plus, ShieldAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Button, Dialog, EmptyState, Notice, Panel, Skeleton, StatusBadge, useToast } from "@/components/ui";
@@ -14,10 +14,11 @@ import type { ContactDetail, CrmOptions, DealRow } from "@/types/crm";
 
 const MANUAL = ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "kandidat", "siap_ditawari", "ditawari", "berminat", "hilang"];
 
-export function ContactDetailView({ id, canWrite }: { id: string; canWrite: boolean }) {
+export function ContactDetailView({ id, canWrite, canPrivacy = false }: { id: string; canWrite: boolean; canPrivacy?: boolean }) {
   const { data, error, loading, reload } = useApi<ContactDetail>(`/api/v1/contacts/${id}`, { revalidateOn: ["contact", "order", "payment", "pipeline"] });
   const toast = useToast();
   const [stop, setStop] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [moving, setMoving] = useState<DealRow | null>(null);
   const [tag, setTag] = useState("");
@@ -210,6 +211,13 @@ export function ContactDetailView({ id, canWrite }: { id: string; canWrite: bool
                 </Button>
               </div>
             ) : null}
+            {canPrivacy ? (
+              <div style={{ marginTop: 8 }}>
+                <Button icon={<ShieldAlert size={16} aria-hidden="true" />} onClick={() => setPrivacy(true)} data-testid="btn-data-pribadi">
+                  Koreksi atau hapus data
+                </Button>
+              </div>
+            ) : null}
             <h3 style={{ marginTop: 18, fontSize: 14 }}>Histori persetujuan</h3>
             <ul className={styles.list}>
               {data.consent.history.length === 0 ? <li><small>Belum ada bukti izin. Nomor tanpa bukti tidak masuk antrean otomatis.</small></li> : null}
@@ -296,6 +304,7 @@ export function ContactDetailView({ id, canWrite }: { id: string; canWrite: bool
       </div>
 
       <StopDialog id={id} open={stop} onClose={() => setStop(false)} onDone={() => { setStop(false); toast.show("Pesan dihentikan. Izin promosi dicabut."); reload(); }} />
+      {canPrivacy ? <PrivacyDialog id={id} open={privacy} onClose={() => setPrivacy(false)} onDone={(erased) => { setPrivacy(false); toast.show(erased ? "Data pelanggan dihapus. Angka keuangan dan bukti opt-out tetap disimpan." : "Data pelanggan dikoreksi."); reload(); }} /> : null}
       <TaskDialog id={id} open={taskOpen} onClose={() => setTaskOpen(false)} onDone={() => { setTaskOpen(false); toast.show("Tugas dibuat"); reload(); }} />
       {moving ? <StageDialog deal={moving} onClose={() => setMoving(null)} onDone={() => { setMoving(null); toast.show("Tahap peluang diperbarui"); reload(); }} /> : null}
     </>
@@ -351,6 +360,77 @@ function StopDialog({ id, open, onClose, onDone }: { id: string; open: boolean; 
           <Button onClick={onClose}>Batal</Button>
           <Button type="submit" variant="primary" tone="danger" disabled={busy || reason.trim().length < 3}>
             {busy ? "Menghentikan…" : "Hentikan pesan"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function PrivacyDialog({ id, open, onClose, onDone }: { id: string; open: boolean; onClose: () => void; onDone: (erased: boolean) => void }) {
+  const [kind, setKind] = useState<"correct" | "erase">("correct");
+  const [name, setName] = useState("");
+  const [reason, setReason] = useState("");
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const valid = reason.trim().length >= 10 && (kind === "correct" ? name.trim().length > 0 : sure);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !valid) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await mutate("/api/v1/privacy/requests", "POST", kind === "correct" ? { contact_id: id, kind, reason: reason.trim(), display_name: name.trim() } : { contact_id: id, kind, reason: reason.trim() });
+      setReason("");
+      setName("");
+      setSure(false);
+      onDone(kind === "erase");
+    } catch (x) {
+      setErr((x as MutationError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open={open} onClose={onClose} title="Koreksi atau hapus data pelanggan">
+      <form onSubmit={submit}>
+        <label className={styles.field}>
+          Tindakan
+          <select value={kind} onChange={(e) => setKind(e.target.value as "correct" | "erase")}>
+            <option value="correct">Koreksi nama</option>
+            <option value="erase">Hapus data pribadi pelanggan</option>
+          </select>
+        </label>
+        {kind === "correct" ? (
+          <label className={styles.field}>
+            Nama yang benar
+            <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} required />
+          </label>
+        ) : (
+          <>
+            <p>Nama, nomor, email, catatan tugas, alasan, dan isi event mentah pelanggan ini dikosongkan. Order dan angka keuangan, riwayat izin, serta blokir nomor opt-out tetap disimpan. Tidak bisa dibatalkan.</p>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 13 }}>
+              <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+              Saya paham penghapusan ini tidak bisa dibatalkan
+            </label>
+          </>
+        )}
+        <label className={styles.field}>
+          Alasan (minimal 10 karakter, tanpa nomor atau data pribadi)
+          <textarea required minLength={10} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Mis. permintaan pelanggan lewat email, tanggal 17 Desember" />
+        </label>
+        {err ? (
+          <div style={{ marginTop: 12 }}>
+            <Notice tone="red" live>
+              {err}
+            </Notice>
+          </div>
+        ) : null}
+        <div className={styles.actions}>
+          <Button onClick={onClose}>Batal</Button>
+          <Button type="submit" variant="primary" tone={kind === "erase" ? "danger" : undefined} disabled={busy || !valid}>
+            {busy ? "Memproses…" : kind === "erase" ? "Hapus data" : "Simpan koreksi"}
           </Button>
         </div>
       </form>

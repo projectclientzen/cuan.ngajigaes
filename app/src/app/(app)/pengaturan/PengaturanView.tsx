@@ -10,6 +10,7 @@ import type { IntegrationsResponse, MeResponse, SourceKey, SourceState } from "@
 import { ApiRequestError, apiFetch, useApi } from "@/features/api";
 import { LoadError } from "@/features/ui";
 import { AlertPanel } from "./AlertPanel";
+import { DataRequestsPanel, RetentionPanel } from "./PrivacyPanel";
 import styles from "./pengaturan.module.css";
 
 const STATUS: Record<SourceState, { label: string; tone: BadgeTone }> = {
@@ -34,6 +35,8 @@ export function PengaturanView() {
   const stale = data?.integrations.find((i) => i.key === "meta")?.status === "stale";
   const canControl = data?.permissions.includes("demo.control") ?? false;
   const canWrite = data?.permissions.includes("settings.write") ?? false;
+  const canManagePrivacy = data?.permissions.includes("privacy.manage") ?? false;
+  const canReadSettings = data?.permissions.includes("settings.read") ?? false;
 
   async function toggle() {
     setBusy(true);
@@ -90,6 +93,8 @@ export function PengaturanView() {
             </Panel>
           )}
           <AlertPanel canWrite={canWrite} />
+          {canReadSettings ? <RetentionPanel canManage={canManagePrivacy} /> : null}
+          {canReadSettings ? <DataRequestsPanel /> : null}
           </div>
           <div className={styles.col}>
           {!me.data ? (
