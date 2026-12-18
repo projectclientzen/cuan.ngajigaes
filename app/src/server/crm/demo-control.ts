@@ -17,10 +17,18 @@ export const demoSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("advance"), minutes: z.number().int().min(1).max(60 * 24 * 60) }),
   z.object({ action: z.literal("set_clock"), at: z.string().datetime({ offset: true }) }),
   z.object({ action: z.literal("reset_clock") }),
+  // Demo U07: kontak membeli produk tujuan penawaran (order lunas pada jam virtual); count 2 membuat kandidat ganda.
+  z.object({ action: z.literal("simulate_order"), deal_id: z.string().uuid(), count: z.number().int().min(1).max(3).default(1) }),
 ]);
 
 export async function crmDemoControl(ctx: AuthContext, input: z.output<typeof demoSchema>) {
   if (getEnv().mode === "live") throw new CrmError(404, "NOT_FOUND", "Tidak ditemukan.");
+  if (input.action === "simulate_order") {
+    if (ctx.storeUuid) throw new CrmError(422, "DEMO_ONLY", "Simulasi pembelian hanya tersedia di mode demo. Di mode uji, order masuk dari data transaksi.");
+    const orders = demo.simulateOfferOrders(input.deal_id, input.count);
+    const r = demo.demoControl({ action: "tick" });
+    return { ...r, orders };
+  }
   if (!ctx.storeUuid) {
     const r = demo.demoControl(input);
     await afterDemoTick(); // P6: pesan alur diantrekan dan dikirim lewat pengendali (transport perekam)
