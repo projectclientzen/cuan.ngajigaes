@@ -11,6 +11,10 @@ import "./scalev";
 import "./woowa";
 import { scheduleMetaJobs } from "./meta";
 import { scheduleOpsJobs, startHeartbeat } from "./ops";
+import { ensureRetentionScheduled, registerLiveRetention } from "./live-retention";
+
+// Retensi change_outbox (live/SSE): handler harian; jadwal pertama dipastikan saat worker mulai, berikutnya dijadwalkan sendiri.
+registerLiveRetention(registerHandler);
 
 // API publik tetap: registerHandler/JobHandler/QUEUES diekspor dari sini.
 export { registerHandler, QUEUES };
@@ -57,6 +61,7 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   let lastSchedule = 0;
   let lastOps = 0;
   const stopBeat = startHeartbeat("worker");
+  await ensureRetentionScheduled().catch((e) => console.error("[worker] jadwal retensi live gagal:", safeErrorMessage(e)));
   const loop = (async () => {
     while (!stop) {
       // Penjadwal Meta: mati bila META_SYNC_ENABLED=false; antre per slot waktu (idempoten).

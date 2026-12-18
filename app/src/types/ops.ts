@@ -77,3 +77,15 @@ export interface DataRequestDto {
   reason: string;
   summary: Record<string, number | string>;
 }
+
+export interface DataRequestResult {
+  ok: true;
+  kind: "erase" | "correct";
+  contact_id: string;
+  /** true bila kontak sudah dihapus sebelumnya (permintaan diulang tidak mengubah apa pun). */
+  already: boolean;
+  summary: Record<string, number | string>;
+}
+export interface DataRequestsResponse {
+  items: DataRequestDto[];
+}
