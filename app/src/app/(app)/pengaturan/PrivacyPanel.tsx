@@ -57,10 +57,10 @@ export function RetentionPanel({ canManage }: { canManage: boolean }) {
           <Row
             key={i.kind}
             label={`${i.label} · ${i.action === "hapus" ? "dihapus" : "disamarkan"}`}
-            sub={`${i.what}${hit !== undefined ? ` Akan terkena sekarang: ${hit}.` : ""}${i.last_run_at ? ` Terakhir jalan ${fmtDateTime(i.last_run_at)} WIB (${i.last_run_count ?? 0}).` : ""}`}
+            sub={`${i.what}${hit !== undefined ? ` Akan terkena sekarang: ${hit}.` : ""}${i.last_run_at ? ` Terakhir jalan ${fmtDateTime(i.last_run_at)} (${i.last_run_count ?? 0}).` : ""}`}
             value={
               <>
-                <b data-testid={`retensi-${i.kind}`}>{daysLabel(i.days)}</b>
+                <b data-testid={`retensi-${i.kind}`} style={{ whiteSpace: "nowrap" }}>{daysLabel(i.days)}</b>
                 {i.days !== i.proposed_days ? <small> (usulan {daysLabel(i.proposed_days)})</small> : null}
               </>
             }
@@ -175,7 +175,7 @@ export function DataRequestsPanel() {
             <Row
               key={x.id}
               label={`${x.kind === "erase" ? "Hapus data" : "Koreksi data"} · ${x.reason}`}
-              sub={`${fmtDateTime(x.at)} WIB${x.by ? ` · ${x.by}` : ""}${Object.keys(x.summary).length ? ` · ${Object.entries(x.summary).filter(([, v]) => Number(v) > 0).map(([k, v]) => `${v} ${SUMMARY_LABEL[k] ?? k}`).join(", ")}` : ""}`}
+              sub={`${fmtDateTime(x.at)}${x.by ? ` · ${x.by}` : ""}${Object.keys(x.summary).length ? ` · ${Object.entries(x.summary).filter(([, v]) => Number(v) > 0).map(([k, v]) => `${v} ${SUMMARY_LABEL[k] ?? k}`).join(", ")}` : ""}`}
               value={<StatusBadge tone={x.kind === "erase" ? "amber" : "gray"}>{x.kind === "erase" ? "Dihapus" : "Dikoreksi"}</StatusBadge>}
             />
           ))}

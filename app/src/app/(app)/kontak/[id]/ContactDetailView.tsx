@@ -411,7 +411,7 @@ function PrivacyDialog({ id, open, onClose, onDone }: { id: string; open: boolea
           <>
             <p>Nama, nomor, email, catatan tugas, alasan, dan isi event mentah pelanggan ini dikosongkan. Order dan angka keuangan, riwayat izin, serta blokir nomor opt-out tetap disimpan. Tidak bisa dibatalkan.</p>
             <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 13 }}>
-              <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+              <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} style={{ width: 18, height: 18, flex: "none", margin: 0 }} />
               Saya paham penghapusan ini tidak bisa dibatalkan
             </label>
           </>
@@ -429,7 +429,7 @@ function PrivacyDialog({ id, open, onClose, onDone }: { id: string; open: boolea
         ) : null}
         <div className={styles.actions}>
           <Button onClick={onClose}>Batal</Button>
-          <Button type="submit" variant="primary" tone={kind === "erase" ? "danger" : undefined} disabled={busy || !valid}>
+          <Button type="submit" variant={kind === "erase" ? undefined : "primary"} tone={kind === "erase" ? "danger" : undefined} disabled={busy || !valid}>
             {busy ? "Memproses…" : kind === "erase" ? "Hapus data" : "Simpan koreksi"}
           </Button>
         </div>

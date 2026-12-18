@@ -67,7 +67,7 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
       <Row
         label="Evaluasi terakhir"
         sub={d.evaluator === "demo" ? "Demo: dievaluasi saat halaman dibuka" : `Worker, tiap ${minutesLabel(d.config.eval_every_minutes)}`}
-        value={d.last_evaluated_at ? `${fmtDateTime(d.last_evaluated_at)} WIB` : "Belum pernah"}
+        value={d.last_evaluated_at ? `${fmtDateTime(d.last_evaluated_at)}` : "Belum pernah"}
       />
 
       <h3 style={{ margin: "18px 0 4px", fontSize: 14 }}>Alarm aktif</h3>
@@ -81,7 +81,7 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
             <Row
               key={a.key}
               label={`${AREA_LABEL[a.area]} · ${a.title}`}
-              sub={`${a.detail} · sejak ${fmtDateTime(a.first_seen_at)} WIB · terkirim ${a.notify_count}x`}
+              sub={`${a.detail} · sejak ${fmtDateTime(a.first_seen_at)} · terkirim ${a.notify_count}x`}
               value={<StatusBadge tone={SEV_TONE[a.severity]}>{SEVERITY_LABEL[a.severity]}</StatusBadge>}
             />
           ))}
@@ -97,7 +97,7 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
             <Row
               key={h.id}
               label={`${KIND[h.kind]} · ${AREA_LABEL[h.area]} · ${h.title}`}
-              sub={`${fmtDateTime(h.at)} WIB · ${CHANNEL_LABEL[h.channel]}${h.error ? ` · ${h.error}` : ""}`}
+              sub={`${fmtDateTime(h.at)} · ${CHANNEL_LABEL[h.channel]}${h.error ? ` · ${h.error}` : ""}`}
               value={<StatusBadge tone={DELIVERY[h.delivery].tone}>{DELIVERY[h.delivery].label}</StatusBadge>}
             />
           ))}

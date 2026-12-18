@@ -12,6 +12,8 @@ export interface PanelProps {
   height?: "trend";
   /** Wajib bila tidak ada `title` namun panel perlu menjadi region. */
   "aria-label"?: string;
+  /** Penanda untuk uji e2e. */
+  "data-testid"?: string;
   className?: string;
   style?: CSSProperties;
   children?: ReactNode;
@@ -30,6 +32,7 @@ export function Panel({ title, action, pad = false, height, className, style, ch
       style={style}
       aria-labelledby={hasTitle ? id : undefined}
       aria-label={hasTitle ? undefined : rest["aria-label"]}
+      data-testid={rest["data-testid"]}
     >
       {hasTitle ? <PanelHeader title={title} headingId={id} action={action} inset={!pad} /> : null}
       {children}
