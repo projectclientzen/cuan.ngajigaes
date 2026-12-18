@@ -196,5 +196,5 @@ Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 mi
 - Tidak ada VPS, domain, TLS, reverse proxy atau penyimpanan backup di luar VPS yang diuji. Konfigurasi bagian 3 dan jadwal bagian 4 adalah rancangan.
 - Kanal alarm aktif ke pemilik belum ada (bagian 5).
 - Tidak ada uji kapasitas VPS. Uji beban lokal ada di [bukti-perf](bukti-perf/README.md) dan bukan janji kapasitas.
-- Retensi data pribadi per jenis data (PRD 18) belum ditetapkan bersama pemilik; ada pembersihan event live (`workers/live-retention.ts`) tetapi bukan kebijakan retensi lengkap.
+- Retensi data pribadi per jenis data (PRD 18) belum ditetapkan bersama pemilik; ada kode pembersihan event live (`workers/live-retention.ts`) tetapi belum didaftarkan ke worker dan bukan kebijakan retensi lengkap.
 - Arsip WAL/PITR tidak disiapkan; kehilangan data maksimum adalah interval backup.
