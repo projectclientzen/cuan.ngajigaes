@@ -1,0 +1,200 @@
+# Operasi NgajiGaes: staging, TLS, SSE, backup, pemantauan, pemulihan, rollback
+
+Dokumen ini untuk orang yang memasang aplikasi di VPS. Hanya bagian yang bertanda **teruji lokal** sudah dijalankan; sisanya adalah rancangan yang **belum diuji di VPS atau proksi nyata**. Tidak ada deployment, DNS atau akun asli yang dibuat dalam pekerjaan P7. Status kesiapan ada di [KESIAPAN.md](KESIAPAN.md).
+
+## 1. Lingkungan dan pemisahan staging
+
+| | Staging | Produksi |
+|---|---|---|
+| Tujuan | uji penerimaan, latihan pemulihan, uji konektor dengan akun uji | pemakaian tim |
+| `APP_MODE` | `test` (data sintetis dari `db:seed:test`) | `live` |
+| PostgreSQL | instance atau database sendiri (`ngajigaes_staging`) | instance sendiri, backup di luar VPS |
+| Domain dan TLS | subdomain sendiri (mis. `staging.<domain>`), sertifikat sendiri | domain produksi |
+| `SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY` | nilai berbeda | nilai berbeda, tidak pernah disalin ke staging |
+| Rahasia konektor (token Meta, rahasia webhook Scalev, sesi WooWa) | hanya akun uji | akun asli, disimpan sebagai `secret_ref` di server |
+| `CONNECTORS_ENABLED` | `false` sampai validasi Hermes/WooWa/Scalev | `true` hanya setelah izin pemilik per sumber |
+| `WOOWA_SEND_ENABLED` | `false` | `false` sampai mandat, nomor uji dan persetujuan eksplisit |
+| `META_SYNC_ENABLED` | `false` kecuali akun uji disetujui | `true` setelah H01–H10 lulus |
+
+Aturan keras: data produksi tidak pernah dipulihkan ke staging tanpa anonimisasi; token produksi tidak pernah ada di staging; `APP_MODE=live` menolak jalan tanpa konfigurasi wajib dan tidak pernah jatuh ke demo (diuji di `tests/unit/env.test.ts`). Akun demo tidak dipakai di produksi.
+
+## 2. Proses yang berjalan
+
+| Proses | Perintah | Catatan |
+|---|---|---|
+| Web | `npm run build` lalu `next start -H 127.0.0.1 -p 3100` | Hanya loopback. Selalu di belakang reverse proxy. |
+| Worker utama | `npm run worker` | Antrean inbox, outbox, rekonsiliasi Scalev, penjadwal Meta (jika `META_SYNC_ENABLED`), pascapembelian. |
+| Worker CRM | `npm run worker:crm` | Timer alur, pemicu dan pengiriman pesan alur ke antrean. |
+| Worker WooWa | `npm run worker:woowa` | Pengendali pengiriman. Tetap menolak kirim selama `WOOWA_SEND_ENABLED=false`. |
+| PostgreSQL | layanan sistem | Versi 14 atau lebih baru. Diuji lokal dengan 16. |
+
+Contoh unit systemd (satu per proses; sesuaikan jalur, pengguna tanpa hak istimewa, `EnvironmentFile` di luar repositori dengan mode 0600):
+
+```ini
+[Unit]
+Description=NgajiGaes worker
+After=network-online.target postgresql.service
+[Service]
+User=ngajigaes
+WorkingDirectory=/srv/ngajigaes/app
+EnvironmentFile=/etc/ngajigaes/env
+ExecStart=/usr/bin/npm run worker
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+```
+
+Worker aman dihentikan: pekerjaan yang sudah diklaim dikembalikan ke antrean, dan pekerjaan `running` yang macet dikembalikan oleh `requeueStale`. Jalankan migrasi sebelum memulai ulang web dan worker (bagian 8).
+
+## 3. TLS dan reverse proxy (belum diuji di proksi nyata)
+
+Aplikasi hanya mendengarkan `127.0.0.1`. Proksi yang menghentikan TLS dan meneruskan ke `127.0.0.1:3100`. Dua hal harus benar:
+
+1. **SSE tanpa buffering.** Aliran `/api/v1/events` mengirim `text/event-stream`, heartbeat tiap 15 detik, dan sudah memberi `Cache-Control: no-store, no-transform` dan `X-Accel-Buffering: no`. Proksi tidak boleh mem-buffer, mengompres atau memutus koneksi diam sebelum heartbeat berikutnya.
+2. **Alamat klien.** Aplikasi memakai entri **terakhir** `X-Forwarded-For` (`src/server/auth-keys.ts`) untuk pembatasan laju login. Proksi harus menimpa header itu dengan alamat sambungan nyata, bukan menambahkan ke nilai kiriman klien.
+
+Nginx:
+
+```nginx
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name app.example.com;
+  ssl_certificate     /etc/letsencrypt/live/app.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/app.example.com/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  add_header Strict-Transport-Security "max-age=31536000" always;
+
+  client_max_body_size 512k;                    # webhook dibatasi 256 KiB di aplikasi; ekspor CSV tidak diunggah
+  proxy_set_header Host              $host;
+  proxy_set_header X-Real-IP         $remote_addr;
+  proxy_set_header X-Forwarded-For   $remote_addr;   # menimpa, bukan $proxy_add_x_forwarded_for
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_http_version 1.1;
+
+  location = /api/v1/events {                   # SSE
+    proxy_pass http://127.0.0.1:3100;
+    proxy_buffering off;
+    proxy_cache off;
+    gzip off;
+    proxy_set_header Connection "";
+    proxy_read_timeout 1h;                      # jauh di atas heartbeat 15 dtk; klien menyambung ulang sendiri
+    add_header X-Accel-Buffering no;
+  }
+  location /api/webhooks/ {                     # Scalev (dan WooWa kelak): batasi laju, jangan cache
+    limit_req zone=webhooks burst=40 nodelay;
+    proxy_pass http://127.0.0.1:3100;
+  }
+  location / { proxy_pass http://127.0.0.1:3100; }
+}
+# di blok http: limit_req_zone $binary_remote_addr zone=webhooks:10m rate=20r/s;
+# di blok http: server dengan port 80 hanya mengalihkan ke https.
+```
+
+Caddy (setara): `reverse_proxy 127.0.0.1:3100 { flush_interval -1 }` untuk `/api/v1/events`, TLS otomatis. Cara memeriksa setelah dipasang: `curl -N https://app.example.com/api/v1/events` dengan cookie sesi harus mencetak `event: hello` seketika dan `: heartbeat` kira-kira tiap 15 detik. Bila baris baru datang berkelompok, ada buffering di antara klien dan aplikasi. Uji ini wajib di staging sebelum produksi; di sini hanya perilaku aplikasi yang teruji (`tests/integration/live-stream.test.ts`, `live-u15.test.ts`).
+
+Setelah TLS: pastikan sesi memakai cookie `Secure`, jalankan `curl -sI` untuk memeriksa HSTS, dan pastikan port PostgreSQL dan 3100 tidak terbuka ke internet (firewall hanya 80/443 dan SSH).
+
+## 4. Backup terenkripsi (teruji lokal)
+
+Target PRD 18: backup harian di luar VPS, latihan pemulihan bulanan, pemulihan ≤ 4 jam, kehilangan data ≤ 24 jam. Backup harian memenuhi batas kehilangan 24 jam; bila pemilik ingin lebih rendah, tambahkan arsip WAL (di luar cakupan P7).
+
+Alat: `pg_dump` format custom dienkripsi dengan [age](https://age-encryption.org) memakai **kunci publik**. Kunci pribadi tidak ada di VPS aplikasi; simpan di pemilik dan satu salinan terpisah (pengelola kata sandi atau brankas fisik). Kehilangan kunci pribadi = backup tidak bisa dibuka.
+
+```sh
+age-keygen -o kunci-pribadi.txt          # di komputer pemilik; salin hanya baris "Public key: age1..." ke VPS
+# di VPS, harian (cron/systemd timer, pengguna tanpa hak istimewa):
+DATABASE_URL=postgres://... AGE_RECIPIENT=age1... \
+  /srv/ngajigaes/app/scripts/ops-backup.sh /var/backups/ngajigaes
+# lalu salin ke luar VPS, mis. rclone copy /var/backups/ngajigaes remote:ngajigaes-backup
+```
+
+`ops-backup.sh` menghasilkan tiga berkas per backup: `<db>-<stempel>.dump.age` (terenkripsi), `.sha256` dan `.snapshot.json` (sidik jari pembayaran, opt-out dan pesan keluar saat backup; tidak memuat nomor telepon, isi pesan atau nilai pelanggan). Simpan ketiganya bersama. Retensi usulan: 14 harian, 8 mingguan, 12 bulanan; hapus yang lebih tua secara otomatis di tujuan. Berkas `.dump.age` tidak boleh disimpan di repositori atau di folder yang dilayani web.
+
+Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `EnvironmentFile` atau brankas dan **tidak ikut backup database**. Backup `EnvironmentFile` terpisah, terenkripsi, dan jangan menyimpannya bersama dump.
+
+## 5. Pemantauan worker dan sumber (teruji lokal; kanal alarm belum ada)
+
+`npm run ops:check` membaca langsung dari PostgreSQL (hanya baca) dan keluar dengan kode 2 bila ada alarm. Jadwalkan tiap 5 menit dan kirim hasilnya ke kanal yang dibaca pemilik.
+
+| Area | Yang diperiksa | Alarm bila (bawaan, dapat diubah lewat `OPS_*`) |
+|---|---|---|
+| Scalev | `jobs` inbox/outbox/reconcile, `event_inbox` scalev, koneksi | pekerjaan siap tertua > 10 mnt, `running` macet > 15 mnt, ada `dead`, event belum diterapkan > 5 mnt atau `failed`; koneksi live tanpa keberhasilan > 24 jam |
+| Meta | `ad_accounts`, `sync_runs`, koneksi | laporan lengkap terakhir > 60 mnt (PRD 18), `access_error`, percobaan `failed`; peringatan bila parsial |
+| CRM | `flow_tokens` | timer lewat jatuh tempo > 10 mnt, token `failed`; peringatan bila ada `held` |
+| WooWa | `messages` `sending`/`unknown`/`queued`, `woowa_sender` | `sending` atau `unknown` > 30 mnt; peringatan bila henti darurat aktif atau ada `unknown` |
+
+Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "bukan sumber nyata" supaya status hijau tidak dibaca sebagai sumber nyata sehat. **Celah yang diketahui:** PRD 18 meminta alarm ke pemilik di dalam aplikasi; saat ini hanya CLI `ops:check` dan indikator sumber di UI yang ada. Layar `/pengaturan` menampilkan status sumber dan banner "Meta tertunda", tetapi tidak ada notifikasi aktif. Sebelum produksi, hubungkan keluaran `ops:check` ke surel atau pesan pemilik.
+
+Tindakan per alarm:
+- **Antrean macet atau `dead`**: lihat `select queue, kind, attempts, last_error from jobs where state in ('dead','failed') order by finished_at desc limit 20` (galat sudah bebas PII). Perbaiki penyebab, lalu kembalikan ke antrean: `update jobs set state='queued', attempts=0, run_at=now() where id = ...`.
+- **Inbox gagal atau karantina**: webhook cacat tersimpan sebagai karantina dengan `payload_sha256`; periksa `signature_valid`. Jangan memproses ulang manual tanpa memeriksa tanda tangan.
+- **Meta terlambat atau `access_error`**: omzet dan CRM tetap berjalan; saran iklan ditahan otomatis. Periksa token (Hermes), lalu jalankan sinkron ulang. Jangan mencabut token hanya untuk menguji.
+- **Pesan `sending` atau `unknown` macet**: jangan kirim ulang. Gunakan "Periksa status" di detail broadcast; kirim ulang hanya bila penyedia memastikan pesan tidak ada.
+- **Henti darurat**: dari UI Broadcast (pemilik/CS) atau `woowa_sender.halted`. Membuka kembali hanya oleh pemilik dengan tiga konfirmasi dan tanpa pesan `sending`/`unknown`.
+
+## 6. Pemulihan dari backup (teruji lokal, `npm run ops:drill`)
+
+Restore **selalu ke database baru**, tidak pernah menimpa database yang ada. Setelah restore, pengiriman WooWa ditutup otomatis dan hanya dibuka manual setelah verifikasi.
+
+```sh
+# 1. Hentikan web dan worker (systemctl stop ngajigaes-*). Tutup pengiriman bila instance lama masih hidup.
+# 2. Ambil backup terbaru dari penyimpanan di luar VPS. Kunci pribadi dari pemilik (jangan disimpan di VPS lama).
+# 3. Restore + migrasi + tutup pengiriman + verifikasi
+TARGET_URL=postgres://.../ngajigaes_baru AGE_IDENTITY_FILE=/aman/kunci-pribadi.txt \
+  /srv/ngajigaes/app/scripts/ops-restore.sh /var/backups/ngajigaes/ngajigaes-20261218T020000Z
+# 4. Bila VERIFIKASI LULUS: arahkan DATABASE_URL ke database baru, mulai web dan worker.
+# 5. Rekonsiliasi sumber untuk celah waktu (event yang masuk setelah backup): jalankan rekonsiliasi Scalev dan sinkron Meta 7 hari.
+# 6. Buka kembali pengiriman HANYA setelah daftar verifikasi di bawah selesai dan pemilik menyetujui.
+```
+
+`ops-restore.sh` memeriksa checksum, mendekripsi, membuat database, `pg_restore --exit-on-error`, menerapkan migrasi yang belum ada, menutup pengiriman (`woowa_sender.halted=true` untuk semua toko) lalu menjalankan `npm run ops:verify -- <snapshot>`. Verifikasi membandingkan dengan snapshot saat backup dan memeriksa aturan:
+
+| Yang diverifikasi | Cara | Gagal bila |
+|---|---|---|
+| Pembayaran | jumlah order lunas, omzet, jumlah dan nilai pembayaran lunas, refund terkonfirmasi | berbeda dari snapshot, atau ada order berstatus bayar tanpa `paid_at` |
+| Opt-out | identitas dengan izin pemasaran terakhir `revoked` (sidik jari ID) dan tujuan diblokir | berbeda dari snapshot, atau ada pesan promosi antre untuk kontak opt-out |
+| Pesan terkirim | pesan per status, sidik jari ID pesan keluar (`accepted` dan sesudahnya, `unknown`), jumlah bukti `message_events` | berbeda dari snapshot, atau ada pesan `sending` |
+| Pengiriman | `woowa_sender.halted` | belum tertutup |
+
+Verifikasi lulus tidak otomatis berarti aman dibuka. Setelah celah waktu antara backup dan insiden, tiga hal harus dikerjakan manusia: (a) rekonsiliasi pembayaran dengan Scalev untuk periode celah, (b) periksa `STOP` atau opt-out yang masuk setelah backup (pelanggan yang membalas STOP setelah backup tidak ada di data pulih; WooWa harus diperiksa untuk balasan masuk periode itu, atau kirim hanya ke yang izinnya terbukti), (c) pesan yang sempat keluar setelah backup tidak ada di data pulih, jadi cek riwayat di penyedia sebelum mengirim ulang agar tidak terjadi pesan ganda. Selama (b) dan (c) belum jelas, biarkan pengiriman tertutup.
+
+Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 migrasi, pemulihan dan verifikasi di bawah 1 detik; DB beban 100.000 order (24 MB terenkripsi) backup 2 detik, restore dan verifikasi 3 detik. Kegagalan yang terdeteksi: kunci pribadi salah, berkas rusak (checksum), prefiks tidak ada, pembayaran atau blokir opt-out yang hilang setelah backup. Log: `eksekusi/bukti-ops/`. Angka waktu ini bukan RTO produksi; ukur ulang di VPS dengan ukuran data nyata dan unduhan dari penyimpanan di luar VPS.
+
+## 7. Latihan bulanan
+
+1. Ambil backup terbaru dari penyimpanan di luar VPS (bukan dari VPS).
+2. Restore ke database staging dengan `ops-restore.sh` dan catat durasi.
+3. Pastikan `VERIFIKASI LULUS`, jalankan `npm run ops:check`, buka aplikasi staging dan cocokkan angka Ringkasan dengan snapshot.
+4. Catat tanggal, durasi, hasil dan nama pelaksana di STATUS.md. Latihan yang gagal = insiden prioritas tinggi.
+
+## 8. Rilis dan rollback
+
+**Urutan rilis** (staging dulu, lalu produksi dengan langkah sama):
+1. `ops-backup.sh` database tujuan (cadangan tepat sebelum rilis).
+2. Unduh kode ke folder rilis baru (`/srv/ngajigaes/releases/<tanggal>`), `npm ci && npm run build`.
+3. `npm run db:migrate` terhadap database tujuan. Migrasi berurutan, tiap berkas dalam satu transaksi (gagal = batal total), terkunci dengan advisory lock, dan berkas yang sudah diterapkan tidak boleh diubah (checksum). Migrasi hanya maju; tidak ada skrip turun.
+4. Ganti tautan `current` ke rilis baru; mulai ulang web lalu worker.
+5. Periksa `ops:check`, login, Ringkasan, dan SSE (bagian 3).
+
+**Rollback kode** (tanpa perubahan skema yang merusak): kembalikan tautan `current` ke rilis sebelumnya dan mulai ulang web dan worker. Rilis sebelumnya tetap berjalan terhadap skema baru bila migrasi hanya menambah (tabel, kolom opsional, indeks), yang menjadi aturan migrasi P7 (0800 menambah dua tabel).
+
+**Rollback data**: bila migrasi atau rilis merusak data, jangan memperbaiki langsung di produksi. Pulihkan backup yang diambil pada langkah 1 ke database baru (bagian 6), jalankan rilis lama terhadapnya, lalu rekonsiliasi celah waktu. Perubahan skema yang menghapus atau mengubah kolom wajib memakai pola dua rilis (tambah dulu, hapus rilis berikutnya).
+
+**Mematikan fitur tanpa rilis**: `WOOWA_SEND_ENABLED=false`, `META_SYNC_ENABLED=false`, `CONNECTORS_ENABLED=false` lalu mulai ulang proses; henti darurat WooWa tersedia di UI tanpa mulai ulang.
+
+## 9. Rotasi rahasia dan insiden
+
+- **Token Meta**: terbitkan baru, perbarui rujukan rahasia di server, mulai ulang worker, jalankan sinkron ulang. Token lama dicabut setelah sinkron sukses. Token tidak pernah masuk Git, log, ekspor atau browser (H10 menunggu Hermes).
+- **Rahasia webhook Scalev**: ganti di Scalev dan di rujukan rahasia secara berurutan; event dengan tanda tangan salah masuk karantina, bukan diterapkan.
+- **`SESSION_SECRET`**: mengganti memutus semua sesi. **`MFA_ENCRYPTION_KEY`**: mengganti membuat semua pengguna mendaftar ulang MFA. **`IDENTITY_KEY`**: mengganti mengubah HMAC nomor; jangan diganti tanpa migrasi ulang hash.
+- **Dugaan kebocoran data atau pesan ganda/setelah opt-out**: tutup pengiriman, hentikan worker WooWa, simpan log, catat di `audit_log`, hubungi pemilik. PRD 19: kejadian itu menghentikan alur terkait dan memicu investigasi.
+
+## 10. Yang belum ada atau belum diuji
+
+- Tidak ada VPS, domain, TLS, reverse proxy atau penyimpanan backup di luar VPS yang diuji. Konfigurasi bagian 3 dan jadwal bagian 4 adalah rancangan.
+- Kanal alarm aktif ke pemilik belum ada (bagian 5).
+- Tidak ada uji kapasitas VPS. Uji beban lokal ada di [bukti-perf](bukti-perf/README.md) dan bukan janji kapasitas.
+- Retensi data pribadi per jenis data (PRD 18) belum ditetapkan bersama pemilik; ada pembersihan event live (`workers/live-retention.ts`) tetapi bukan kebijakan retensi lengkap.
+- Arsip WAL/PITR tidak disiapkan; kehilangan data maksimum adalah interval backup.

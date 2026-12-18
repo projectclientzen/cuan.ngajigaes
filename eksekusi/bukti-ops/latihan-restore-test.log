@@ -1,0 +1,54 @@
+
+> ngajigaes-dashboard@0.1.0 ops:drill
+> bash scripts/ops-drill.sh
+
+
+== 1. Siapkan DB latihan dari ngajigaes_test dan isi fixture opt-out/pesan
+fixture latihan: 3 identitas (1 opt-out), 1 tujuan diblokir, 4 pesan (2 keluar, 1 unknown, 1 antre)
+
+== 2. Kunci age (pribadi hanya di folder latihan; kunci publik dipakai backup)
+  kunci publik age1sjmaew0j2e0q6dyrzavj5azd35m46y0s0ctv9pmsqv3njldx9qyst5zu4n
+
+== 3. Backup terenkripsi
+ops-backup: /home/user/cuan.ngajigaes/app/.pgdata/ops-drill/backup/ngajigaes_drill_src-20261218T021537Z.dump.age (856K, 0 dtk)
+  OK  berkas backup tidak berisi teks dump mentah (terenkripsi)
+  total 872
+  drwx------ 2 root root   4096 Dec 18 02:15 .
+  drwx------ 3 root root   4096 Dec 18 02:15 ..
+  -rw------- 1 root root 874913 Dec 18 02:15 ngajigaes_drill_src-20261218T021537Z.dump.age
+  -rw-r--r-- 1 root root    112 Dec 18 02:15 ngajigaes_drill_src-20261218T021537Z.sha256
+  -rw-r--r-- 1 root root   1875 Dec 18 02:15 ngajigaes_drill_src-20261218T021537Z.snapshot.json
+
+== 4. Restore ke DB baru dan verifikasi (harus LULUS)
+ngajigaes_drill_src-20261218T021537Z.dump.age: OK
+ops-restore: dump dipulihkan ke ngajigaes_restore_drill dalam 1 dtk
+Selesai: 0 diterapkan, 28 sudah ada.
+pengiriman ditutup untuk 2 toko
+  store-b: pembayaran 35 order / Rp3138000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+  store-demo: pembayaran 955 order / Rp93695000 | opt-out 1 identitas, 1 tujuan diblokir | pesan keluar 3 | pengiriman TERTUTUP
+VERIFIKASI LULUS: pembayaran, opt-out dan pesan terkirim identik dengan sebelum backup. Pengiriman tetap tertutup sampai dibuka manual.
+ops-restore: selesai dalam 1 dtk (termasuk verifikasi)
+  OK  restore + verifikasi
+  status pengiriman setelah restore:
+    t|pasca-restore: tutup sampai verifikasi selesai
+    t|pasca-restore: tutup sampai verifikasi selesai
+
+== 5. Kegagalan yang harus terdeteksi
+  OK  prefiks tidak ada ditolak
+  OK  berkas rusak ditolak oleh sha256 (restore tidak dimulai)
+  OK  DB target tidak dibuat
+  OK  kunci pribadi salah tidak bisa mendekripsi
+
+== 6. Data berubah setelah backup harus tertangkap verifikasi
+  SELISIH  stores.store-demo.payments.paymentRows: sebelum 955 sesudah 954
+  SELISIH  stores.store-demo.payments.paymentSum: sebelum "93695000" sesudah "93606000"
+  SELISIH  stores.store-demo.optOut.blockedDestinations: sebelum 1 sesudah 0
+  SELISIH  stores.store-demo.optOut.blockedDigest: sebelum "f6a5b44d07e05c69" sesudah "e3b0c44298fc1c14"
+    store-b: pembayaran 35 order / Rp3138000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+    store-demo: pembayaran 955 order / Rp93695000 | opt-out 1 identitas, 0 tujuan diblokir | pesan keluar 3 | pengiriman TERTUTUP
+  VERIFIKASI GAGAL: jangan membuka pengiriman.
+  OK  verifikasi menolak data yang berubah (pembayaran, opt-out)
+
+== 7. Bersihkan DB latihan
+
+LATIHAN LULUS

@@ -24,7 +24,12 @@
     "test:e2e:p4": "playwright test -c playwright.p4.config.ts",
     "perf:seed": "tsx scripts/perf-seed.ts",
     "perf:run": "tsx scripts/perf-run.ts",
-    "perf:browser": "tsx scripts/perf-browser.ts"
+    "perf:browser": "tsx scripts/perf-browser.ts",
+    "ops:check": "tsx scripts/ops-check.ts",
+    "ops:snapshot": "tsx scripts/ops-snapshot.ts snapshot",
+    "ops:verify": "tsx scripts/ops-snapshot.ts verify",
+    "ops:drill": "bash scripts/ops-drill.sh",
+    "ops:drill-fixture": "tsx scripts/ops-drill-fixture.ts"
   },
   "dependencies": {
     "iron-session": "^9.1.1",
