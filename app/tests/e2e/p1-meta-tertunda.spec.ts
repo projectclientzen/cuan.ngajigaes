@@ -35,7 +35,17 @@ test.describe("Simulasi Meta terlambat", () => {
     await page.goto("/pengaturan");
     await page.getByRole("button", { name: "Pulihkan simulasi Meta" }).click();
     await page.goto("/ringkasan");
+    // Tunggu data termuat dulu. Tanpa ini hitungan 0 lolos saat halaman masih skeleton.
+    await expect(page.getByRole("link", { name: /Omzet lunas/ })).toContainText("Rp52.007.000");
     await expect(page.getByText("Biaya Meta terakhir 21.30 WIB")).toHaveCount(0);
-    await expect(page.getByText("Sementara")).toHaveCount(0);
+    // Meta pulih: kartu KPI tidak lagi berlabel Sementara dan tidak ada catatan grafik "Parsial".
+    // Hari berjalan (15 Des menurut jam demo yang dibekukan) tetap Sementara di grafik sesuai F16, bukan karena Meta.
+    for (const kpi of [/Belanja iklan/, /Laba operasional/, /Omzet lunas/]) {
+      await expect(page.getByRole("link", { name: kpi }).getByText("Sementara")).toHaveCount(0);
+    }
+    const note = page.getByTestId("chart-status-note");
+    await expect(note).toContainText("hari berjalan belum tutup");
+    await expect(note).not.toContainText("Parsial");
+    await expect(note).not.toContainText("meta tertunda");
   });
 });

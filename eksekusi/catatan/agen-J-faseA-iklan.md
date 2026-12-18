@@ -47,3 +47,10 @@ H02 dan U25: tetap Menunggu bukti eksternal (perbandingan nyata dengan Ads Manag
 - U07: hanya order lunas yang ditautkan (order belum lunas tidak memicu "menunggu bayar"); penawaran kedaluwarsa tidak ditutup otomatis; tidak ada alur tinjau manual untuk kasus ambigu (hanya ditandai); refund sesudah tautan tidak membatalkan tautan. Pada kasus ambigu, order tujuan tetap mendapat kartu akuisisi masing-masing (repeat tanpa atribusi).
 - F16: status parsial Meta di Ringkasan diturunkan dari status sumber dan waktu sinkron terakhir, bukan dari daftar hari kosong per hari (daftar itu hanya ada di `/iklan` PostgreSQL).
 - Tidak diuji beban.
+
+## Perbaikan uji p1-meta-tertunda (temuan orkestrator)
+Gejala: `expect(getByText("Sementara")).toHaveCount(0)` setelah "Pulihkan simulasi Meta" gagal (3 elemen) bila spec dijalankan sendiri, lulus bila dijalankan setelah spec lain.
+Akar masalah: bukan jam dinding. Jam demo dibekukan 15 Des 2026 23:59 WIB, jadi 15 Des selalu hari berjalan. Sejak F16, Ringkasan menandai hari itu "Sementara" di legenda, catatan grafik dan deskripsi grafik (pencocokan `getByText` tidak peka huruf besar dan memakai substring). Itu perilaku F16 yang disengaja, bukan sisa tanda Meta tertunda. Uji lama lolos hanya karena `toHaveCount(0)` terpenuhi seketika saat halaman masih skeleton (data belum termuat), sehingga hasilnya bergantung pada kecepatan muat.
+Perbaikan (hanya uji, tanpa mengubah perilaku): tunggu data termuat (omzet Rp52.007.000 tampil), lalu periksa maksud awalnya: kartu Belanja iklan, Laba operasional dan Omzet lunas tidak berlabel Sementara, catatan grafik hanya menyebut "hari berjalan belum tutup", tanpa "Parsial" dan tanpa "meta tertunda". Asersi tertunda (badge Sementara di kartu, omzet tetap) tidak diubah.
+Pelonggaran ini beralasan karena PRD F16 (A5) menambah penanda hari berjalan di grafik Ringkasan; perilaku P1 untuk kartu KPI tetap diuji penuh.
+Verifikasi: spec sendirian 2 kali lulus; e2e demo penuh 2 kali berturut-turut (15:03 dan 15:06 UTC) 148 lulus, 7 dilewati.
