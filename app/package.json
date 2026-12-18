@@ -21,7 +21,10 @@
     "worker:woowa": "tsx workers/woowa.ts",
     "db:seed:crm": "tsx scripts/seed-crm.ts",
     "scalev:replay": "tsx scripts/scalev-replay.ts",
-    "test:e2e:p4": "playwright test -c playwright.p4.config.ts"
+    "test:e2e:p4": "playwright test -c playwright.p4.config.ts",
+    "perf:seed": "tsx scripts/perf-seed.ts",
+    "perf:run": "tsx scripts/perf-run.ts",
+    "perf:browser": "tsx scripts/perf-browser.ts"
   },
   "dependencies": {
     "iron-session": "^9.1.1",
