@@ -3,6 +3,7 @@
 // dan membentuk respons API. Tidak ada tulis ke platform iklan.
 import { adApiId, adPeriodStats, type AdPeriodStats } from "@/domain/ads";
 import { dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange } from "@/domain/metrics";
+import { netProductEconomy } from "@/domain/produk-ekonomi";
 import {
   FIXTURE_PARAMS,
   matureWindows,
@@ -183,10 +184,11 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
   const month = currentMonth(now);
   const monthStartDay = dateToDay(month.start);
 
-  const [curPeriod, prevPeriod, costs, plan, applied, metas] = await Promise.all([
+  const [curPeriod, prevPeriod, costs, econ, plan, applied, metas] = await Promise.all([
     curOk ? repo.getPeriodMetrics(ctx.storeId, "ad", dayToDate(win.current.from), dayToDate(win.current.to)) : null,
     prevOk ? repo.getPeriodMetrics(ctx.storeId, "ad", dayToDate(win.previous.from), dayToDate(win.previous.to)) : null,
     curOk ? getFinanceSource().productCosts(ctx, dayToDate(win.current.from), dayToDate(win.current.to)) : null,
+    curOk ? getFinanceSource().productEconomy(ctx, dayToDate(win.current.from), dayToDate(win.current.to)) : null,
     getPlanStore(ctx).history(ctx, month.id).then((h) => h[0] ?? null),
     getDecisionStore(ctx).appliedAt(ctx),
     // Sesi simulasi tanpa UUID toko (tes yang memanggil builder langsung) tidak punya katalog PostgreSQL: PIC dikosongkan.
@@ -201,7 +203,9 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
     return m?.ownerId && names.has(m.ownerId) ? { id: m.ownerId, name: names.get(m.ownerId)! } : null;
   };
 
-  // Ekonomi per order per produk dari rentang saat ini: penjualan bersih rata-rata, HPP berversi dan biaya variabel.
+  // Ekonomi per order per produk dari rentang saat ini (A4): penjualan bersih = omzet lunas dikurangi refund terkonfirmasi produk itu
+  // (menurut tanggal konfirmasi), HPP berversi dikurangi HPP yang pulih karena refund, dan biaya variabel dari biaya nyata di keuangan
+  // (terikat order produk, atau biaya tanpa order dialokasikan proporsional omzet). Bukan laju fee fixture.
   const economy = new Map<number, { economics: Economics | null; reason: string | null }>();
   const paidByProduct = new Map<number, { n: number; revenue: number }>();
   if (curOk) {
@@ -222,8 +226,19 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
     if (!sold || sold.n === 0) out = { economics: null, reason: "NO_SALES" };
     else if (!c || c.versions.length === 0 || c.missing_items > 0) out = { economics: null, reason: "COST_MISSING" };
     else {
-      const net = Math.round(sold.revenue / sold.n);
-      out = { economics: { netSalesPerOrder: net, hppPerOrder: Math.round(c.cogs / sold.n), variablePerOrder: Math.round(net * ds.finance.feeRate) }, reason: null };
+      const ne = econ ? netProductEconomy(econ.products.get(product), econ) : null;
+      // Ada order lunas tetapi tidak ada biaya variabel tercatat: jangan menebak nol (margin terlalu optimistis), tahan saran.
+      if (!ne || !ne.feeKnown) out = { economics: null, reason: "FEE_MISSING" };
+      else {
+        out = {
+          economics: {
+            netSalesPerOrder: Math.round((sold.revenue - ne.refundAmount) / sold.n),
+            hppPerOrder: Math.round((c.cogs - ne.costReversed) / sold.n),
+            variablePerOrder: Math.round(ne.fee / sold.n),
+          },
+          reason: null,
+        };
+      }
     }
     economy.set(product, out);
     return out;

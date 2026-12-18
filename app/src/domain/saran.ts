@@ -147,7 +147,7 @@ export interface SaranInput {
   previous: PeriodStat | null;
   /** null bila HPP atau penjualan produk belum bisa dihitung. */
   economics: Economics | null;
-  /** Penyebab ekonomi tidak tersedia, mis. COST_MISSING atau NO_SALES. */
+  /** Penyebab ekonomi tidak tersedia, mis. COST_MISSING, FEE_MISSING atau NO_SALES. */
   economicsReason: string | null;
   budget: { limit: number | null; spent: number } | null;
   /** Alasan penahan data dari sinkron (META_STALE, META_PARTIAL, META_ACCESS_ERROR, META_ACCOUNT_MISMATCH, ...). */
@@ -251,6 +251,7 @@ const HOLD_TEXT: Record<string, string> = {
   META_SPEND_INCOMPLETE: "Belanja harian belum lengkap",
   ATTRIBUTION_AMBIGUOUS: "Atribusi order ambigu pada iklan ini",
   COST_MISSING: "HPP produk belum diisi",
+  FEE_MISSING: "Biaya transaksi produk belum tercatat di keuangan",
   NO_SALES: "Belum ada penjualan produk pada rentang untuk menghitung nilai per order",
   WINDOW_OUT_OF_DATA: "Rentang matang di luar data yang tersimpan",
 };

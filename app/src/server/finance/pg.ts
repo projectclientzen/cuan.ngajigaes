@@ -2,6 +2,7 @@
 // (CTE per_order) lalu dijumlah per hari, sehingga order dengan banyak item/refund/alokasi tidak menggandakan nilai.
 import { classOfCategory, emptyDay, type DayAgg, type ExpenseCategory, type MissingCost, type OperatingCategory, type VariableCategory } from "@/domain/finance";
 import { dayToDate, dateToDay } from "@/domain/metrics";
+import type { ProductEconomy } from "@/domain/produk-ekonomi";
 import type { IsoDate } from "@/types/api";
 import type { AuthContext } from "../auth";
 import { audit } from "../audit";
@@ -252,6 +253,83 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
         const r = by.get(p.id);
         out.set(i, { versions: vs.get(p.id) ?? [], cogs: r ? toSafeInt(r.cogs) : 0, missing_items: r?.missing ?? 0 });
       });
+      return out;
+    },
+
+    async productEconomy(ctx, from, to) {
+      const store = await storeOf(ctx, db());
+      const prods = await rows<{ id: string }>(
+        db(),
+        `select pm.product_id as id from product_map pm where pm.store_id = $1 order by length(pm.external_variant_id), pm.external_variant_id`,
+        [store],
+      );
+      const idx = new Map(prods.map((p, i) => [p.id, i]));
+      // Setiap order dibebankan ke produk item pertamanya (urutan external_line), sama dengan productCosts dan omzet per produk.
+      const FIRST = (orderCol: string) => `(select i0.product_id from order_items i0 where i0.order_id = ${orderCol} order by i0.external_line limit 1)`;
+      const [paid, refunds, fees] = await Promise.all([
+        rows<{ product_id: string | null; n: number; gross: string }>(
+          db(),
+          `select ${FIRST("o.id")} as product_id, count(*)::int as n, coalesce(sum(o.goods_net), 0)::int8 as gross
+             from orders o where o.store_id = $1 and o.paid_on between $2::date and $3::date group by 1`,
+          [store, from, to],
+        ),
+        rows<{ product_id: string | null; n: number; amount: string; rev: string }>(
+          db(),
+          // Refund menurut TANGGAL KONFIRMASI, sama dengan laporan keuangan. Alokasi HPP per refund dijumlah dulu agar tidak berlipat.
+          `select ${FIRST("r.order_id")} as product_id, count(*)::int as n, coalesce(sum(r.amount), 0)::int8 as amount,
+                  coalesce(sum((select sum(rl.cost_reversed) from refund_lines rl where rl.refund_id = r.id)), 0)::int8 as rev
+             from refunds r
+            where r.store_id = $1 and r.status = 'confirmed'
+              and ((r.refunded_at at time zone '${WIB}')::date) between $2::date and $3::date
+            group by 1`,
+          [store, from, to],
+        ),
+        rows<{ product_id: string | null; linked: boolean; n: number; amount: string }>(
+          db(),
+          `select case when e.order_id is null then null else ${FIRST("e.order_id")} end as product_id, (e.order_id is not null) as linked,
+                  count(*)::int as n, coalesce(sum(e.amount), 0)::int8 as amount
+             from expenses e
+            where e.store_id = $1 and e.voided_at is null and e.cost_class = 'variable' and e.booked_on between $2::date and $3::date
+            group by 1, 2`,
+          [store, from, to],
+        ),
+      ]);
+      const out: ProductEconomy = { products: new Map(), fee_unlinked: 0, fee_unlinked_rows: 0, store_gross_revenue: 0, store_paid_orders: 0 };
+      const at = (i: number) => {
+        let f = out.products.get(i);
+        if (!f) out.products.set(i, (f = { paid_orders: 0, gross_revenue: 0, refund_amount: 0, refund_count: 0, cost_reversed: 0, fee_direct: 0, fee_rows: 0 }));
+        return f;
+      };
+      prods.forEach((_, i) => at(i));
+      for (const r of paid) {
+        out.store_gross_revenue += toSafeInt(r.gross);
+        out.store_paid_orders += r.n;
+        const i = r.product_id === null ? undefined : idx.get(r.product_id);
+        if (i === undefined) continue;
+        const f = at(i);
+        f.paid_orders += r.n;
+        f.gross_revenue += toSafeInt(r.gross);
+      }
+      for (const r of refunds) {
+        const i = r.product_id === null ? undefined : idx.get(r.product_id);
+        if (i === undefined) continue;
+        const f = at(i);
+        f.refund_amount += toSafeInt(r.amount);
+        f.refund_count += r.n;
+        f.cost_reversed += toSafeInt(r.rev);
+      }
+      for (const r of fees) {
+        if (!r.linked) {
+          out.fee_unlinked += toSafeInt(r.amount);
+          out.fee_unlinked_rows += r.n;
+          continue;
+        }
+        const i = r.product_id === null ? undefined : idx.get(r.product_id);
+        if (i === undefined) continue;
+        const f = at(i);
+        f.fee_direct += toSafeInt(r.amount);
+        f.fee_rows += r.n;
+      }
       return out;
     },
 

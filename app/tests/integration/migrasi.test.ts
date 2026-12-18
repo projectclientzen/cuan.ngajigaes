@@ -80,24 +80,24 @@ describe("migrasi", () => {
     });
 
     it("migrasi baru diterapkan; migrasi gagal dibatalkan seluruhnya (atomik)", async () => {
-      writeFileSync(join(dir, "0900_tambahan.sql"), "create table tambahan_ok (id int);\n");
-      expect((await migrate(d2.url, { dir })).applied).toEqual(["0900_tambahan.sql"]);
-      writeFileSync(join(dir, "0901_rusak.sql"), "create table setengah_jadi (id int);\nselect * from tabel_tidak_ada;\n");
-      await expect(migrate(d2.url, { dir })).rejects.toThrow(/0901_rusak.sql gagal/);
+      writeFileSync(join(dir, "9900_tambahan.sql"), "create table tambahan_ok (id int);\n");
+      expect((await migrate(d2.url, { dir })).applied).toEqual(["9900_tambahan.sql"]);
+      writeFileSync(join(dir, "9901_rusak.sql"), "create table setengah_jadi (id int);\nselect * from tabel_tidak_ada;\n");
+      await expect(migrate(d2.url, { dir })).rejects.toThrow(/9901_rusak.sql gagal/);
       const t = await tables(d2.url);
       expect(t).not.toContain("setengah_jadi");
       const c = await connect(d2.url);
-      const r = await c.query("select 1 from schema_migrations where name = '0901_rusak.sql'");
+      const r = await c.query("select 1 from schema_migrations where name = '9901_rusak.sql'");
       await c.end();
       expect(r.rowCount).toBe(0);
     });
 
     it("menolak BEGIN/COMMIT di dalam berkas dan nomor ganda", async () => {
-      writeFileSync(join(dir, "0902_tx.sql"), "begin;\nselect 1;\ncommit;\n");
+      writeFileSync(join(dir, "9902_tx.sql"), "begin;\nselect 1;\ncommit;\n");
       await expect(migrate(d2.url, { dir })).rejects.toThrow(/BEGIN\/COMMIT/);
-      unlinkSync(join(dir, "0902_tx.sql"));
-      unlinkSync(join(dir, "0901_rusak.sql"));
-      writeFileSync(join(dir, "0900_lain.sql"), "select 1;\n");
+      unlinkSync(join(dir, "9902_tx.sql"));
+      unlinkSync(join(dir, "9901_rusak.sql"));
+      writeFileSync(join(dir, "9900_lain.sql"), "select 1;\n");
       await expect(migrate(d2.url, { dir })).rejects.toThrow(/Nomor migrasi ganda/);
     });
   });

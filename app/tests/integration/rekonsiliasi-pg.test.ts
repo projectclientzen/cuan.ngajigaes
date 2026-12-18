@@ -19,7 +19,6 @@ const OWNER = "owner@ngajigaes.test";
 const FINANCE = "finance@ngajigaes.test";
 const MARKETING = "marketing@ngajigaes.test";
 const CS = "cs@ngajigaes.test";
-const CS_B = "cs.b@ngajigaes.test";
 const ACC = "1200000001";
 const FROM = "2026-12-08";
 const TO = "2026-12-14";

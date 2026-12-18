@@ -2,6 +2,7 @@
 // biaya manual yang tersimpan di memori proses. Pencairan bank tidak disimulasikan (null) agar tidak mengarang dana.
 import { classOfCategory, costOnDate, emptyDay, type DayAgg, type MissingCost, type OperatingCategory, type VariableCategory } from "@/domain/finance";
 import { clampToData, dateToDay, dayToDate, wibDate, DATA_DAYS } from "@/domain/metrics";
+import type { ProductEconomy } from "@/domain/produk-ekonomi";
 import { getClock, loadDataset, type Dataset } from "../dataset";
 import { demoState } from "../demo-state";
 import { publishFixtureChange } from "../live";
@@ -127,6 +128,35 @@ export function createDemoFinanceSource(): FinanceSource {
         const v = costOnDate(f.versions, o.date);
         if (v) f.cogs += v.unit_cost;
         else f.missing_items++;
+      }
+      return out;
+    },
+
+    async productEconomy(ctx, from, to) {
+      const ds = await loadDataset(ctx.storeId);
+      const out: ProductEconomy = { products: new Map(), fee_unlinked: 0, fee_unlinked_rows: 0, store_gross_revenue: 0, store_paid_orders: 0 };
+      const at = (id: number) => {
+        let f = out.products.get(id);
+        if (!f) out.products.set(id, (f = { paid_orders: 0, gross_revenue: 0, refund_amount: 0, refund_count: 0, cost_reversed: 0, fee_direct: 0, fee_rows: 0 }));
+        return f;
+      };
+      for (const p of ds.products) at(p.id);
+      for (const o of ds.orders) {
+        if (o.status !== "Lunas" || o.day < dateToDay(from) || o.day > dateToDay(to) || clampToData({ from: o.day, to: o.day }) === null) continue;
+        const f = at(o.product);
+        f.paid_orders++;
+        f.gross_revenue += o.amount;
+        // Fee simulasi terikat order (sama dengan baris biaya sintetis di expenses()).
+        f.fee_direct += Math.round(o.amount * ds.finance.feeRate);
+        f.fee_rows++;
+        out.store_gross_revenue += o.amount;
+        out.store_paid_orders++;
+      }
+      // Biaya variabel manual (tanpa order) pada rentang. Demo tidak punya refund.
+      for (const e of stateOf(ctx.storeId).expenses) {
+        if (e.voided || e.cost_class !== "variable" || e.booked_on < from || e.booked_on > to) continue;
+        out.fee_unlinked += e.amount;
+        out.fee_unlinked_rows++;
       }
       return out;
     },

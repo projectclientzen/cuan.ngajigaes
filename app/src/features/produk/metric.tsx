@@ -13,6 +13,7 @@ const WHY: Record<string, string> = {
   META_ACCESS_ERROR: "Sementara: akses Meta gagal",
   META_UNAVAILABLE: "Sementara: data Meta belum tersedia",
   COST_MISSING: "HPP belum diisi",
+  FEE_MISSING: "Biaya transaksi belum tercatat",
 };
 
 export const whyText = (reason?: string): string => (reason ? (WHY[reason] ?? reason) : "Belum tersedia");

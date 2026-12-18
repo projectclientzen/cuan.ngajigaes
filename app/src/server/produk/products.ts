@@ -17,7 +17,7 @@ import { ctxCan, errorJson, json, type AuthContext } from "../auth";
 import { buildEnvelope } from "../dataset";
 import { getFinanceSource } from "../finance/source";
 import { parseBody, parsePeriod, queryObject, unprocessable } from "../params";
-import { buildProductRow, loadProduk, ownerNames, productCostFacts, productFacts, isRestricted, currentCost, type ProdukContext } from "./context";
+import { buildProductRow, loadProduk, ownerNames, productCostFacts, productEconomyFacts, productFacts, isRestricted, currentCost, type ProdukContext } from "./context";
 
 const tabSchema = z.enum(PRODUCT_TABS);
 
@@ -59,7 +59,8 @@ export async function getProducts(ctx: AuthContext, url: URL): Promise<Response>
   const names = await ownerNames(p);
   const facts = productFacts(p, period.value.range);
   const costs = await productCostFacts(p, period.value.range);
-  const all = p.metas.filter((m) => p.visible.has(m.index)).map((m) => buildProductRow(p, m, facts.get(m.index), names, costs));
+  const economy = await productEconomyFacts(p, period.value.range);
+  const all = p.metas.filter((m) => p.visible.has(m.index)).map((m) => buildProductRow(p, m, facts.get(m.index), names, costs, economy));
   const counts = Object.fromEntries(PRODUCT_TABS.map((t) => [t, all.filter((r) => tabMatches(t, r.stage, r.testing)).length])) as Record<ProductTab, number>;
   // Urut omzet menurun seperti desain acuan; seri mengikuti urutan katalog.
   const rows = all.filter((r) => tabMatches(tab.data, r.stage, r.testing)).sort((a, b) => Number(b.paid_revenue) - Number(a.paid_revenue));
@@ -86,7 +87,8 @@ async function detail(p: ProdukContext, meta: ProductMeta, period: ResolvedPerio
   const names = await ownerNames(p);
   const facts = productFacts(p, period.range);
   const costs = await productCostFacts(p, period.range);
-  const row = buildProductRow(p, meta, facts.get(meta.index), names, costs);
+  const economy = await productEconomyFacts(p, period.range);
+  const row = buildProductRow(p, meta, facts.get(meta.index), names, costs, economy);
   const price = Number(row.price);
   const derived = await derivedFor(p, meta.index, price);
   const items = checklistItems(meta, derived);
