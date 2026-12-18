@@ -19,7 +19,7 @@ describe("izin (PRD 02)", () => {
     expect(ROLES.filter((r) => can(r, "orders.mark_paid"))).toEqual(["owner", "finance"]);
   });
   it("aksi sensitif: ubah target, ekspor, pengaturan, akses, tandai lunas", () => {
-    expect(Object.keys(SENSITIVE_PERMISSIONS).sort()).toEqual(["access.manage", "ads.reconcile.review", "broadcasts.approve", "export.create", "finance.write", "orders.mark_paid", "pipelines.activate", "settings.write", "targets.write"]);
+    expect(Object.keys(SENSITIVE_PERMISSIONS).sort()).toEqual(["access.manage", "ads.reconcile.review", "broadcasts.approve", "export.create", "finance.write", "orders.mark_paid", "pipelines.activate", "privacy.manage", "settings.write", "targets.write"]);
     expect(sensitivePolicy("targets.write")?.maxAgeSec).toBeGreaterThan(0);
     expect(sensitivePolicy("orders.read")).toBeNull();
   });

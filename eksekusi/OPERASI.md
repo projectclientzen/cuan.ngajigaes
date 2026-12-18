@@ -114,9 +114,13 @@ DATABASE_URL=postgres://... AGE_RECIPIENT=age1... \
 
 Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `EnvironmentFile` atau brankas dan **tidak ikut backup database**. Backup `EnvironmentFile` terpisah, terenkripsi, dan jangan menyimpannya bersama dump.
 
-## 5. Pemantauan worker dan sumber (teruji lokal; kanal alarm belum ada)
+## 5. Pemantauan worker dan sumber, alarm ke pemilik (teruji lokal; kanal luar terkunci)
 
-`npm run ops:check` membaca langsung dari PostgreSQL (hanya baca) dan keluar dengan kode 2 bila ada alarm. Jadwalkan tiap 5 menit dan kirim hasilnya ke kanal yang dibaca pemilik.
+`npm run ops:check` membaca langsung dari PostgreSQL (hanya baca) dan keluar dengan kode 2 bila ada alarm. Sejak Fase A2 hasilnya juga dievaluasi otomatis oleh worker (job `outbox:ops.alerts`, tiap 5 menit) dan dikirim lewat kanal alarm; CLI `npm run ops:alerts` menjalankan satu putaran manual (`OPS_ALERTS_DRY=1` hanya merencanakan).
+
+**Alarm aktif.** Putaran alarm memakai hasil `ops:check` ditambah: detak proses (`ops_heartbeats`: worker utama, CRM, WooWa; basi > 3 mnt = worker macet), umur backup terbaru di `OPS_BACKUP_DIR` (usulan 26 jam), dan henti darurat WooWa. Satu masalah = satu kunci alarm: dikirim sekali, diulang paling cepat tiap jeda ulang (usulan 6 jam), dan tanda pulih dikirim ketika masalah hilang. Masalah yang hilang lalu muncul lagi dalam 15 menit (pantulan) ditekan. Riwayat dan alarm aktif tampil di Pengaturan, panel "Alarm ke pemilik" (pemilik saja).
+
+**Kanal.** Antarmuka `AlertNotifier` dengan tiga adaptor: perekam (bawaan; satu-satunya yang aktif di demo/test, hanya mencatat riwayat), email dan Telegram. Email dan Telegram terkunci: tidak ada kode jaringan, hanya aktif bila `APP_MODE=live`, `ALERTS_ENABLED=true`, `CONNECTORS_ENABLED=true` dan kanal sudah dipilih pemilik lewat Pengaturan. Alamat penerima dan token hanya berupa `secret_ref` (`env:NAMA`), tidak pernah nilai mentah. **Kanal dan penerima belum diputuskan pemilik (B5): nilai usulan di Pengaturan berlabel "menunggu keputusan pemilik"; sampai itu alarm hanya tercatat.**
 
 | Area | Yang diperiksa | Alarm bila (bawaan, dapat diubah lewat `OPS_*`) |
 |---|---|---|
@@ -125,7 +129,7 @@ Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `E
 | CRM | `flow_tokens` | timer lewat jatuh tempo > 10 mnt, token `failed`; peringatan bila ada `held` |
 | WooWa | `messages` `sending`/`unknown`/`queued`, `woowa_sender` | `sending` atau `unknown` > 30 mnt; peringatan bila henti darurat aktif atau ada `unknown` |
 
-Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "bukan sumber nyata" supaya status hijau tidak dibaca sebagai sumber nyata sehat. **Celah yang diketahui:** PRD 18 meminta alarm ke pemilik di dalam aplikasi; saat ini hanya CLI `ops:check` dan indikator sumber di UI yang ada. Layar `/pengaturan` menampilkan status sumber dan banner "Meta tertunda", tetapi tidak ada notifikasi aktif. Sebelum produksi, hubungkan keluaran `ops:check` ke surel atau pesan pemilik.
+Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "bukan sumber nyata" supaya status hijau tidak dibaca sebagai sumber nyata sehat. **Celah yang tersisa:** pengiriman email/Telegram nyata belum ada (adaptor terkunci, belum diuji ke penyedia). Sebelum produksi pemilik memutuskan kanal (B5), lalu adaptor dibuka dan diuji dengan akun uji.
 
 Tindakan per alarm:
 - **Antrean macet atau `dead`**: lihat `select queue, kind, attempts, last_error from jobs where state in ('dead','failed') order by finished_at desc limit 20` (galat sudah bebas PII). Perbaiki penyebab, lalu kembalikan ke antrean: `update jobs set state='queued', attempts=0, run_at=now() where id = ...`.
@@ -194,7 +198,29 @@ Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 mi
 ## 10. Yang belum ada atau belum diuji
 
 - Tidak ada VPS, domain, TLS, reverse proxy atau penyimpanan backup di luar VPS yang diuji. Konfigurasi bagian 3 dan jadwal bagian 4 adalah rancangan.
-- Kanal alarm aktif ke pemilik belum ada (bagian 5).
+- Pengiriman alarm ke kanal luar (email, Telegram) belum ada: adaptor terkunci dan kanal belum diputuskan pemilik (B5). Perekam, deduplikasi, pulih dan riwayat sudah teruji lokal (bagian 5).
 - Tidak ada uji kapasitas VPS. Uji beban lokal ada di [bukti-perf](bukti-perf/README.md) dan bukan janji kapasitas.
-- Retensi data pribadi per jenis data (PRD 18) belum ditetapkan bersama pemilik; ada kode pembersihan event live (`workers/live-retention.ts`) tetapi belum didaftarkan ke worker dan bukan kebijakan retensi lengkap.
+- Masa simpan data pribadi (PRD 18) **belum diputuskan pemilik (B4)**. Kode sudah ada dan teruji lokal: pembersih harian 03.00 WIB (job `outbox:ops.retention`, `live-retention` ikut terdaftar), dry-run di Pengaturan, dan alur koreksi/hapus data pelanggan oleh pemilik (MFA segar, alasan wajib). Nilai usulan berlabel "menunggu keputusan pemilik" (lihat bagian 11). Belum ada: pengujian kebijakan hukum (UU PDP) oleh pihak berwenang, penghapusan data di backup lama (backup tetap memuat data sebelum dihapus sampai ikut kedaluwarsa) dan hapus massal lintas toko.
 - Arsip WAL/PITR tidak disiapkan; kehilangan data maksimum adalah interval backup.
+
+## 11. Retensi data pribadi dan permintaan hapus data (Fase A3, teruji lokal)
+
+Semua angka di bawah adalah **usulan agen, menunggu keputusan pemilik (B4)**. Pemilik mengubahnya di Pengaturan, panel "Retensi data pribadi" (izin `privacy.manage`, MFA segar); server menolak nilai di bawah batas bawah. Tanpa keputusan, usulan berlaku.
+
+| Jenis | Tindakan | Usulan | Batas bawah |
+|---|---|---|---|
+| Event webhook mentah (`event_inbox.payload`, event selesai) | samarkan payload, baris dan hash tetap | 30 hari | 7 |
+| Baris inbox selesai (tidak dirujuk run alur atau outbox) | hapus | 365 hari | 90 |
+| Payload live/SSE (`change_outbox`) | hapus | 7 hari | 3 |
+| Riwayat pesan selesai + bukti + percobaan (bukan yang berisi STOP) | hapus | 365 hari | 30 |
+| Nomor telepon kontak tanpa order, pesan atau izin baru | kosongkan nilai, hash tetap | 730 hari | 180 |
+| Log audit (kecuali entitas `privacy` dan `retention`) | hapus | 730 hari | 365 |
+| Berkas ekspor di `EXPORT_DIR` (saat ini ekspor dialirkan, tidak disimpan) | hapus | 7 hari | 1 |
+| Riwayat pekerjaan antrean (`done`/`dead`) | hapus | 30 hari | 7 |
+| Riwayat alarm dan alarm pulih | hapus | 180 hari | 30 |
+
+Tidak pernah dihapus oleh retensi: `consent_log` (bukti izin dan cabut), `message_blocks` (nomor opt-out/STOP, kunci HMAC `IDENTITY_KEY`), order dan angka keuangan. Peringatan: menghapus riwayat pesan juga menghapus kunci dedup (`messages.dedup_key`) pesan itu, jadi pemicu yang sama yang terjadi lagi sesudah masa simpan dapat mengirim pesan yang sama untuk kedua kalinya.
+
+**Menjalankan.** Worker mengantre job harian `ops.retention` pukul 20.00 UTC (03.00 WIB), satu per hari walau banyak proses. Idempoten: menjalankan ulang tidak mengubah hasil kedua. Satu putaran pada satu waktu (kunci advisory `ngajigaes:retention`). Dry-run: tombol "Pratinjau" di Pengaturan atau `POST /api/v1/privacy/retention/run {"dry_run": true}`; hanya menghitung dengan WHERE yang sama. Setiap jenis yang menghapus tercatat di `audit_log` (`retention.purge`), detak `retention` dicatat. DELETE pada `audit_log`, `message_events` dan `message_attempts` hanya diizinkan di dalam transaksi pembersih (`ng.retention_purge`, migrasi 0921); UPDATE dan DELETE di luar itu tetap ditolak.
+
+**Koreksi dan hapus data pelanggan.** Dari detail kontak (pemilik saja): alasan wajib (minimal 10 karakter, tanpa data pribadi), MFA segar. Hapus mengosongkan nama, nilai nomor/email, catatan tugas, alasan kalah dan alasan pindah tahap (migrasi 0922), konteks pesan, referensi bayar dan payload event mentah yang memuat ID pelanggan; mencabut izin pemasaran dan membatalkan alur dan pesan antre. Yang tetap: baris order dan semua angka keuangan, riwayat izin, dan blokir nomor opt-out lewat hash. Mengulang permintaan tidak mengubah apa pun. Tercatat di `data_subject_requests` dan `audit_log` (entitas `privacy`) tanpa nilai data pribadi. **Backup lama tetap memuat data sebelum dihapus** sampai backup itu kedaluwarsa; pemulihan dari backup harus mengulang permintaan hapus (daftar di `data_subject_requests`).

@@ -42,6 +42,7 @@ export const PERMISSIONS = [
   "broadcasts.control", // P6: jeda, batalkan sisa dan henti darurat (menurunkan risiko, jadi CS boleh)
   "ads.reconcile", // A1: input angka Ads Manager dan buat rekonsiliasi Meta 7 hari (keuangan, pemilik)
   "ads.reconcile.review", // A1: tinjau hasil rekonsiliasi (cocok atau selisih). Butuh MFA segar
+  "privacy.manage", // A3: koreksi atau hapus data pelanggan, jalankan dan ubah retensi. Hanya pemilik, MFA segar
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -88,6 +89,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
   "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
   "ads.reconcile.review": { maxAgeSec: 10 * 60, label: "tinjau rekonsiliasi Meta" },
+  "privacy.manage": { maxAgeSec: 10 * 60, label: "kelola data pribadi pelanggan" },
 };
 
 export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: string } | null {
@@ -95,7 +97,7 @@ export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: s
 }
 
 /** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
-const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control", "ads.reconcile", "ads.reconcile.review"];
+const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control", "ads.reconcile", "ads.reconcile.review", "privacy.manage"];
 
 export function effectivePermissions(role: Role, productRestricted: boolean): Permission[] {
   const all = permissionsOf(role);
