@@ -323,11 +323,14 @@ describe("U04 STOP dan opt-out", () => {
     await flow(ids[3]!, o, "bayar");
     // kirim sebagian: pesan alur (prioritas tertinggi) dan satu pesan broadcast
     await dispatchDue(depsFor(storeA, now), { limit: 2 });
-    const sentTo = new Set(rec.sends.map((s) => s.request.to));
-    const queued = await rowsOf<{ contact_id: string; dest_key: string }>("select contact_id, dest_key from messages where status = 'queued' order by contact_id");
+    // Dua kampanye mengantre ke kontak yang sama, dan pengendali memilih pesan dengan urutan (created_at, id) di mana id adalah
+    // UUID acak: kontak yang terkirim berbeda tiap putaran. Korban STOP harus kontak yang BELUM dikirimi (nomornya, bukan hanya
+    // baris pesannya), kalau tidak tes bergantung pada urutan acak itu (akar kegagalan sesekali yang dilaporkan di P7).
+    const sentKeys = new Set(rec.sends.map((s) => phoneDestKey(s.request.to)));
+    const queued = (await rowsOf<{ contact_id: string; dest_key: string }>("select contact_id, dest_key from messages where status = 'queued' order by contact_id")).filter((m) => !sentKeys.has(m.dest_key));
     expect(queued.length).toBeGreaterThan(0);
     const victim = (await store().describeContacts([queued[0]!.contact_id])).get(queued[0]!.contact_id)!.e164!;
-    expect(sentTo.has(victim)).toBe(false);
+    expect(sentKeys.has(phoneDestKey(victim))).toBe(false);
     const res = await store().stopDestination(victim, "stop_reply", "inbound-stop-1", now, null);
     expect(res.duplicate).toBe(false);
     expect(res.messagesCancelled).toBeGreaterThanOrEqual(1);
