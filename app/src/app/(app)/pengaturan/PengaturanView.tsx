@@ -9,6 +9,7 @@ import { fmtTime } from "@/domain/format";
 import type { IntegrationsResponse, MeResponse, SourceKey, SourceState } from "@/types/api";
 import { ApiRequestError, apiFetch, useApi } from "@/features/api";
 import { LoadError } from "@/features/ui";
+import { AlertPanel } from "./AlertPanel";
 import styles from "./pengaturan.module.css";
 
 const STATUS: Record<SourceState, { label: string; tone: BadgeTone }> = {
@@ -32,6 +33,7 @@ export function PengaturanView() {
   const data = integ.data;
   const stale = data?.integrations.find((i) => i.key === "meta")?.status === "stale";
   const canControl = data?.permissions.includes("demo.control") ?? false;
+  const canWrite = data?.permissions.includes("settings.write") ?? false;
 
   async function toggle() {
     setBusy(true);
@@ -61,6 +63,7 @@ export function PengaturanView() {
         <LoadError error={integ.error} onRetry={integ.reload} what="pengaturan" />
       ) : (
         <div className={styles.layout}>
+          <div className={styles.col}>
           {!data ? (
             <PanelSkeleton height={400} label="Memuat integrasi" />
           ) : (
@@ -86,6 +89,9 @@ export function PengaturanView() {
               ) : null}
             </Panel>
           )}
+          <AlertPanel canWrite={canWrite} />
+          </div>
+          <div className={styles.col}>
           {!me.data ? (
             <PanelSkeleton height={220} label="Memuat profil" />
           ) : (
@@ -95,6 +101,7 @@ export function PengaturanView() {
               <Row label="Zona waktu" value="WIB" />
             </Panel>
           )}
+          </div>
         </div>
       )}
     </>

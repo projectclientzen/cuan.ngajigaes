@@ -26,6 +26,7 @@
     "perf:run": "tsx scripts/perf-run.ts",
     "perf:browser": "tsx scripts/perf-browser.ts",
     "ops:check": "tsx scripts/ops-check.ts",
+    "ops:alerts": "tsx scripts/ops-alerts.ts",
     "ops:snapshot": "tsx scripts/ops-snapshot.ts snapshot",
     "ops:verify": "tsx scripts/ops-snapshot.ts verify",
     "ops:drill": "bash scripts/ops-drill.sh",

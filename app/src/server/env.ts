@@ -13,6 +13,7 @@ const schema = z.object({
   MFA_ENCRYPTION_KEY: z.string().optional(),
   WOOWA_SEND_ENABLED: flag,
   CONNECTORS_ENABLED: flag,
+  ALERTS_ENABLED: flag,
   RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: z.string().optional(),
 });
 
@@ -30,6 +31,8 @@ export interface Env {
   woowaSendEnabled: boolean;
   /** Selalu false di demo/test walau flag true. */
   connectorsEnabled: boolean;
+  /** Pengiriman alarm ke kanal luar (email, Telegram). Selalu false di demo/test; live tetap butuh CONNECTORS_ENABLED dan kanal yang sudah diputuskan pemilik. */
+  alertsEnabled: boolean;
   /** Batas usia (jam sejak paid_at) agar order hasil rekonsiliasi masih mendapat job pascapembelian. Bawaan 24. */
   reconcilePostpurchaseMaxAgeHours: number;
 }
@@ -89,6 +92,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     mfaKey,
     woowaSendEnabled: simulation ? false : e.WOOWA_SEND_ENABLED,
     connectorsEnabled: simulation ? false : e.CONNECTORS_ENABLED,
+    alertsEnabled: simulation ? false : e.ALERTS_ENABLED,
     reconcilePostpurchaseMaxAgeHours: maxAge,
   };
 }

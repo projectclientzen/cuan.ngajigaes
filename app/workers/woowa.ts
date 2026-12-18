@@ -6,6 +6,7 @@ import { crmNow } from "../src/server/crm/common";
 import { closePool, getPool } from "../src/server/db/pool";
 import { getEnv } from "../src/server/env";
 import { woowaTick } from "../src/server/woowa/tick";
+import { startHeartbeat } from "./ops";
 import { registerHandler } from "./registry";
 
 export { woowaTick };
@@ -30,6 +31,7 @@ export async function tickAllStores(): Promise<number> {
 export async function startWoowaWorker(pollMs = 5000): Promise<() => Promise<void>> {
   const env = getEnv();
   let stop = false;
+  const stopBeat = startHeartbeat("woowa");
   const loop = (async () => {
     while (!stop) {
       const n = await tickAllStores().catch((e) => {
@@ -42,6 +44,7 @@ export async function startWoowaWorker(pollMs = 5000): Promise<() => Promise<voi
   console.log(`[woowa-worker] berjalan (mode ${env.mode}); transport perekam, tanpa panggilan keluar.`);
   return async () => {
     stop = true;
+    stopBeat();
     await loop;
     await closePool();
   };
