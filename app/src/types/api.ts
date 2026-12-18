@@ -272,6 +272,89 @@ export interface MetaSyncInfo {
   csv_recovery_active: boolean;
 }
 
+/** Hasil rekonsiliasi 7 hari tutup dengan Ads Manager (H02, U25). none = belum pernah dibuat. */
+export type ReconStatus = "pending_review" | "matched" | "mismatch";
+
+export interface ReconLineDto {
+  kind: "total" | "ad_day";
+  key: string;
+  field: "spend" | "impressions" | "link_clicks";
+  expected: string | null;
+  actual: string | null;
+  diff: string | null;
+}
+
+export interface ReconRowDto {
+  id: string;
+  account_ext: string;
+  account_name: string;
+  from: IsoDate;
+  to: IsoDate;
+  status: ReconStatus;
+  currency: string;
+  expected: { spend: string; impressions: number; link_clicks: number };
+  actual: { spend: string; impressions: number | null; link_clicks: number | null };
+  input_kind: "totals" | "csv";
+  row_count: number;
+  discrepancy_count: number;
+  discrepancies: ReconLineDto[];
+  truncated: boolean;
+  created_by: string | null;
+  created_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  evidence_ref: string | null;
+  review_note: string | null;
+  created_by_me: boolean;
+  /** false bila baris ad_insights berubah sejak perbandingan dibuat: tinjauan "cocok" ditolak, buat ulang. */
+  current: boolean;
+}
+
+/** Ringkasan rekonsiliasi terakhir untuk panel sinkron. */
+export interface ReconSummary {
+  status: "none" | ReconStatus;
+  from: IsoDate | null;
+  to: IsoDate | null;
+  reviewed_at: string | null;
+  discrepancy_count: number;
+  /** matched, masih segar (hari tutup terakhir dalam 14 hari) dan data aplikasi tidak berubah sejak dibandingkan. Hanya ini yang membuka label laporan lengkap. */
+  matched_fresh: boolean;
+  /** Baris ad_insights pada rentang berubah setelah perbandingan dibuat (koreksi susulan). */
+  data_changed: boolean;
+}
+
+export interface FullReportInfo {
+  ready: boolean;
+  /** Alasan label "laporan lengkap" ditahan. Kosong bila ready. */
+  reasons: string[];
+}
+
+export interface ReconListResponse extends Envelope {
+  accounts: { account_ext: string; name: string; currency: string; timezone_name: string }[];
+  default_range: { from: IsoDate; to: IsoDate };
+  reconciliations: ReconRowDto[];
+  summary: ReconSummary;
+  can_create: boolean;
+  can_review: boolean;
+}
+
+export interface ReconCreateRequest {
+  account_ext: string;
+  from: IsoDate;
+  to: IsoDate;
+  expected_spend: string;
+  expected_impressions: number;
+  expected_link_clicks: number;
+  csv?: string;
+  file_name?: string;
+}
+
+export interface ReconReviewRequest {
+  decision: "matched" | "mismatch";
+  evidence_ref: string;
+  note?: string;
+}
+
 /** Pemisahan atribusi order lunas pada rentang (PRD 16, FE07). Setiap order lunas masuk tepat satu kelas utama. */
 export interface AdsAttribution {
   attributed: number;
@@ -300,6 +383,10 @@ export interface AdsInsightsResponse extends Envelope {
   sync?: MetaSyncInfo | null;
   /** Pemisahan atribusi (P4); null bila tidak tersedia. */
   attribution?: AdsAttribution | null;
+  /** Rekonsiliasi 7 hari terakhir (A1). Hadir di demo dan PostgreSQL bagi pengguna dengan ads.read. */
+  reconciliation?: ReconSummary | null;
+  /** Label "laporan lengkap" hanya bila sinkron lengkap, tidak tertahan dan rekonsiliasi cocok. */
+  full_report?: FullReportInfo | null;
 }
 
 export type AdPreviousStats = Pick<

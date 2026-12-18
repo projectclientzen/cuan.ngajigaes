@@ -2,6 +2,7 @@
 // Disimpan di globalThis agar satu instans dipakai semua rute walau modul dibundel terpisah (Next dev/HMR).
 import { createHash } from "node:crypto";
 import type { DecisionRecord } from "@/types/api";
+import type { DemoRecon } from "./meta/rekonsiliasi";
 import { simStoreFor } from "@/demo/users";
 import { getEnv } from "./env";
 import { publishFixtureChange } from "./live";
@@ -27,6 +28,8 @@ export interface DemoState {
   metaStale: boolean;
   target: { goal: number; revision: number; history: TargetHistoryEntry[] };
   decisions: DecisionRecord[];
+  /** Rekonsiliasi Meta 7 hari (A1), hanya demo. */
+  reconciliations: DemoRecon[];
   idempotency: Map<string, IdemEntry>;
 }
 
@@ -44,6 +47,7 @@ async function build(storeId: string): Promise<DemoState> {
       history: [{ revision: 1, goal, reason: "Target awal bulan (data simulasi)", changed_at: "2026-12-01T00:00:00+07:00", changed_by: "Sistem" }],
     },
     decisions: [],
+    reconciliations: [],
     idempotency: new Map(),
   };
 }

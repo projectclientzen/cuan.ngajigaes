@@ -40,6 +40,8 @@ export const PERMISSIONS = [
   "broadcasts.write", // P6: buat dan ubah draf, tinjau audiens
   "broadcasts.approve", // P6: setujui, jadwalkan, lanjutkan, pulihkan setelah henti darurat. Hanya pemilik
   "broadcasts.control", // P6: jeda, batalkan sisa dan henti darurat (menurunkan risiko, jadi CS boleh)
+  "ads.reconcile", // A1: input angka Ads Manager dan buat rekonsiliasi Meta 7 hari (keuangan, pemilik)
+  "ads.reconcile.review", // A1: tinjau hasil rekonsiliasi (cocok atau selisih). Butuh MFA segar
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -57,7 +59,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
 
 // P3 produk dan eksperimen. Pemilik sudah memperoleh semuanya lewat PERMISSIONS. CS dan pengamat tidak melihat katalog.
 GRANTS.marketing = [...GRANTS.marketing, "products.read", "experiments.read", "experiments.write"];
-GRANTS.finance = [...GRANTS.finance, "products.read"];
+GRANTS.finance = [...GRANTS.finance, "products.read", "ads.reconcile", "ads.reconcile.review"];
 
 export function permissionsOf(role: Role): Permission[] {
   return [...GRANTS[role]];
@@ -85,6 +87,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "broadcasts.approve": { maxAgeSec: 10 * 60, label: "setujui atau jadwalkan broadcast" },
   "orders.mark_paid": { maxAgeSec: 10 * 60, label: "tandai lunas manual" },
   "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
+  "ads.reconcile.review": { maxAgeSec: 10 * 60, label: "tinjau rekonsiliasi Meta" },
 };
 
 export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: string } | null {
@@ -92,7 +95,7 @@ export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: s
 }
 
 /** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
-const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control"];
+const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control", "ads.reconcile", "ads.reconcile.review"];
 
 export function effectivePermissions(role: Role, productRestricted: boolean): Permission[] {
   const all = permissionsOf(role);

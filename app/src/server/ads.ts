@@ -1,3 +1,4 @@
+import { fullReport } from "@/domain/rekonsiliasi";
 import { adApiId, adPeriodStats, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
 import { clampToData, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
@@ -13,6 +14,7 @@ import type {
 import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
 import { metaHold } from "./meta-hold";
+import { getReconStore } from "./meta/rekonsiliasi";
 import { getProdukStore } from "./produk/store";
 import { getRepository } from "./repo";
 import { computeSuggestions } from "./saran";
@@ -215,6 +217,9 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
     const run = await computeSuggestions(ctx, ds, st);
     for (const x of run.items) if (rows[x.index]) rows[x.index]!.suggestion = x.suggestion;
   }
+  // Rekonsiliasi 7 hari tutup menahan label "laporan lengkap" sampai cocok (A1, U25). Hanya untuk yang boleh melihat iklan.
+  const reconciliation = ctxCan(ctx, "ads.read") ? await getReconStore(ctx).summary(ctx) : null;
+  const full_report = reconciliation ? fullReport({ holdReasons: hold.reasons, dailyComplete: status ? status.sync.daily.complete : null, recon: reconciliation }) : null;
   const periodComplete = status?.sync.period.complete ?? false;
   const note = isEvalRange(p.range) || periodComplete ? null : status ? PERIOD_NOTE : FREQ_NOTE;
   return {
@@ -228,6 +233,8 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
     frequency_note: note,
     sync: status?.sync ?? null,
     attribution: attributionBreakdown(ds.orders, p.range),
+    reconciliation,
+    full_report,
   };
 }
 
