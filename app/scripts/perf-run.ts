@@ -17,7 +17,8 @@ const base = process.env.PERF_BASE_URL ?? `http://127.0.0.1:${PORT}`;
 
 const dbUrl = readFileSync(resolve(".pgdata/perf-database-url"), "utf8").trim();
 const creds = JSON.parse(readFileSync(resolve(".pgdata/perf-credentials.json"), "utf8")) as Record<string, string>;
-const LOGINS = ["owner@ngajigaes.test", "marketing@ngajigaes.test", "finance@ngajigaes.test"];
+// Hanya peran dengan izin ads.read, orders.read dan finance.read, supaya 403 tidak terhitung sebagai galat beban.
+const LOGINS = ["owner@ngajigaes.test", "finance@ngajigaes.test"];
 
 interface Sample { path: string; ms: number; status: number }
 
