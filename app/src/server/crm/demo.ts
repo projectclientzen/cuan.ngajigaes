@@ -14,6 +14,8 @@ import { blankDefinition, buildTemplate, TEMPLATES, type TemplateId } from "@/do
 import { reasonText, TRIGGER_EVENTS, type AdvanceResult, type Definition, type Effect, type Fact, type FactField, type Facts, type TokenState } from "@/domain/pipeline/types";
 import { definitionSchema, hasErrors, validateDefinition, type Issue } from "@/domain/pipeline/validate";
 import type { z } from "zod";
+import { ERASED_NAME, type ErasureRequest } from "@/domain/retention";
+import type { DataRequestDto, DataRequestResult } from "@/types/ops";
 import type { AuthContext } from "@/server/auth";
 import { CrmError, initialsOf, isUuid, labelName, parseId } from "./common";
 import type { actionSchema, createSchema, draftSchema, monitorSchema } from "./pipelines";
@@ -35,7 +37,7 @@ export function detUuid(name: string): string {
 // ---- Model ----
 
 type Consent = "granted" | "none" | "revoked";
-interface DContact { id: string; name: string; ownerId: string | null; consent: Consent; firstSeen: Date; tags: Set<string>; log: { id: string; purpose: string; status: string; source: string; hasProof: boolean; at: Date }[] }
+interface DContact { id: string; name: string; erasedAt?: Date; ownerId: string | null; consent: Consent; firstSeen: Date; tags: Set<string>; log: { id: string; purpose: string; status: string; source: string; hasProof: boolean; at: Date }[] }
 interface DOrder { id: string; ext: string; contactId: string; productId: string; orderedAt: Date; paidAt: Date | null; total: number }
 interface DProduct { id: string; name: string; sku: string; price: number }
 interface DDeal {
@@ -63,6 +65,7 @@ interface State {
   tokens: Map<string, DToken>;
   visits: DVisit[];
   runKeys: Set<string>;
+  dataRequests: DataRequestDto[];
 }
 
 const g = globalThis as { __ngCrmDemo?: State };
@@ -104,7 +107,7 @@ function build(): State {
     clock, seq: 1, contacts, orders, products,
     // Ngaji Pernikahan (kelas) sudah mencakup Istri Prioritas Allah: pemilik kelas memiliki produk itu lewat bundel.
     bundles: new Map([[products[2]!.id, [products[3]!.id]]]),
-    deals: new Map(), tasks: new Map(), pipelines: new Map(), tokens: new Map(), visits: [], runKeys: new Set(),
+    deals: new Map(), tasks: new Map(), pipelines: new Map(), tokens: new Map(), visits: [], runKeys: new Set(), dataRequests: [],
   };
 
   // Peluang akuisisi untuk setiap order: lunas = menang (bukti paid_at), menunggu = menunggu bayar.
@@ -838,6 +841,60 @@ export function optOutContact(ctx: AuthContext, rawId: string, input: z.output<t
   const id = detUuid(`task:optout:${c.id}:${s.seq++}`);
   s.tasks.set(id, { id, contactId: c.id, dealId: null, title: "Pesan dihentikan atas permintaan", kind: "optout_note", status: "done", dueAt: null, assigneeId: userUuid(ctx.user.id), note: input.reason, createdAt: now, dedupe: null });
   return { ok: true, marketing_consent: "revoked" as const, identities_revoked: revoked, tokens_cancelled: cancelled };
+}
+
+/** Koreksi atau hapus data (A3), versi demo: sama bentuk dengan implementasi PostgreSQL, hanya dalam memori. */
+export function dataRequest(ctx: AuthContext, input: ErasureRequest): DataRequestResult {
+  const s = state();
+  const c = s.contacts.get(parseId(input.contact_id, "Kontak"));
+  if (!c) throw new CrmError(404, "NOT_FOUND", "Kontak tidak ditemukan.");
+  const now = s.clock;
+  const push = (summary: Record<string, number | string>) =>
+    s.dataRequests.unshift({ id: detUuid(`dsr:${c.id}:${s.seq++}`), at: now.toISOString(), kind: input.kind, contact_id: c.id, by: userName(userUuid(ctx.user.id)), reason: input.reason.trim(), summary });
+  if (input.kind === "correct") {
+    if (c.erasedAt) throw new CrmError(409, "ERASED", "Data kontak ini sudah dihapus dan tidak bisa dikoreksi.");
+    c.name = input.display_name!;
+    const summary = { fields: 1 };
+    push(summary);
+    return { ok: true, kind: "correct", contact_id: c.id, already: false, summary };
+  }
+  if (c.erasedAt) return { ok: true, kind: "erase", contact_id: c.id, already: true, summary: {} };
+  let revoked = 0;
+  if (c.consent !== "revoked") {
+    c.log.push({ id: detUuid(`consent:${c.id}:${s.seq++}`), purpose: "marketing", status: "revoked", source: "data_erasure", hasProof: true, at: now });
+    c.consent = "revoked";
+    revoked = 1;
+  }
+  let cancelled = 0;
+  for (const t of s.tokens.values()) {
+    if (t.contactId !== c.id || isTerminal(t.state)) continue;
+    const p = s.pipelines.get(t.pipelineId)!;
+    if (reachableMessages(graphOf(versionOf(p, t.workflowId)), t.state.stepKey).length === 0) continue;
+    apply(s, p, t, cancelToken(t.state, "OPT_OUT", now), now);
+    cancelled++;
+  }
+  optOutHook?.(c.id, now);
+  let tasks = 0;
+  for (const t of s.tasks.values()) {
+    if (t.contactId !== c.id) continue;
+    t.note = null;
+    if (t.kind !== "optout_note") t.title = "Tugas pelanggan (data dihapus)";
+    tasks++;
+  }
+  for (const d of s.deals.values()) {
+    if (d.contactId !== c.id) continue;
+    if (d.lossReason) d.lossReason = d.stage === "hilang" ? "data dihapus" : null;
+    for (const h of d.history) h.reason = null;
+  }
+  c.name = ERASED_NAME;
+  c.erasedAt = now;
+  const summary = { identities: 1, consent_revoked: revoked, tokens_cancelled: cancelled, messages_cancelled: 0, numbers_blocked: 0, tasks_cleaned: tasks, messages_cleaned: 0, payloads_redacted: 0, payloads_pending: 0 };
+  push(summary);
+  return { ok: true, kind: "erase", contact_id: c.id, already: false, summary };
+}
+
+export function listDataRequests(): DataRequestDto[] {
+  return state().dataRequests.slice(0, 50);
 }
 
 export function setTag(rawId: string, name: string, op: "add" | "remove") {

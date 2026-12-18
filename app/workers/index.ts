@@ -10,6 +10,11 @@ import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry
 import "./scalev";
 import "./woowa";
 import { scheduleMetaJobs } from "./meta";
+import { scheduleOpsJobs, startHeartbeat } from "./ops";
+import { ensureRetentionScheduled, registerLiveRetention } from "./live-retention";
+
+// Retensi change_outbox (live/SSE): handler harian; jadwal pertama dipastikan saat worker mulai, berikutnya dijadwalkan sendiri.
+registerLiveRetention(registerHandler);
 
 // API publik tetap: registerHandler/JobHandler/QUEUES diekspor dari sini.
 export { registerHandler, QUEUES };
@@ -54,12 +59,20 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   const id = `worker-${randomUUID().slice(0, 8)}`;
   let stop = false;
   let lastSchedule = 0;
+  let lastOps = 0;
+  const stopBeat = startHeartbeat("worker");
+  await ensureRetentionScheduled().catch((e) => console.error("[worker] jadwal retensi live gagal:", safeErrorMessage(e)));
   const loop = (async () => {
     while (!stop) {
       // Penjadwal Meta: mati bila META_SYNC_ENABLED=false; antre per slot waktu (idempoten).
       if (Date.now() - lastSchedule >= 60_000) {
         lastSchedule = Date.now();
         await scheduleMetaJobs(getPool(), new Date()).catch((e) => console.error("[worker] jadwal Meta gagal:", safeErrorMessage(e)));
+      }
+      // Tugas operasi berkala (alarm A2, retensi A3): antre per slot, idempoten.
+      if (Date.now() - lastOps >= 60_000) {
+        lastOps = Date.now();
+        await scheduleOpsJobs(getPool(), new Date()).catch((e) => console.error("[worker] jadwal operasi gagal:", safeErrorMessage(e)));
       }
       const n = await tick(id, () => stop).catch((e) => {
         console.error("[worker] tick gagal:", safeErrorMessage(e));
@@ -71,6 +84,7 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   console.log(`[worker] ${id} berjalan (mode ${env.mode}, simulasi=${env.simulation}); tanpa panggilan keluar ke penyedia.`);
   return async () => {
     stop = true;
+    stopBeat();
     await loop;
     await closePool();
   };

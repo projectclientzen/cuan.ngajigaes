@@ -5,6 +5,7 @@ import { crmNow } from "../src/server/crm/common";
 import { runTick } from "../src/server/crm/runtime";
 import { closePool, getPool } from "../src/server/db/pool";
 import { getEnv } from "../src/server/env";
+import { startHeartbeat } from "./ops";
 
 export async function tickAllStores(): Promise<number> {
   const pool = getPool();
@@ -20,6 +21,7 @@ export async function tickAllStores(): Promise<number> {
 export async function startCrmWorker(pollMs = 5000): Promise<() => Promise<void>> {
   const env = getEnv();
   let stop = false;
+  const stopBeat = startHeartbeat("crm");
   const loop = (async () => {
     while (!stop) {
       const n = await tickAllStores().catch((e) => {
@@ -32,6 +34,7 @@ export async function startCrmWorker(pollMs = 5000): Promise<() => Promise<void>
   console.log(`[crm-worker] berjalan (mode ${env.mode}); tanpa panggilan keluar.`);
   return async () => {
     stop = true;
+    stopBeat();
     await loop;
     await closePool();
   };
