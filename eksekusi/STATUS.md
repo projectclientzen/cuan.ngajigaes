@@ -1,6 +1,6 @@
 # Status implementasi NgajiGaes
 
-**Saat ini (16 Des 2026)** · P0 sampai P3 selesai lokal dengan data simulasi di `app/` dan sudah digabung ke `main-g5fjx8` (P3 produk 009c626, P3 keuangan 6e95ec8). P4 Meta dan P5 CRM selesai versi simulasi dan digabung. Penyambungan P3↔P4 (HPP berversi, belanja dari P4, impor CSV, invarian omzet) juga sudah digabung. P6 WooWa dengan transport tiruan juga sudah digabung. P7 dikerjakan di `agen/p7-rilis`; validasi Meta nyata oleh Hermes (`eksekusi/PROMPT-HERMES.md`). Pemilik sendiri menghubungkan repo ke Vercel untuk preview demo. Tidak ada konektor asli atau push ke `main`. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
+**Saat ini (16 Des 2026)** · P0 sampai P3 selesai lokal dengan data simulasi di `app/` dan sudah digabung ke `main-g5fjx8` (P3 produk 009c626, P3 keuangan 6e95ec8). P4 Meta dan P5 CRM selesai versi simulasi dan digabung. Penyambungan P3↔P4 (HPP berversi, belanja dari P4, impor CSV, invarian omzet) juga sudah digabung. P6 WooWa dengan transport tiruan juga sudah digabung. P7 selesai lokal di `agen/p7-rilis` (menunggu tinjauan dan penggabungan): mesin saran iklan, uji beban, operasi dan laporan kesiapan ([KESIAPAN.md](KESIAPAN.md)). Selesai lokal tidak mengizinkan deployment. Validasi Meta nyata oleh Hermes (`eksekusi/PROMPT-HERMES.md`). Pemilik sendiri menghubungkan repo ke Vercel untuk preview demo. Tidak ada konektor asli atau push ke `main`. Baca [rencana teknis](IMPLEMENTASI.md) dan [matriks uji](UJI.md).
 
 Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, menambah bukti dan menulis tindakan berikutnya. Status lokal dapat berupa Belum mulai, Berjalan, Terhambat atau Selesai lokal. Verifikasi eksternal dan izin rilis dicatat terpisah.
 
@@ -13,16 +13,16 @@ Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, m
 | P4 | Meta Ads Insights | Selesai lokal (simulasi) | Ditinjau orchestrator dan digabung. Unit 376, integrasi 196, e2e demo 95 + e2e P4 PostgreSQL 8 lulus. Klien HTTP Meta terkunci (CONNECTORS_ENABLED, META_SYNC_ENABLED mati). Menunggu validasi Hermes H01–H10; UI impor CSV sudah ada (Agen G); rekonsiliasi 7 hari belum ada UI. Catatan: `eksekusi/catatan/agen-D-p4-meta.md` | Siapkan adaptor dan kegagalan parsial |
 | P5 | CRM, editor dan pemantauan | Selesai lokal (simulasi) | Ditinjau orchestrator dan digabung. Kontak, tugas, pipeline, editor, Pantau jalan di demo (in-memory) dan PostgreSQL. Unit 419, integrasi 209, e2e demo 110 + P4 8 lulus. Pesan hanya dicatat di flow_history, tanpa transport. Pemicu dari webhook Scalev belum disambung; templat pesan menunggu P6. Catatan: `eksekusi/catatan/agen-E-p5-crm.md` | Simulasi tanpa kirim |
 | P6 | WooWa dan broadcast | Selesai lokal (simulasi) | Ditinjau orchestrator dan digabung. Transport perekam saja (adaptor nyata terkunci tanpa kode jaringan; tes memantau fetch/http/https/net = 0). Broadcast draf sampai evaluasi ulang per penerima, persetujuan hanya pemilik + MFA, STOP lintas kampanye dan alur P5, henti darurat. Unit 500, integrasi 241, e2e demo 116 + P4 10 lulus. Belum: kontrak API WooWa, webhook publik, seed telepon mode test, metrik pemulihan 72 jam, kirim ulang. Catatan: `eksekusi/catatan/agen-H-p6-woowa.md` | Transport tiruan dan pengujian STOP |
-| P7 | Saran bisnis, QA dan kesiapan operasi | Berjalan (Agen I) | Tinjau bukti penerimaan |
+| P7 | Saran bisnis, QA dan kesiapan operasi | Selesai lokal (simulasi) | Menunggu tinjauan orchestrator. Mesin saran PRD 17 (U11), UJI.md diperbarui (53 ID: 40 lulus lokal, 2 belum diuji, 11 menunggu bukti eksternal), uji beban 100.000 order p95 1,96 dtk, OPERASI.md dengan latihan backup→restore lokal, KESIAPAN.md. Unit 547, integrasi 259, e2e demo 137 + P4 10 lulus. Catatan: `eksekusi/catatan/agen-I-p7-rilis.md`. Tidak mengizinkan deployment | Bukti eksternal Hermes/WooWa/Scalev, VPS |
 
 ## Pemeriksaan eksternal
 
 | Sumber | Status | Bukti yang masih diperlukan |
 |---|---|---|
-| Scalev | Belum diuji | Toko, jenis event, validasi webhook, status waktu pembayaran dan rekonsiliasi |
-| Meta | Belum diuji | Hermes, izin baca, akun, zona dan mata uang, H01–H10, rekonsiliasi tujuh hari |
-| WooWa Eco | Belum diuji | Sesi, batas, penghentian, pesan uji berizin, bukti callback dan hasil aktual |
-| VPS dan domain | Belum diuji | Kapasitas, TLS, staging terpisah, backup dan hasil pemulihan |
+| Scalev | Simulasi (belum diuji eksternal) | Toko, jenis event, validasi webhook, status waktu pembayaran dan rekonsiliasi |
+| Meta | Simulasi (belum diuji eksternal) | Hermes, izin baca, akun, zona dan mata uang, H01–H10, rekonsiliasi tujuh hari |
+| WooWa Eco | Simulasi (belum diuji eksternal) | Sesi, batas, penghentian, pesan uji berizin, bukti callback dan hasil aktual |
+| VPS dan domain | Belum diuji | Kapasitas, TLS, staging terpisah, backup dan hasil pemulihan. Skrip dan latihan lokal ada ([OPERASI.md](OPERASI.md)); belum ada VPS |
 | Produksi | Belum diaktifkan | Tinjauan pemilik sesuai lingkup yang akan dirilis |
 
 ## Catatan per sesi
@@ -58,3 +58,11 @@ Salin blok ini saat pekerjaan dimulai. Jangan sertakan kredensial atau identitas
 - **Keputusan pemilik (16 Des 2026)**: order yang webhook-nya hilang lalu dipulihkan rekonsiliasi mendapat satu job pascapembelian (kunci dedupe `postpurchase:<orderId>`), hanya bila `paid_at` tidak lebih tua dari batas usia. Bawaan 24 jam, env `RECONCILE_POSTPURCHASE_MAX_AGE_HOURS` (divalidasi di `env.ts`, >0 dan ≤720). Order lebih tua dicatat di `audit_log` (`postpurchase.skipped_age`, tanpa PII). Backfill tetap tidak pernah membuat job. Job hanya baris antrean; pengiriman WooWa (P6) belum ada dan tetap mati.
 - **Cara ulang**: `cd app && npm ci && npm run db:up && export DATABASE_URL=$(cat .pgdata/database-url) && npm run db:migrate && npm run db:seed:test && npm run test:integration`.
 - **Berikutnya**: P3 (keuangan, target, produk) setelah tinjauan; uji ekspor/keuangan CS diulang pada API keuangan P3.
+
+### 18 Des 2026 · P7
+
+- **Tujuan**: mesin saran iklan (PRD 17), uji akhir dan UJI.md, uji beban, operasi dan kesiapan rilis.
+- **Hasil**: lihat [catatan Agen I](catatan/agen-I-p7-rilis.md). Saran: `src/domain/saran.ts`, `GET /api/v1/ads/suggestions`, migrasi 0800, UI di iklan/detail/ringkasan, bukti `bukti/P7/`. Beban: `npm run perf:seed && npm run perf:run`, hasil `eksekusi/bukti-perf/` (p95 ringkasan 1.959 ms pada 100.000 order dan 10 pengguna; sebelum perbaikan 8,3 dtk). Operasi: `npm run ops:check|ops:drill`, `eksekusi/OPERASI.md`, log `eksekusi/bukti-ops/`.
+- **Perintah**: lint 0 error, typecheck bersih, 547 unit, 259 integrasi, build, e2e demo 137 (+7 dilewati), e2e P4 10.
+- **Masih simulasi**: semua sumber. Saran memakai tanggal order sebagai pengganti tanggal klik; ambang adalah parameter uji. Alarm aktif ke pemilik, UI rekonsiliasi Meta, retensi data belum ada.
+- **Berikutnya**: tinjauan orchestrator dan penggabungan; Hermes menjalankan H01–H10; pemilik mengerjakan checklist di KESIAPAN.md.
