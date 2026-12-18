@@ -40,3 +40,27 @@ export function orderStatusBadge(status: OrderStatus): BadgeSpec {
       return { label: "Batal", tone: "gray" };
   }
 }
+
+/** Label singkat saran mesin P7 (PRD 17). Teks selalu ada; warna hanya penguat. */
+export function suggestionBadge(action: string): BadgeSpec {
+  switch (action) {
+    case "data_hold":
+      return { label: "Data tertunda", tone: "amber" };
+    case "budget_exhausted":
+      return { label: "Pagu habis", tone: "red" };
+    case "loss_limit":
+      return { label: "Batas rugi", tone: "red" };
+    case "hold_scale":
+      return { label: "Tahan scale", tone: "red" };
+    case "reduce":
+      return { label: "Turunkan", tone: "red" };
+    case "fatigue":
+      return { label: "Fatigue", tone: "amber" };
+    case "increase":
+      return { label: "Naikkan", tone: "green" };
+    case "maintain":
+      return { label: "Pertahankan", tone: "blue" };
+    default:
+      return { label: "Cek data", tone: "gray" };
+  }
+}

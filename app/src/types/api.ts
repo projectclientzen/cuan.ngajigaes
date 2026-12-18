@@ -238,6 +238,8 @@ export interface AdInsightRow {
   note?: string;
   /** Jangkauan (reach) untuk tingkat dan rentang ini; null bila tidak diambil langsung. Tidak pernah dijumlahkan dari harian. */
   reach?: number | null;
+  /** Saran mesin P7 (hanya tingkat iklan, hanya bila `ads.read`). */
+  suggestion?: import("./saran").AdSuggestion | null;
 }
 
 export interface AdsSummary {
@@ -325,6 +327,10 @@ export interface AdDetailResponse extends Envelope {
   orders_total: number;
   recommendations: { enabled: boolean; reasons: string[] };
   latest_decision: DecisionRecord | null;
+  /** Riwayat keputusan terbaru untuk iklan ini (terbaru dulu, maks 10). */
+  decision_history?: DecisionRecord[];
+  /** Pengguna yang boleh menjadi PIC tindak lanjut (hanya bila boleh mencatat keputusan). */
+  decision_pics?: { id: string; name: string }[];
 }
 
 // ---------- /decisions ----------
@@ -337,6 +343,12 @@ export interface DecisionRequest {
   reason: string;
   /** Tanggal (YYYY-MM-DD) atau waktu ISO untuk tinjauan berikutnya. */
   review_at?: string;
+  /** Kunci saran yang dijawab (AdSuggestion.key). Server menolak 409 bila saran sudah berubah. */
+  suggestion_key?: string;
+  /** PIC keputusan (ID pengguna dengan akses toko). Bawaan: pencatat. */
+  pic_id?: string;
+  /** Perubahan sudah dilaksanakan manual di platform. Hanya sah bersama choice "approve". */
+  applied?: boolean;
 }
 
 export interface DecisionRecord {
@@ -347,6 +359,12 @@ export interface DecisionRecord {
   review_at: string | null;
   decided_by: string;
   decided_at: IsoDateTime;
+  suggestion_key?: string | null;
+  rule_version?: string | null;
+  suggested_action?: string | null;
+  pic?: string | null;
+  /** Dilaksanakan manual di platform (dicatat pemilik); berbeda dari sekadar menyetujui usulan. */
+  applied?: boolean;
 }
 
 export interface DecisionResponse extends Envelope {

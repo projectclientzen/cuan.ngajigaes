@@ -29,10 +29,14 @@ function eachDay(from: IsoDate, to: IsoDate): IsoDate[] {
   return out;
 }
 
-const ROW_COST = `coalesce(i.unit_cost_snapshot, (
-  select cv.unit_cost from cost_versions cv
-   where cv.product_id = i.product_id and cv.effective_at <= o.paid_at
-   order by cv.effective_at desc limit 1))`;
+// HPP per baris item: snapshot bila ada, selain itu versi HPP yang berlaku pada waktu bayar. Versi dijadikan rentang
+// [effective_at, versi berikutnya) lalu digabung dengan satu join, bukan subkueri per baris (41 ribu baris/ringkasan pada 100 ribu order).
+const COST_RANGES = `cv as (
+  select product_id, unit_cost, effective_at, lead(effective_at) over (partition by product_id order by effective_at) as until_at
+    from cost_versions
+)`;
+const JOIN_COST = `left join cv v on v.product_id = i.product_id and v.effective_at <= o.paid_at and (v.until_at is null or o.paid_at < v.until_at)`;
+const ROW_COST = `coalesce(i.unit_cost_snapshot, v.unit_cost)`;
 
 function expenseFrom(r: {
   id: string;
@@ -103,13 +107,13 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
              select o.id, o.paid_on, o.paid_at, o.goods_net
                from orders o
               where o.store_id = $1 and o.paid_on between $2::date and $3::date
-           ), per_order as (
+           ), ${COST_RANGES}, per_order as (
              select o.id,
-                    coalesce(sum(i.qty * x.cost) filter (where x.cost is not null), 0)::int8 as cost,
-                    (count(*) filter (where i.id is not null and x.cost is null) + case when count(i.id) = 0 then 1 else 0 end)::int as missing
+                    coalesce(sum(i.qty * ${ROW_COST}) filter (where ${ROW_COST} is not null), 0)::int8 as cost,
+                    (count(*) filter (where i.id is not null and ${ROW_COST} is null) + case when count(i.id) = 0 then 1 else 0 end)::int as missing
                from ord o
                left join order_items i on i.order_id = o.id
-               left join lateral (select ${ROW_COST} as cost) x on true
+               ${JOIN_COST}
               group by o.id
            )
            select o.paid_on::text as day, count(*)::int as orders, coalesce(sum(o.goods_net), 0)::int8 as revenue,
@@ -191,10 +195,12 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
       const store = await storeOf(ctx, db());
       const r = await rows<{ sku: string; name: string; items: number }>(
         db(),
-        `select sku, name, items from (
+        `with ${COST_RANGES}
+         select sku, name, items from (
            select coalesce(p.sku, '(belum terpetakan)') as sku, coalesce(p.name, 'Item tanpa SKU terpetakan') as name, count(*)::int as items
              from orders o
              join order_items i on i.order_id = o.id
+             ${JOIN_COST}
              left join products p on p.id = i.product_id
             where o.store_id = $1 and o.paid_on between $2::date and $3::date and ${ROW_COST} is null
             group by p.sku, p.name
@@ -226,14 +232,14 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
           // aturan yang sama dengan Repository.getOrders. Tidak ada fan-out dari order_items.
           `with ord as (
              select o.id, o.paid_at from orders o where o.store_id = $1 and o.paid_on between $2::date and $3::date
-           ), per_order as (
+           ), ${COST_RANGES}, per_order as (
              select o.id,
                     (select i0.product_id from order_items i0 where i0.order_id = o.id order by i0.external_line limit 1) as product_id,
-                    coalesce(sum(i.qty * x.cost) filter (where x.cost is not null), 0)::int8 as cost,
-                    (count(*) filter (where i.id is not null and x.cost is null))::int as missing
+                    coalesce(sum(i.qty * ${ROW_COST}) filter (where ${ROW_COST} is not null), 0)::int8 as cost,
+                    (count(*) filter (where i.id is not null and ${ROW_COST} is null))::int as missing
                from ord o
                left join order_items i on i.order_id = o.id
-               left join lateral (select ${ROW_COST} as cost) x on true
+               ${JOIN_COST}
               group by o.id
            )
            select product_id, coalesce(sum(cost), 0)::int8 as cogs, coalesce(sum(missing), 0)::int as missing from per_order group by product_id`,

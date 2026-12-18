@@ -20,7 +20,7 @@ test.describe("F01/F02 Performa iklan", () => {
     }
   });
 
-  test("tabel Performa per iklan: 6 iklan, AD-006 CPA —, AD-004 Cek materi", async ({ page }) => {
+  test("tabel Performa per iklan: 6 iklan, AD-006 CPA —, AD-004 Fatigue", async ({ page }) => {
     await page.goto("/iklan");
     const panel = page.getByRole("region", { name: "Performa per iklan" });
     const tabel = panel.getByRole("table");
@@ -28,7 +28,7 @@ test.describe("F01/F02 Performa iklan", () => {
     const baris006 = tabel.getByRole("row", { name: /Tanya Jawab Keluarga/ });
     await expect(baris006).toBeVisible();
     await expect(baris006).toContainText("—");
-    await expect(tabel.getByRole("row", { name: /Cerita Seorang Istri/ })).toContainText("Cek materi");
+    await expect(tabel.getByRole("row", { name: /Cerita Seorang Istri/ })).toContainText("Fatigue");
   });
 
   test("klik baris membuka detail AD-004 dan keputusan tersimpan", async ({ page }) => {

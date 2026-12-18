@@ -1,0 +1,38 @@
+{
+  "tanggal": "2026-12-18T02:01:07.196Z",
+  "catatan": "Browser dan server satu mesin, tanpa jaringan nyata. Waktu = navigasi sampai nilai Omzet lunas tampil. Bukan angka produksi.",
+  "hasil": [
+    {
+      "pengguna": 1,
+      "kunjungan": 5,
+      "kpi_terisi_ms": {
+        "n": 5,
+        "p50": 925,
+        "p95": 946,
+        "max": 946
+      },
+      "lcp_ms": {
+        "n": 5,
+        "p50": 696,
+        "p95": 708,
+        "max": 708
+      }
+    },
+    {
+      "pengguna": 10,
+      "kunjungan": 50,
+      "kpi_terisi_ms": {
+        "n": 50,
+        "p50": 2764,
+        "p95": 4714,
+        "max": 4966
+      },
+      "lcp_ms": {
+        "n": 50,
+        "p50": 2504,
+        "p95": 4160,
+        "max": 4592
+      }
+    }
+  ]
+}

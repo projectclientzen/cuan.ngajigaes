@@ -4,7 +4,9 @@ import { createLiveRepository } from "./live";
 import { createPostgresRepository } from "./postgres";
 import type { Repository } from "./types";
 
-let repo: Repository | undefined;
+// Satu repository per proses dan konfigurasi. Next dapat memuat modul ini beberapa kali (satu salinan per rute), jadi
+// instance disimpan di globalThis: cache daftar order di dalamnya harus dipakai bersama oleh semua rute.
+const g = globalThis as { __ngRepo?: { key: string; repo: Repository } };
 
 /**
  * demo : data sintetis in-memory, tanpa PostgreSQL.
@@ -12,9 +14,11 @@ let repo: Repository | undefined;
  * live : konektor nyata (belum dikonfigurasi).
  */
 export function getRepository(): Repository {
-  if (repo) return repo;
   const mode = getEnv().mode;
-  repo = mode === "live" ? createLiveRepository() : mode === "test" ? createPostgresRepository({ fixtures: true }) : createDemoRepository();
+  const key = `${mode}|${process.env.DATABASE_URL ?? ""}`;
+  if (g.__ngRepo?.key === key) return g.__ngRepo.repo;
+  const repo = mode === "live" ? createLiveRepository() : mode === "test" ? createPostgresRepository({ fixtures: true }) : createDemoRepository();
+  g.__ngRepo = { key, repo };
   return repo;
 }
 

@@ -89,6 +89,81 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     );
   }
 
+  async function loadOrders(storeId: string): Promise<RawOrder[]> {
+    const [prods, contacts, orders, orderAd] = await Promise.all([
+      productRows(storeId),
+      contactRows(storeId),
+      rows<{ external_id: string; date: string; contact_id: string | null; product_id: string | null; amount: string; paid: boolean }>(
+        db(),
+        `select o.external_id,
+                to_char(coalesce(o.paid_on, o.ordered_on), 'YYYY-MM-DD') as date,
+                o.contact_id,
+                (select i.product_id from order_items i where i.order_id = o.id order by i.external_line limit 1) as product_id,
+                o.goods_net::int8 as amount,
+                (o.paid_at is not null) as paid
+           from orders o
+          where o.store_id = $1 and o.order_status <> 'draft'
+          order by o.ordered_at, o.external_id`,
+        [storeId],
+      ),
+      adsDb ? adsDb.attribution(storeId) : Promise.resolve(new Map()),
+    ]);
+    const pIdx = new Map(prods.map((p, i) => [p.pid, i]));
+    const cIdx = new Map(contacts.map((c, i) => [c.id, i]));
+    return orders.map<RawOrder>((o) => ({
+      id: o.external_id,
+      day: dateToDay(o.date),
+      date: o.date,
+      // -1 = produk/kontak belum terpetakan (pencarian di dataset menghasilkan kosong)
+      product: o.product_id ? (pIdx.get(o.product_id) ?? -1) : -1,
+      contact: o.contact_id ? (cIdx.get(o.contact_id) ?? -1) : -1,
+      amount: toSafeInt(o.amount),
+      ad: orderAd.get(o.external_id)?.ad ?? null,
+      status: o.paid ? "Lunas" : "Menunggu",
+      ...(adsDb
+        ? (() => {
+            const a = orderAd.get(o.external_id);
+            return { attr: a?.attr ?? ("unmatched" as const), waAssist: a?.waAssist ?? false, ambiguousAds: a?.ambiguousAds ?? [] };
+          })()
+        : {}),
+    }));
+  }
+
+  // Cache daftar order per toko. Memuat 100.000 order + atribusi dan memetakannya ke objek memakan ~0,5 dtk per permintaan, jadi
+  // hasil dipakai ulang selama sidik jari data tidak berubah (jumlah dan waktu ubah terakhir tabel yang dibaca, plus revisi
+  // outbox). Sidik jari dihitung ulang di setiap permintaan, sehingga perubahan (webhook, SQL langsung, sinkron) tidak pernah
+  // terlayani dengan data lama. Permintaan serempak ikut satu pemuatan yang sedang berjalan.
+  const ordersCache = new Map<string, { fp: string; value: Promise<RawOrder[]> }>();
+
+  async function ordersFingerprint(storeId: string): Promise<string> {
+    const r = await maybeOne<{ fp: string }>(
+      db(),
+      `select concat_ws('|',
+         (select count(*) || ':' || coalesce(max(updated_at)::text, '') from orders where store_id = $1),
+         (select count(*) from order_items where store_id = $1),
+         (select count(*) || ':' || coalesce(max(created_at)::text, '') from credits where store_id = $1),
+         (select count(*) from touches where store_id = $1),
+         (select count(*) from product_map where store_id = $1),
+         (select count(*) from contacts where store_id = $1),
+         (select count(*) from ads),
+         (select coalesce(max(revision), 0) from change_outbox where store_id = $1)) as fp`,
+      [storeId],
+    );
+    return r?.fp ?? "";
+  }
+
+  async function getOrdersCached(storeId: string): Promise<RawOrder[]> {
+    const fp = await ordersFingerprint(storeId);
+    const hit = ordersCache.get(storeId);
+    if (hit && hit.fp === fp) return hit.value;
+    const value = loadOrders(storeId);
+    ordersCache.set(storeId, { fp, value });
+    value.catch(() => {
+      if (ordersCache.get(storeId)?.value === value) ordersCache.delete(storeId);
+    });
+    return value;
+  }
+
   return {
     async getProducts(storeCode) {
       const list = await productRows(await sid(storeCode));
@@ -123,44 +198,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     },
 
     async getOrders(storeCode) {
-      const storeId = await sid(storeCode);
-      const [prods, contacts, orders, orderAd] = await Promise.all([
-        productRows(storeId),
-        contactRows(storeId),
-        rows<{ external_id: string; date: string; contact_id: string | null; product_id: string | null; amount: string; paid: boolean }>(
-          db(),
-          `select o.external_id,
-                  to_char(coalesce(o.paid_on, o.ordered_on), 'YYYY-MM-DD') as date,
-                  o.contact_id,
-                  (select i.product_id from order_items i where i.order_id = o.id order by i.external_line limit 1) as product_id,
-                  o.goods_net::int8 as amount,
-                  (o.paid_at is not null) as paid
-             from orders o
-            where o.store_id = $1 and o.order_status <> 'draft'
-            order by o.ordered_at, o.external_id`,
-          [storeId],
-        ),
-        adsDb ? adsDb.attribution(storeId) : Promise.resolve(new Map()),
-      ]);
-      const pIdx = new Map(prods.map((p, i) => [p.pid, i]));
-      const cIdx = new Map(contacts.map((c, i) => [c.id, i]));
-      return orders.map<RawOrder>((o) => ({
-        id: o.external_id,
-        day: dateToDay(o.date),
-        date: o.date,
-        // -1 = produk/kontak belum terpetakan (pencarian di dataset menghasilkan kosong)
-        product: o.product_id ? (pIdx.get(o.product_id) ?? -1) : -1,
-        contact: o.contact_id ? (cIdx.get(o.contact_id) ?? -1) : -1,
-        amount: toSafeInt(o.amount),
-        ad: orderAd.get(o.external_id)?.ad ?? null,
-        status: o.paid ? "Lunas" : "Menunggu",
-        ...(adsDb
-          ? (() => {
-              const a = orderAd.get(o.external_id);
-              return { attr: a?.attr ?? ("unmatched" as const), waAssist: a?.waAssist ?? false, ambiguousAds: a?.ambiguousAds ?? [] };
-            })()
-          : {}),
-      }));
+      return getOrdersCached(await sid(storeCode));
     },
 
     getAds: async (s) => (adsDb ? adsDb.ads(await sid(s), await productIndex(await sid(s))) : fixture<RawAd[]>(s, "ads")),

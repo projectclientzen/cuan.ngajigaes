@@ -12,9 +12,11 @@ import type {
 } from "@/types/api";
 import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
-import { latestDecision } from "./demo-state";
 import { metaHold } from "./meta-hold";
+import { getProdukStore } from "./produk/store";
 import { getRepository } from "./repo";
+import { computeSuggestions } from "./saran";
+import { getDecisionStore } from "./saran-keputusan";
 import type { PeriodMetric, RawOrder } from "./repo/types";
 
 const moneyOrNull = (n: number | null): string | null => (n === null ? null : money(n));
@@ -208,6 +210,11 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
   const prev = p.previous && clampToData(p.previous);
   const extra: RowExtra = { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period: level === "ad" ? period : null };
   const rows = level === "ad" ? adRows(ds, p.range, hold.held, extra) : groupRows(ds, p.range, level, hold.held, period);
+  if (level === "ad" && ctxCan(ctx, "ads.read")) {
+    // Saran P7 memakai rentang matang sendiri (bukan filter layar), jadi sama di semua periode yang dilihat.
+    const run = await computeSuggestions(ctx, ds, st);
+    for (const x of run.items) if (rows[x.index]) rows[x.index]!.suggestion = x.suggestion;
+  }
   const periodComplete = status?.sync.period.complete ?? false;
   const note = isEvalRange(p.range) || periodComplete ? null : status ? PERIOD_NOTE : FREQ_NOTE;
   return {
@@ -243,6 +250,9 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
           .filter((o) => o.status === "Lunas" && o.ad === ad.id && o.day >= c.from && o.day <= c.to)
           .sort((a, b) => b.day - a.day || Number(b.id.slice(2)) - Number(a.id.slice(2)))
       : [];
+  const run = await computeSuggestions(ctx, ds, st);
+  row.suggestion = run.items[index]?.suggestion ?? null;
+  const history = await getDecisionStore(ctx).history(ctx, row.id, 10);
   const body: AdDetailResponse = {
     ...buildEnvelope(ctx, ds, st, filtersOf(p)),
     row,
@@ -258,7 +268,9 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
     })),
     orders_total: orders.length,
     recommendations: heldReasons(hold.reasons),
-    latest_decision: latestDecision(st, row.id),
+    latest_decision: history[0] ?? null,
+    decision_history: history,
+    decision_pics: ctxCan(ctx, "decisions.write") ? (await getProdukStore().owners({ code: ctx.storeId, uuid: ctx.storeUuid })).map((o) => ({ id: o.id, name: o.name })) : [],
   };
   return json(body);
 }

@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { Button, Dialog, Notice } from "@/components/ui";
 import type { DecisionChoice, DecisionRecord, DecisionResponse } from "@/types/api";
+import type { AdSuggestion } from "@/types/saran";
 import { ApiRequestError, apiFetch, newIdempotencyKey } from "@/features/api";
 import { addDaysIso, longDateLabel } from "@/features/period";
 import shared from "@/features/shared.module.css";
@@ -10,21 +11,34 @@ import shared from "@/features/shared.module.css";
 export const CHOICE_LABEL: Record<DecisionChoice, string> = { approve: "Setuju", reject: "Tolak", defer: "Tunda" };
 const CHOICES: DecisionChoice[] = ["approve", "reject", "defer"];
 
-export function DecisionDialog({ open, onClose, adId, adName, today, onSaved }: { open: boolean; onClose: () => void; adId: string; adName: string; today: string; onSaved: (d: DecisionRecord) => void }) {
+interface Props {
+  adId: string;
+  adName: string;
+  today: string;
+  suggestion?: AdSuggestion | null;
+  pics?: { id: string; name: string }[];
+  onSaved: (d: DecisionRecord) => void;
+}
+
+export function DecisionDialog({ open, onClose, ...rest }: Props & { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="Catat keputusan">
-      <DecisionForm adId={adId} adName={adName} today={today} onSaved={onSaved} onClose={onClose} />
+      <DecisionForm {...rest} onClose={onClose} />
     </Dialog>
   );
 }
 
-function DecisionForm({ adId, adName, today, onSaved, onClose }: { adId: string; adName: string; today: string; onSaved: (d: DecisionRecord) => void; onClose: () => void }) {
+function DecisionForm({ adId, adName, today, suggestion, pics = [], onSaved, onClose }: Props & { onClose: () => void }) {
   const id = useId();
   // Satu kunci per pembukaan dialog: kirim ulang karena jaringan tidak menggandakan catatan.
   const [key] = useState(newIdempotencyKey);
   const [choice, setChoice] = useState<DecisionChoice | null>(null);
   const [reason, setReason] = useState("");
   const [reviewAt, setReviewAt] = useState("");
+  const [pic, setPic] = useState("");
+  const [applied, setApplied] = useState(false);
+  const canApply = choice === "approve" && (suggestion?.action === "increase" || suggestion?.action === "reduce");
+  const held = suggestion?.action === "data_hold";
   const [errors, setErrors] = useState<{ choice?: string; reason?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,7 +57,15 @@ function DecisionForm({ adId, adName, today, onSaved, onClose }: { adId: string;
       const res = await apiFetch<DecisionResponse>("/api/v1/decisions", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-        body: JSON.stringify({ ad_id: adId, choice, reason: reason.trim(), review_at: reviewAt || undefined }),
+        body: JSON.stringify({
+          ad_id: adId,
+          choice,
+          reason: reason.trim(),
+          review_at: reviewAt || undefined,
+          suggestion_key: suggestion?.key,
+          pic_id: pic || undefined,
+          applied: canApply && applied ? true : undefined,
+        }),
       });
       onSaved(res.decision);
       onClose();
@@ -59,6 +81,10 @@ function DecisionForm({ adId, adName, today, onSaved, onClose }: { adId: string;
   return (
     <form onSubmit={submit} noValidate>
       <p>{adName}</p>
+      {suggestion ? (
+        <Notice tone="info">{`Saran saat ini: ${suggestion.title}. Aturan ${suggestion.rule_version}, tinjau ${suggestion.review_at}.`}</Notice>
+      ) : null}
+      {held ? <Notice tone="amber">Saran ditahan karena kualitas data. Setuju tidak tersedia; Anda masih bisa menolak atau menunda.</Notice> : null}
       {formError ? (
         <Notice tone="red" live>
           {formError}
@@ -69,7 +95,7 @@ function DecisionForm({ adId, adName, today, onSaved, onClose }: { adId: string;
         <div className={shared.radios}>
           {CHOICES.map((c) => (
             <label key={c} className={shared.radio}>
-              <input type="radio" name={`${id}-choice`} value={c} checked={choice === c} onChange={() => { setChoice(c); setErrors((x) => ({ ...x, choice: undefined })); }} />
+              <input type="radio" name={`${id}-choice`} value={c} checked={choice === c} disabled={held && c === "approve"} onChange={() => { setChoice(c); setErrors((x) => ({ ...x, choice: undefined })); }} />
               <span>{CHOICE_LABEL[c]}</span>
             </label>
           ))}
@@ -112,6 +138,25 @@ function DecisionForm({ adId, adName, today, onSaved, onClose }: { adId: string;
           ))}
         </select>
       </label>
+      {pics.length > 0 ? (
+        <label className={shared.field}>
+          <span className={shared.lbl}>PIC tindak lanjut</span>
+          <select value={pic} onChange={(e) => setPic(e.target.value)}>
+            <option value="">Saya sendiri</option>
+            {pics.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {canApply ? (
+        <label className={shared.check}>
+          <input type="checkbox" checked={applied} onChange={(e) => setApplied(e.target.checked)} />
+          <span>Perubahan ini sudah saya lakukan manual di Ads Manager</span>
+        </label>
+      ) : null}
       <Button variant="primary" type="submit" wide disabled={busy}>
         {busy ? "Menyimpan…" : "Simpan keputusan"}
       </Button>
