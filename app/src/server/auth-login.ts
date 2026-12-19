@@ -17,6 +17,8 @@ export interface LoginInput {
   /** Sesi lama pada cookie; dicabut saat masuk (rotasi id sesi, mencegah fiksasi sesi). */
   previousSessionId?: string | null;
   mfaKey: Buffer;
+  /** Mode live: akun simulasi/uji (domain cadangan RFC 2606 seperti .test) ditolak walau ada di tabel users. */
+  live?: boolean;
   now?: Date;
 }
 
@@ -32,6 +34,9 @@ let dummyHash: Promise<string> | undefined;
 const getDummyHash = () => (dummyHash ??= hashPassword("sandi-tiruan-untuk-waktu-konstan"));
 
 const normLogin = (s: string) => s.trim().toLowerCase();
+
+/** Domain cadangan RFC 2606/6761: tidak pernah menjadi alamat sungguhan, jadi hanya mungkin akun seed uji atau demo. */
+export const RESERVED_LOGIN_RE = /(\.|@)(test|example|invalid|localhost)$/i;
 
 const MFA_PROOF = (code: string): MfaProof => (/^\d{6}$/.test(code.trim()) ? { kind: "totp", code: code.trim() } : { kind: "recovery", code });
 
@@ -51,12 +56,15 @@ export async function loginWithPassword(pool: Pool, input: LoginInput): Promise<
     return { status: "blocked", retryAfterSec: wait };
   }
 
-  const u = (
-    await pool.query<{ id: string; password_hash: string | null; active: boolean; mfa_required: boolean; roles: string[] }>(
-      "select id, password_hash, active, mfa_required, roles from users where login = $1",
-      [login],
-    )
-  ).rows[0];
+  const simulatedAccount = input.live === true && RESERVED_LOGIN_RE.test(login);
+  const u = simulatedAccount
+    ? undefined
+    : (
+        await pool.query<{ id: string; password_hash: string | null; active: boolean; mfa_required: boolean; roles: string[] }>(
+          "select id, password_hash, active, mfa_required, roles from users where login = $1",
+          [login],
+        )
+      ).rows[0];
   const passwordOk = await verifyPassword(input.password, u?.password_hash ?? (await getDummyHash()));
 
   const fail = async (reason: string, actorId: string | null): Promise<LoginResult> => {
@@ -65,7 +73,7 @@ export async function loginWithPassword(pool: Pool, input: LoginInput): Promise<
     return { status: "invalid" };
   };
 
-  if (!u || !u.active || !u.password_hash || !passwordOk) return fail("Kredensial tidak valid", u?.id ?? null);
+  if (!u || !u.active || !u.password_hash || !passwordOk) return fail(simulatedAccount ? "Akun simulasi ditolak di mode live" : "Kredensial tidak valid", u?.id ?? null);
 
   const mfa = await mfaStatus(pool, u.id);
   let mfaVerifiedAt: Date | null = null;

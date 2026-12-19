@@ -11,6 +11,7 @@ import { LockedWoowaTransport, woowaSendUnlocked } from "@/server/woowa/locked";
 import { RecordingTransport } from "@/server/woowa/recording";
 import { WoowaLockedError } from "@/server/woowa/transport";
 import { promoInput, rig, seedContacts } from "./woowa-world";
+import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -66,7 +67,7 @@ describe("pemilihan transport dan gerbang pengiriman", () => {
     }
   });
   it("live butuh kedua flag; dengan keduanya hanya adaptor terkunci yang tidak siap", async () => {
-    const live = { ...base, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64") };
+    const live = { SESSION_SECRET: LIVE_SESSION_SECRET, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY };
     expect(selectTransport(loadEnv(live))).toBeInstanceOf(RecordingTransport);
     expect(selectTransport(loadEnv({ ...live, WOOWA_SEND_ENABLED: "true" }))).toBeInstanceOf(RecordingTransport);
     const t = selectTransport(loadEnv({ ...live, WOOWA_SEND_ENABLED: "true", CONNECTORS_ENABLED: "true" }));

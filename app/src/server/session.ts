@@ -15,15 +15,20 @@ export interface SessionData {
   simulation?: boolean;
 }
 
-function options(): SessionOptions {
+/**
+ * Opsi cookie sesi. Di live: Secure selalu menyala dan nama berawalan `__Host-` (browser menolak cookie itu bila tidak Secure,
+ * ber-Domain atau bukan path /), HttpOnly dan SameSite=Lax di semua mode. Demo/test mengikuti NODE_ENV agar bisa jalan di http lokal.
+ */
+export function sessionOptions(env: { mode: string; sessionSecret: string }, nodeEnv: string | undefined = process.env.NODE_ENV): SessionOptions {
+  const live = env.mode === "live";
   return {
-    cookieName: "ng_session",
-    password: getEnv().sessionSecret,
+    cookieName: live ? "__Host-ng_session" : "ng_session",
+    password: env.sessionSecret,
     ttl: 60 * 60 * 12,
-    cookieOptions: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" },
+    cookieOptions: { httpOnly: true, sameSite: "lax", secure: live || nodeEnv === "production", path: "/" },
   };
 }
 
 export async function getSession() {
-  return getIronSession<SessionData>(await cookies(), options());
+  return getIronSession<SessionData>(await cookies(), sessionOptions(getEnv()));
 }

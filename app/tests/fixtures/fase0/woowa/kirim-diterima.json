@@ -1,0 +1,13 @@
+{
+  "_meta": {
+    "sumber": "woowa",
+    "jenis": "kirim",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk WooWa nyata BELUM DIKETAHUI; ini bentuk kanonik tebakan dari kontrak internal (transport.ts, model.ts).",
+    "http_status": 200
+  },
+  "body": {
+    "status": "accepted",
+    "provider_ref": "WW-SIN-0001"
+  }
+}

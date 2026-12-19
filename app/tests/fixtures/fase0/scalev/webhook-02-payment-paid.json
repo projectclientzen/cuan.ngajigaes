@@ -1,0 +1,29 @@
+{
+  "_meta": {
+    "sumber": "scalev",
+    "jenis": "webhook",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk mengikuti asumsi adaptor (payload.ts), BUKAN event Scalev nyata. Tanda tangan dihitung dari rahasia palsu dan tidak berarti apa pun.",
+    "headers": {
+      "content-type": "application/json",
+      "x-scalev-hmac-sha256": "5F78/vIhVHh7mcR2xDa503blTWKVvhGUm8Dq1fXc2TQ="
+    }
+  },
+  "body": {
+    "event": "payment.received",
+    "unique_id": "evt-sin-0002",
+    "created_at": "2026-12-10T09:05:00+07:00",
+    "data": {
+      "order_id": "SCV-SIN-0001",
+      "payment_status": "paid",
+      "paid_at": "2026-12-10T09:05:00+07:00",
+      "payment": {
+        "id": "PAY-SIN-0001",
+        "amount": 160000,
+        "status": "paid",
+        "method": "bank_transfer",
+        "paid_at": "2026-12-10T09:05:00+07:00"
+      }
+    }
+  }
+}

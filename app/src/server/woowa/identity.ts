@@ -3,7 +3,7 @@
 // Kunci: IDENTITY_KEY (minimal 32 karakter). Live wajib mengisinya; demo/test memakai kunci pengembangan tetap agar
 // proses web, worker dan skrip seed sepakat tanpa konfigurasi.
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
-import { getEnv } from "@/server/env";
+import { getEnv, weakSecretReason } from "@/server/env";
 
 const DEV_KEY = "ngajigaes-dev-identity-key-hanya-untuk-simulasi";
 
@@ -11,6 +11,10 @@ function rootKey(): string {
   const v = process.env.IDENTITY_KEY?.trim();
   if (v) {
     if (v.length < 32) throw new Error("IDENTITY_KEY minimal 32 karakter.");
+    if (getEnv().mode === "live") {
+      const weak = weakSecretReason(v);
+      if (weak) throw new Error(`IDENTITY_KEY terlalu lemah untuk mode live: ${weak}.`);
+    }
     return v;
   }
   if (getEnv().mode === "live") throw new Error("Mode live butuh IDENTITY_KEY untuk nomor tujuan.");

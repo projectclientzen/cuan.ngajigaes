@@ -11,19 +11,20 @@ import { phoneDestKey } from "@/server/woowa/identity";
 import { normalizePhoneId } from "@/domain/woowa/phone";
 import { SEED_PHONES } from "../../scripts/lib/seed-phones";
 import { cloneSeeded, type ScalevCtx } from "./scalev-helpers";
+import { LIVE_IDENTITY_KEY, LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 let sc: ScalevCtx;
 let pool: Pool;
 const saved = { ...process.env };
-const SECRET = "s".repeat(40);
-const MFA = Buffer.alloc(32, 7).toString("base64");
+const SECRET = LIVE_SESSION_SECRET;
+const MFA = LIVE_MFA_KEY;
 
 const liveEnv = (extra: Record<string, string> = {}): Record<string, string> => ({
   APP_MODE: "live",
   SESSION_SECRET: SECRET,
   DATABASE_URL: sc.url,
   MFA_ENCRYPTION_KEY: MFA,
-  IDENTITY_KEY: "k".repeat(40),
+  IDENTITY_KEY: LIVE_IDENTITY_KEY,
   CONNECTORS_ENABLED: "false",
   WOOWA_SEND_ENABLED: "false",
   ALERTS_ENABLED: "false",

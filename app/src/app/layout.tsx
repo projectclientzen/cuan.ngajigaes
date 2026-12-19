@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   icons: { icon: "/ngajigaes.svg" },
 };
 
+// Semua halaman dirender per permintaan agar CSP bernonce dari proxy.ts berlaku juga di halaman 404.
+export const dynamic = "force-dynamic";
+
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#066552" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

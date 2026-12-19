@@ -1,0 +1,79 @@
+# Tinjauan keamanan pra-staging NgajiGaes
+
+19 Desember 2026 · Agen M · cabang `agen/pengerasan-fase0` · lingkup: kode di `app/` dan migrasi basis data. Tidak ada deploy, akun asli atau panggilan jaringan keluar selain registri paket (`npm audit`).
+
+**Batas tinjauan.** Ini tinjauan kode dan konfigurasi oleh agen, bukan uji penetrasi. Yang diperiksa: header, cookie, CSRF, pembatasan laju, rahasia mode live, dependensi, pelindung append-only. Yang tidak diperiksa: infrastruktur VPS dan proksi (belum ada), seluruh jalur SQL dinamis satu per satu, perilaku Scalev/Meta/WooWa nyata, kerentanan rantai pasok di luar `npm audit`. Hasil bukan pernyataan aplikasi aman.
+
+## 1. Temuan dan perbaikan
+
+Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat tambahan atau dampak terbatas), Rendah.
+
+| ID | Temuan | Tingkat | Perbaikan | Tes |
+|---|---|---|---|---|
+| K-01 | Migrasi 0921 mengizinkan `DELETE` pada `audit_log`, `message_events`, `message_attempts` bila `ng.retention_purge = 'on'`. Bendera `set_config` bisa dinyalakan sesi mana pun, termasuk lewat celah SQL di aplikasi. 0922 punya celah sejenis untuk `stage_history.reason` (`ng.privacy_scrub`). | Tinggi | Migrasi 0960: bendera tidak lagi dibaca. Pelindung memeriksa peran yang berlaku (`current_user = 'ng_purge_owner'`). Penghapusan hanya lewat tiga fungsi SECURITY DEFINER milik peran itu (`ng_purge_audit_log`, `ng_purge_messages`, `ng_scrub_stage_history_reason`), `search_path` dikunci, EXECUTE dicabut dari PUBLIC dan hanya diberi ke `ng_purge_runner`. Kode `retention.ts` dan `erase.ts` memanggil fungsi, bukan `set_config`. | `retensi-pelindung.test.ts` (8), `retensi-pg.test.ts` |
+| K-02 | `message_blocks` (bukti STOP/opt-out, "tidak dihapus" menurut 0700) tidak punya pelindung di basis data, hanya kebiasaan aplikasi. Sesi mana pun bisa menghapus blokir dan membuat nomor opt-out bisa dikirimi pesan lagi. | Tinggi | Trigger `message_blocks_append_only` (UPDATE/DELETE per baris ditolak). Aplikasi hanya `INSERT ... ON CONFLICT DO NOTHING` dan `SELECT`, jadi tidak ada alur yang terganggu. | `retensi-pelindung.test.ts` (baris nyata, jumlah tidak berubah) |
+| K-03 | Tidak ada header keamanan: tanpa CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `nosniff`. Halaman bisa dibingkai situs lain (clickjacking). | Sedang | `src/server/security-headers.ts`. Header dasar lewat `next.config.ts`. CSP bernonce per permintaan lewat `src/proxy.ts` (`script-src 'self' 'nonce-…' 'strict-dynamic'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri`/`form-action` `'self'`, font dan gambar same-origin). CSP penutup (`default-src 'none'`) untuk API. HSTS hanya di mode live. Layout root `force-dynamic` agar halaman 404 juga bernonce. | `keamanan.test.ts`, e2e `seguranca.spec.ts` (header, nonce cocok dengan HTML, 11 halaman tanpa pelanggaran CSP di Chromium, bingkai situs asing ditolak) |
+| K-04 | Pemeriksaan Origin (CSRF) hanya ada di 13 rute dan di semua rute CRM lewat `checkMutation`. Rute mutasi lain (mis. `/decisions`, `/targets`, `/exports`, `/finance/*`, `/experiments/*`, `/ads/*`) hanya bergantung pada `SameSite=Lax`. | Sedang | Penjaga tunggal di `proxy.ts` untuk semua `POST/PUT/PATCH/DELETE` di `/api/`: `Origin` harus sama dengan `Host` (atau `X-Forwarded-Host` pertama); tanpa `Origin`, `Sec-Fetch-Site: cross-site/same-site` ditolak. Webhook (`/api/webhooks/`, server ke server, bertanda tangan) dikecualikan. Gagal tertutup: 403 `BAD_ORIGIN`. | `keamanan.test.ts` (tabel kasus), e2e (4 rute berbeda, termasuk tanpa sesi) |
+| K-05 | Cookie sesi `Secure` hanya bila `NODE_ENV=production`. Live yang dijalankan dengan `NODE_ENV` lain mengirim cookie lewat http. | Sedang | `sessionOptions()`: live selalu `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, tanpa `Domain`, nama `__Host-ng_session` (browser menolak cookie itu bila tidak Secure atau punya Domain). TTL 12 jam dan validasi sesi di DB sudah ada. | `keamanan.test.ts` |
+| K-06 | Live hanya memeriksa panjang `SESSION_SECRET` (≥ 32). `xxxxxxxx…` atau "ganti-dengan-rahasia…" lolos. Sama untuk kunci MFA (32 byte sama) dan `IDENTITY_KEY`. | Sedang | `weakSecretReason()` di mode live: karakter berbeda < 10, pola berulang, kata contoh/placeholder ditolak saat startup. Kunci MFA: < 12 nilai byte berbeda ditolak. `IDENTITY_KEY` live diperiksa sama saat dipakai. Demo dan test tetap boleh (data sintetis). | `keamanan.test.ts`, `env.test.ts`, `live-mati-pg.test.ts` |
+| K-07 | Akun seed (`*@ngajigaes.test`, sandi acak tetapi tersimpan di `.pgdata/seed-credentials.json` lokal) bisa login di live bila barisnya ada di tabel `users`, mis. dump DB uji yang terbawa ke live. | Rendah | Login live menolak domain cadangan RFC 2606 (`.test`, `.example`, `.invalid`, `.localhost`) dengan hasil yang sama persis dengan sandi salah, tercatat di audit, tanpa sesi. Skrip seed sudah menolak `APP_MODE=live`. | `auth-sesi.test.ts` |
+| K-08 | Zod 4 di browser mencoba `new Function("")` (jalur cepat); aman, tetapi tercatat sebagai pelanggaran CSP di Pengaturan. | Rendah | `zod-tanpa-jit.ts` dimuat pertama oleh dua komponen klien (`z.config({ jitless: true })`). Server tetap JIT. | e2e (nol pelanggaran `securitypolicyviolation`) |
+| K-09 | Dependensi produksi. | Info | `npm audit --omit=dev` dan `npm audit`: 0 kerentanan. Tidak ada yang perlu diperbaiki. Patch `next` 16.5.3 tersedia; tidak dinaikkan karena tidak ada advisori dan kenaikan versi butuh retest penuh di luar lingkup ini. | – |
+
+## 2. Yang sudah baik (diperiksa, tidak diubah)
+
+- **Login dan MFA**: pembatas laju bertahap per akun (5 gagal, kunci 30 dtk menggandakan sampai 15 menit) dan per IP (20), login tak dikenal ikut dibatasi, kode MFA punya bucket sendiri; hash sandi scrypt, perbandingan waktu-konstan, hash tiruan agar waktu respons tidak membocorkan akun, id sesi dirotasi tiap login. Teruji di `auth-sesi.test.ts`.
+- **Reset sandi**: tidak ada alur reset sandi atau "lupa sandi" di aplikasi (tidak ada rute), jadi tidak ada permukaan yang perlu dibatasi. Reset MFA (`resetMfa`) hanya fungsi internal tanpa rute publik. Bila alur reset dibuat kelak, wajib memakai `recordFailure`/`retryAfterSec` yang sama dan jawaban generik.
+- **Webhook Scalev**: HMAC atas isi mentah, `timingSafeEqual`, batas isi 256 KB, event tak bertanda tangan masuk karantina, dedup lewat inbox unik. Skema tanda tangan nyata tetap menunggu validasi (Fase 0).
+- **Rute demo**: lima rute `/api/v1/demo/*` menjawab 404 di live; kontrol skenario butuh izin `demo.control`. Cookie demo (`userId`, `role`) tidak dipakai di mode non-demo: sesi test/live hanya dibaca dari `sid` di `auth_sessions`.
+- **Rahasia**: token lewat `secret_ref`, tidak di Git. `.env` diabaikan Git.
+
+## 3. Sisa risiko
+
+| ID | Risiko | Tingkat | Catatan dan syarat staging |
+|---|---|---|---|
+| R-01 | Pelindung append-only tidak menahan **superuser PostgreSQL** atau anggota `ng_purge_owner` (mereka bisa `SET ROLE` atau mematikan trigger). Di lingkungan lokal aplikasi memakai superuser. | Tinggi bila dilanggar | Staging dan produksi: peran aplikasi **bukan superuser**, **bukan anggota** `ng_purge_owner`, tanpa hak `TRUNCATE` (trigger baris tidak menjaga TRUNCATE), tanpa `ALTER`/`DROP` pada tabel append-only. Migrasi dijalankan peran terpisah. Paket staging di `deploy/` (Agen L) harus membuat peran ini. |
+| R-02 | Fungsi pembersih menerima `cutoff` apa saja. Peran dengan `ng_purge_runner` yang dikuasai penyerang bisa menghapus audit dan riwayat pesan yang sudah terminal, termasuk yang masih muda. Batas bawah masa simpan dijaga domain/API, bukan SQL, karena tes retensi memakai waktu simulasi di masa depan (batas `now()` di SQL membuat tes itu tidak mungkin). Fungsi tetap menjaga: entitas `privacy`/`retention` tidak pernah terhapus, pesan berisi STOP tidak terhapus, `consent_log` dan `message_blocks` tidak tersentuh. | Sedang | Beri `ng_purge_runner` hanya ke peran login worker (`GRANT ng_purge_runner TO <peran_worker>`), bukan ke peran web. Migrasi memberi keanggotaan itu ke peran yang menjalankannya bila bukan superuser (agar pengaturan satu peran tetap jalan); cabut dari peran web bila dipisah. |
+| R-03 | `style-src 'unsafe-inline'`: 30 komponen memakai atribut `style` (lebar bar, grafik). Injeksi CSS masih mungkin; injeksi skrip tidak (skrip bernonce, tanpa `unsafe-inline`/`unsafe-eval`). | Rendah | Pindahkan gaya dinamis ke variabel CSS atau kelas bila ingin menutupnya. |
+| R-04 | CSRF memakai `Host`/`X-Forwarded-Host`. Proksi yang tidak meneruskan `Host` asli membuat **semua** mutasi browser ditolak 403 (gagal tertutup, bukan celah). | Operasional | Konfigurasi proksi harus meneruskan `Host` (`proxy_set_header Host $host`) atau `X-Forwarded-Host`. Uji di staging. |
+| R-05 | Alamat klien untuk pembatas laju diambil dari entri terakhir `X-Forwarded-For`. Tanpa proksi tepercaya di depan, klien bisa memalsukannya dan menghindari bucket IP (bucket akun tetap berlaku). | Rendah | Server hanya mendengar di `127.0.0.1`; wajib di belakang proksi yang menimpa `X-Forwarded-For`. |
+| R-06 | Tidak ada pembatas laju atau batas ukuran isi untuk API terautentikasi di luar login/MFA/webhook (ekspor, pencarian, impor CSV). Pengguna sah yang disusupi bisa membebani server. | Rendah | Batas di proksi (`limit_req`, `client_max_body_size`); pembatas aplikasi bila perlu. |
+| R-07 | HSTS `max-age` 1 tahun tanpa `includeSubDomains`/preload (disengaja agar subdomain lain tidak ikut terkunci). Header dipasang aplikasi hanya di `APP_MODE=live`; staging (`test`) bergantung proksi. | Info | HSTS dipasang proksi staging (`deploy/`). Di live aplikasi juga mengirimnya: buang salah satu (bagian 4a). |
+| R-08 | Satu pengecekan `npm audit` pada satu waktu; tidak ada pemindaian berkala, SAST atau pindai rahasia otomatis di CI. | Sedang | Jadwalkan `npm audit --omit=dev` dan pindai rahasia di CI staging. |
+| R-09 | Demo/test mengizinkan rahasia lemah dan akun seed `.test`. Hanya aman bila lingkungan itu tidak terbuka ke internet. | Rendah | Staging (`APP_MODE=test`) tetap di balik TLS dan, sebaiknya, daftar IP atau SSO proksi; jangan isi data pelanggan nyata. |
+| R-10 | Tinjauan ini tidak mencakup seluruh SQL dinamis dan alur otorisasi per rute satu per satu (otorisasi per rute teruji di `akses-toko.test.ts` dan tes izin, bukan diaudit ulang di sini). | Sedang | Lakukan tinjauan kode kedua atau uji penetrasi sebelum produksi (Fase 2). |
+
+## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
+
+- [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
+- [ ] Proksi: TLS, meneruskan `Host`, menimpa `X-Forwarded-For`, SSE tanpa buffering, batas ukuran isi dan laju.
+- [ ] `APP_MODE=test` untuk staging; `SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY` acak (`openssl rand`), berbeda dari produksi dan tidak di Git.
+- [ ] Cookie sesi: di staging `test` cookie `Secure` mengikuti `NODE_ENV=production`; pastikan TLS aktif sebelum login nyata.
+- [ ] Uji header di proksi nyata (`curl -I`): CSP, `X-Frame-Options`, HSTS dari proksi.
+- [ ] `npm audit --omit=dev` bersih pada commit yang dipasang.
+
+## 4a. Header keamanan: satu sumber per header (hasil merge dengan `deploy/`)
+
+Diperiksa setelah `deploy/` (Agen L) digabung. Sumber tiap header:
+
+| Header | Sumber | Catatan |
+|---|---|---|
+| CSP bernonce (halaman, 404, API), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, COOP, CORP | **Aplikasi saja** (`src/proxy.ts`, `next.config.ts`) | Proksi tidak menambah satu pun. CSP berubah per permintaan (nonce): proksi dilarang menambah atau menimpanya. |
+| Strict-Transport-Security | **Proksi** (nginx dan Caddy di `deploy/` sudah memasangnya, nilai `max-age=31536000`) | Aplikasi juga mengirimnya di `APP_MODE=live`, jadi di belakang proksi itu muncul dua header bernilai sama. Tidak bertentangan, tetapi ganda. |
+
+Temuan: hanya HSTS yang ganda. Rekomendasi (belum diterapkan di `deploy/`, lihat bawah): proksi membuang HSTS dari aplikasi lalu memasang miliknya (`proxy_hide_header Strict-Transport-Security;` di blok server nginx, `header_down -Strict-Transport-Security` pada `reverse_proxy` Caddy), dan skrip `deploy/latihan/bukti-proksi.sh` menghitung jumlah header HSTS (harus 1). Alasan proksi jadi sumber: staging berjalan `APP_MODE=test` sehingga aplikasi tidak mengirim HSTS sama sekali.
+
+Build standalone (`NG_STANDALONE=1 npm run build`, dijalankan lewat `node .next/standalone/server.js`, `APP_MODE=demo`) diverifikasi: `/masuk` memuat CSP bernonce (nonce berbeda tiap permintaan) dan semua header di atas; 404 memuat CSP bernonce; API memuat `default-src 'none'`; POST lintas origin ke `/api/v1/session` dibalas 403. Header memang berasal dari `proxy.ts` dan `next.config.ts` yang ikut dalam bundel standalone.
+
+Peran database di staging: `docker-compose.staging.yml` memakai satu peran (`POSTGRES_USER`, superuser) untuk migrasi, web dan semua worker. Pembersih retensi (migrasi 0960) tetap jalan tanpa `GRANT ng_purge_runner` karena superuser melewati pemeriksaan EXECUTE, jadi tidak ada GRANT yang perlu ditambahkan. Tetapi itu berarti staging melanggar syarat "aplikasi bukan superuser" di bagian 4 dan pelindung append-only tidak menahan peran itu (R-01). Saat peran dipisah (migrator vs aplikasi non-superuser), tambahkan `GRANT ng_purge_runner TO <peran worker>` sesudah migrasi.
+
+## 5. Cara memverifikasi ulang
+
+```
+cd app
+npx vitest run tests/unit/keamanan.test.ts tests/unit/env.test.ts
+export DATABASE_URL=$(cat .pgdata/database-url)
+npx vitest run --config vitest.integration.config.mts tests/integration/retensi-pelindung.test.ts tests/integration/retensi-pg.test.ts tests/integration/auth-sesi.test.ts
+npx next build && npx playwright test tests/e2e/seguranca.spec.ts   # butuh Chromium (di cloud: executablePath /opt/pw-browsers/chromium)
+npm audit --omit=dev
+```

@@ -59,6 +59,17 @@ describe("login sandi dan sesi di server", () => {
     for (const a of audit) expect(JSON.stringify(a)).not.toMatch(/ngajigaes\.test|sandi-salah/);
   });
 
+  it("mode live menolak akun simulasi (.test) walau sandinya benar; hasilnya sama dengan sandi salah dan tidak membuat sesi", async () => {
+    const before = Number((await pool.query("select count(*) as n from auth_sessions")).rows[0].n);
+    const r = await login(LOGIN.finance, pw[LOGIN.finance]!, { live: true });
+    expect(r).toEqual({ status: "invalid" });
+    expect(Number((await pool.query("select count(*) as n from auth_sessions")).rows[0].n)).toBe(before);
+    const a = (await pool.query("select reason from audit_log where action = 'auth.login_failed' order by at desc limit 1")).rows[0];
+    expect(a.reason).toMatch(/simulasi/i);
+    // mode test (bukan live) tetap menerima akun yang sama
+    expect((await login(LOGIN.finance, pw[LOGIN.finance]!, { live: false })).status).toBe("ok");
+  });
+
   it("login dinormalkan (huruf besar dan spasi)", async () => {
     const r = await login(`  ${LOGIN.marketing.toUpperCase()} `, pw[LOGIN.marketing]!);
     expect(r.status).toBe("ok");
