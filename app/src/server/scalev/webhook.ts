@@ -70,6 +70,16 @@ export async function readBodyLimited(req: Request, max = MAX_WEBHOOK_BYTES): Pr
 
 export const isJsonContentType = (ct: string | null): boolean => /^application\/json\s*(;|$)/i.test(ct ?? "");
 
+/** `business.test_event` — event validasi endpoint dari Scalev, bukan order. */
+function isTestEvent(rawBody: Buffer): boolean {
+  try {
+    const o = JSON.parse(rawBody.toString("utf8")) as { event?: unknown };
+    return o?.event === "business.test_event";
+  } catch {
+    return false;
+  }
+}
+
 export async function receiveScalevWebhook(
   deps: WebhookDeps,
   args: { connectionId: string; rawBody: Buffer; signatureHeaders: Headers },
@@ -77,7 +87,6 @@ export async function receiveScalevWebhook(
   const { pool, mode } = deps;
   if (mode === "demo") return res(404, "tidak_tersedia");
   if (!UUID_RE.test(args.connectionId)) return res(404, "tidak_ditemukan");
-
   const conn = await maybeOne<ConnRow>(
     pool,
     `select id::text, store_id::text, mode, webhook_secret_ref from connections
@@ -99,6 +108,13 @@ export async function receiveScalevWebhook(
 
   const scheme = deps.scheme ?? signatureScheme();
   const sha = createHash("sha256").update(args.rawBody).digest("hex");
+
+  // Event uji Scalev: dikirim TANPA signature saat validasi endpoint pertama (docs Scalev:
+  // "return any 2xx, otherwise test fails"). Balas 200 tanpa menyimpan — ini bukan order.
+  if (args.signatureHeaders.get(scheme.header) === null && isTestEvent(args.rawBody)) {
+    return res(200, "test_ok");
+  }
+
   const sigOk = verifySignature(secret, args.rawBody, args.signatureHeaders.get(scheme.header), scheme);
 
   if (!sigOk) {
