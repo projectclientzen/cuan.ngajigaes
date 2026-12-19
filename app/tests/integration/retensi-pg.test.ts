@@ -139,6 +139,8 @@ describe("retensi: per jenis, idempoten", () => {
     const blocksBefore = await n("select count(*) as n from message_blocks");
     const consentBefore = await n("select count(*) as n from consent_log");
 
+    // dry-run (WHERE di aplikasi) dan fungsi pembersih (WHERE di SQL) harus menghitung baris yang sama
+    expect((await runPgRetention(pool, { now: NOW, dryRun: true, only: ["message_history"] }))!.results[0]!.count).toBe(2);
     const r = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["message_history"] }))!;
     expect(r.results[0]!.count).toBe(2);
     const left = (await rowsOf<{ id: string }>("select id from messages where contact_id = $1", [c.id])).map((x) => x.id).sort();
@@ -161,18 +163,17 @@ describe("retensi: per jenis, idempoten", () => {
     expect((await rowsOf<{ entity: string; at: Date }>("select entity, at from audit_log where entity_id = 'uji-audit' order by at, entity")).map((x) => x.entity).sort()).toEqual(["order", "privacy", "retention"]);
     await expect(pool.query("delete from audit_log where entity_id = 'uji-audit'")).rejects.toMatchObject({ code: "55000" });
     await expect(pool.query("update audit_log set action = 'x' where entity_id = 'uji-audit'")).rejects.toMatchObject({ code: "55000" });
-    // bendera pembersih hanya berlaku di dalam transaksi: setelah commit tidak bocor ke sesi lain
+    // Pelindung membaca peran yang berlaku, bukan setelan sesi: bendera lama tidak berpengaruh sama sekali (migrasi 0960).
     await expect(pool.query("delete from message_events")).rejects.toMatchObject({ code: "55000" });
     const c = await pool.connect();
     try {
       await c.query("begin");
       await c.query("select set_config('ng.retention_purge', 'on', true)");
-      await c.query("commit");
       await expect(c.query("delete from audit_log where entity_id = 'uji-audit'")).rejects.toMatchObject({ code: "55000" });
     } finally {
+      await c.query("rollback");
       c.release();
     }
-    // UPDATE tidak pernah diizinkan walau bendera menyala
     const c2 = await pool.connect();
     try {
       await c2.query("begin");
@@ -313,7 +314,7 @@ describe("hapus dan koreksi data pelanggan", () => {
     expect((await rowsOf<{ erased_at: Date | null }>("select erased_at from contacts where id = $1", [other.id]))[0]!.erased_at).toBeNull();
   });
 
-  it("pelindung stage_history: hanya kolom reason yang boleh dikosongkan, dan hanya dengan bendera privasi", async () => {
+  it("pelindung stage_history: UPDATE dan DELETE ditolak untuk sesi biasa, bendera privasi tidak berpengaruh", async () => {
     const c = await mkContact(storeA);
     const deal = (await rowsOf<{ id: string }>("insert into deals (store_id, contact_id) values ($1, $2) returning id", [storeA, c.id]))[0]!.id;
     await pool.query("insert into stage_history (store_id, deal_id, next_stage, reason) values ($1, $2, 'prospek', 'x')", [storeA, deal]);
@@ -323,6 +324,10 @@ describe("hapus dan koreksi data pelanggan", () => {
       await t.query("begin");
       await t.query("select set_config('ng.privacy_scrub', 'on', true)");
       await expect(t.query("update stage_history set next_stage = 'menang' where deal_id = $1", [deal])).rejects.toMatchObject({ code: "55000" });
+      await t.query("rollback");
+      await t.query("begin");
+      await t.query("select set_config('ng.privacy_scrub', 'on', true)");
+      await expect(t.query("update stage_history set reason = null where deal_id = $1", [deal])).rejects.toMatchObject({ code: "55000" });
     } finally {
       await t.query("rollback");
       t.release();

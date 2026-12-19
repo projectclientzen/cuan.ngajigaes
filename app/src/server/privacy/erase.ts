@@ -76,9 +76,8 @@ export async function requestDataChange(ctx: AuthContext, input: ErasureRequest)
     await tx.query("update intents set recovery_ref = null where store_id = $1 and contact_id = $2 and recovery_ref is not null", [storeUuid, id]);
     const tasks = await tx.query("update tasks set note = null, title = case when kind = 'optout_note' then title else 'Tugas pelanggan (data dihapus)' end where store_id = $1 and contact_id = $2", [storeUuid, id]);
     await tx.query("update deals set loss_reason = case when stage = 'hilang' then 'data dihapus' else null end where store_id = $1 and contact_id = $2 and loss_reason is not null", [storeUuid, id]);
-    await tx.query("select set_config('ng.privacy_scrub', 'on', true)");
-    await tx.query("update stage_history set reason = null where store_id = $1 and reason is not null and deal_id in (select id from deals where store_id = $1 and contact_id = $2)", [storeUuid, id]);
-    await tx.query("select set_config('ng.privacy_scrub', 'off', true)");
+    // Hanya fungsi pembersih (migrasi 0960) yang boleh mengosongkan stage_history.reason; tidak ada bendera sesi.
+    await tx.query("select ng_scrub_stage_history_reason($1, $2)", [storeUuid, id]);
     const msgs = await tx.query("update messages set context = '{}'::jsonb, last_error = null where store_id = $1 and contact_id = $2", [storeUuid, id]);
 
     // 4. Payload event mentah yang memuat ID pelanggan, order atau intent (hanya event yang sudah selesai; yang belum

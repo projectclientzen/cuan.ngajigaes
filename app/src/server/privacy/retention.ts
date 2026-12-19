@@ -77,18 +77,8 @@ const PURGERS: Record<Exclude<RetentionKind, "export_files">, Purger> = {
   },
   message_history: {
     count: (q, c) => num(q, `select count(*) as n from messages m where ${MESSAGE_TARGET}`, [c]),
-    async batch(tx, c) {
-      const ids = (await tx.query<{ id: string }>(`select m.id from messages m where ${MESSAGE_TARGET} order by m.updated_at limit ${BATCH}`, [c])).rows.map((r) => r.id);
-      if (ids.length === 0) return 0;
-      await tx.query("select set_config('ng.retention_purge', 'on', true)");
-      await tx.query("delete from message_attempts where message_id = any($1::uuid[])", [ids]);
-      // Putus rujukan pesan -> bukti (CHECK mewajibkan bukti untuk status sampai/dibaca/dibalas), lalu hapus bukti, lalu pesan.
-      await tx.query("update messages set evidence_event_id = null, status = 'accepted', block_code = null where id = any($1::uuid[])", [ids]);
-      await tx.query("delete from message_events where message_id = any($1::uuid[])", [ids]);
-      await tx.query("delete from messages where id = any($1::uuid[])", [ids]);
-      await tx.query("select set_config('ng.retention_purge', 'off', true)");
-      return ids.length;
-    },
+    // DELETE pada tabel append-only hanya lewat fungsi SECURITY DEFINER (migrasi 0960); tidak ada bendera sesi.
+    batch: async (tx, c) => Number((await tx.query<{ n: string }>("select ng_purge_messages($1, $2) as n", [c, BATCH])).rows[0]!.n),
   },
   inactive_phone: {
     count: (q, c) => num(q, `select count(*) as n from identities i join contacts c on c.id = i.contact_id where ${INACTIVE_PHONE}`, [c]),
@@ -97,12 +87,7 @@ const PURGERS: Record<Exclude<RetentionKind, "export_files">, Purger> = {
   },
   audit_log: {
     count: (q, c) => num(q, "select count(*) as n from audit_log where at < $1 and entity not in ('privacy', 'retention')", [c]),
-    async batch(tx, c) {
-      await tx.query("select set_config('ng.retention_purge', 'on', true)");
-      const n = await affected(tx, `delete from audit_log where id in (select id from audit_log where at < $1 and entity not in ('privacy', 'retention') limit ${BATCH})`, [c]);
-      await tx.query("select set_config('ng.retention_purge', 'off', true)");
-      return n;
-    },
+    batch: async (tx, c) => Number((await tx.query<{ n: string }>("select ng_purge_audit_log($1, $2) as n", [c, BATCH])).rows[0]!.n),
   },
   job_history: {
     count: (q, c) => num(q, "select count(*) as n from jobs where state in ('done', 'dead') and coalesce(finished_at, created_at) < $1", [c]),
