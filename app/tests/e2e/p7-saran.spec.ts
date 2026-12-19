@@ -49,6 +49,38 @@ test.describe("P7 saran iklan", () => {
     await expect(tabel.getByText("Naikkan").first()).toBeVisible();
   });
 
+  test("KESIAPAN 3.10: status saran tampil di ponsel (di bawah nama iklan) dan tetap kolom sendiri di layar lebar", async ({ page }) => {
+    const baris = () => page.getByRole("region", { name: "Performa per iklan" }).getByRole("row", { name: /Tanya Jawab Keluarga/ });
+    for (const w of [320, 390, 767]) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await page.goto("/iklan");
+      const r = baris();
+      const status = r.getByText("Batas rugi");
+      await expect(status, `status terlihat pada ${w}px`).toBeVisible();
+      const nama = await r.getByText("Tanya Jawab Keluarga", { exact: true }).first().boundingBox();
+      const st = await status.boundingBox();
+      const row = await r.boundingBox();
+      expect(nama && st && row).toBeTruthy();
+      // turun ke baris kedua sel nama: sejajar kiri dengan nama, di bawahnya, dan di dalam baris
+      expect(st!.y).toBeGreaterThan(nama!.y + nama!.height - 2);
+      expect(Math.abs(st!.x - nama!.x)).toBeLessThanOrEqual(2);
+      expect(st!.y + st!.height).toBeLessThanOrEqual(row!.y + row!.height + 1);
+      expect(st!.x + st!.width).toBeLessThanOrEqual(w);
+      // header kolom Status tidak ada di ponsel (3 kolom desain tetap: nama, belanja, ROAS)
+      await expect(page.getByRole("region", { name: "Performa per iklan" }).getByRole("columnheader", { name: "Status" })).toBeHidden();
+      const { sw, iw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+      expect(sw, `scroll horizontal pada ${w}px`).toBeLessThanOrEqual(iw);
+    }
+    for (const w of [768, 1280]) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await page.goto("/iklan");
+      await expect(page.getByRole("region", { name: "Performa per iklan" }).getByRole("columnheader", { name: "Status" })).toBeVisible();
+      const nama = await baris().getByText("Tanya Jawab Keluarga", { exact: true }).first().boundingBox();
+      const st = await baris().getByText("Batas rugi").boundingBox();
+      expect(st!.x, `status kolom sendiri pada ${w}px`).toBeGreaterThan(nama!.x + nama!.width);
+    }
+  });
+
   test("detail: alasan, versi aturan, pembanding, PIC, waktu tinjau dan penegasan tanpa perubahan platform", async ({ page }) => {
     await page.goto("/iklan/AD-004");
     const panel = page.getByRole("region", { name: "Saran mesin" });

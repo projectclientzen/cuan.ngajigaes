@@ -34,7 +34,7 @@ const columns: Column<AdInsightRow>[] = [
   { key: "paid", header: "Paid", width: ".45fr", hideBelow: 767, cell: (r) => num(r.paid_orders) },
   { key: "cpa", header: "CPA paid", width: ".85fr", hideBelow: 767, cell: (r) => (r.cpa === null ? "—" : rp(Number(r.cpa))) },
   { key: "roas", header: "ROAS", width: ".65fr", widths: { 767: "19%" }, cell: (r) => <b>{r.roas === null ? "—" : mult(r.roas)}</b> },
-  { key: "status", header: "Status", width: ".9fr", hideBelow: 767, cell: (r) => (r.suggestion ? <SuggestionBadge action={r.suggestion.action} /> : <EvaluationBadge evaluation={r.evaluation} />) },
+  { key: "status", header: "Status", width: ".9fr", stackBelow: 767, cell: (r) => (r.suggestion ? <SuggestionBadge action={r.suggestion.action} /> : <EvaluationBadge evaluation={r.evaluation} />) },
 ];
 
 // Hanya tampil bila data berasal dari PostgreSQL (ada status sinkron): jangkauan dan frekuensi diambil langsung per tingkat.

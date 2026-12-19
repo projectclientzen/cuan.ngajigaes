@@ -19,6 +19,11 @@ export interface Column<T> {
   align?: "start" | "end";
   /** Sembunyikan kolom pada layar selebar ≤ nilai ini (px). */
   hideBelow?: HideBelow;
+  /**
+   * Pada layar selebar ≤ nilai ini (px) kolom tidak punya trek sendiri: selnya turun ke baris kedua di bawah sel pertama.
+   * Dipakai agar informasi penting (mis. status saran) tetap tampil di ponsel tanpa menambah kolom. Header disembunyikan.
+   */
+  stackBelow?: 767;
 }
 
 export interface DataTableProps<T> {
@@ -43,7 +48,7 @@ export interface DataTableProps<T> {
 const BPS = [1100, 900, 767, 400] as const;
 
 function tracks<T>(cols: readonly Column<T>[], bp: number | null, chevron: boolean): string {
-  const vis = cols.filter((c) => !(c.hideBelow != null && bp != null && bp <= c.hideBelow));
+  const vis = cols.filter((c) => !(c.hideBelow != null && bp != null && bp <= c.hideBelow) && !(c.stackBelow != null && bp != null && bp <= c.stackBelow));
   const widths = vis.map((c) => {
     const w = c.widths;
     if (bp == null || !w) return c.width ?? "1fr";
@@ -65,6 +70,9 @@ export function DataTable<T>({ caption, columns, rows, getKey, getHref, onRowCli
   for (const bp of BPS) vars[`--cols-${bp}`] = tracks(columns, bp, showChev);
   const style = vars as CSSProperties;
   const hideAttr = (c: Column<T>) => (c.hideBelow ? String(c.hideBelow) : undefined);
+  // header kolom bertumpuk disembunyikan (selnya menjadi baris kedua sel pertama); sel diberi data-stack
+  const headAttr = (c: Column<T>) => hideAttr(c) ?? (c.stackBelow ? String(c.stackBelow) : undefined);
+  const stackAttr = (c: Column<T>) => (c.stackBelow ? String(c.stackBelow) : undefined);
   const alignOf = (c: Column<T>, i: number) => (c.align ?? (i === 0 ? "start" : "end")) === "end";
 
   return (
@@ -74,7 +82,7 @@ export function DataTable<T>({ caption, columns, rows, getKey, getHref, onRowCli
         <thead role="rowgroup">
           <tr role="row" className={`${styles.row} ${styles.head}`}>
             {columns.map((c, i) => (
-              <th key={c.key} role="columnheader" scope="col" className={alignOf(c, i) ? styles.end : undefined} data-hide={hideAttr(c)}>
+              <th key={c.key} role="columnheader" scope="col" className={alignOf(c, i) ? styles.end : undefined} data-hide={headAttr(c)}>
                 {c.header}
               </th>
             ))}
@@ -86,7 +94,7 @@ export function DataTable<T>({ caption, columns, rows, getKey, getHref, onRowCli
             ? Array.from({ length: 4 }, (_, r) => (
                 <tr key={r} role="row" className={`${styles.row} ${tall ? styles.tall : ""}`} aria-hidden="true">
                   {columns.map((c, i) => (
-                    <td key={c.key} role="cell" className={alignOf(c, i) ? styles.end : undefined} data-hide={hideAttr(c)}>
+                    <td key={c.key} role="cell" className={alignOf(c, i) ? styles.end : undefined} data-hide={hideAttr(c)} data-stack={stackAttr(c)}>
                       <Skeleton width={i === 0 ? "70%" : "60%"} height={14} />
                     </td>
                   ))}
@@ -100,7 +108,7 @@ export function DataTable<T>({ caption, columns, rows, getKey, getHref, onRowCli
                     {columns.map((c, i) => {
                       const content = c.cell(row);
                       return (
-                        <td key={c.key} role="cell" className={alignOf(c, i) ? styles.end : undefined} data-hide={hideAttr(c)}>
+                        <td key={c.key} role="cell" className={alignOf(c, i) ? styles.end : undefined} data-hide={hideAttr(c)} data-stack={stackAttr(c)}>
                           {i === 0 && href ? (
                             <Link href={href} className={styles.stretch}>
                               {content}

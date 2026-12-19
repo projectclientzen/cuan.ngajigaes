@@ -42,6 +42,9 @@ const routes = async () => ({
   store: (await import("../../src/app/api/v1/session/store/route")).POST,
 });
 
+// Batas waktu dari jam DATABASE, bukan jam Node: Date memotong ke milidetik sehingga baris audit permintaan sebelumnya
+// yang ditulis dalam milidetik yang sama ikut terhitung (sebelumnya gagal sekitar 1 dari 10 run dengan "length 1 but got 2").
+const dbNow = async () => (await pool.query("select clock_timestamp() as t")).rows[0].t as Date;
 const denied = async (since: Date) =>
   (await pool.query("select * from audit_log where action = 'access.denied' and at >= $1 order by at", [since])).rows;
 const PII = /ngajigaes\.test|@|\b08\d{8,}|\+62|NG\d{4}/;
@@ -57,7 +60,7 @@ describe("U12/F13 (a): toko lain lewat parameter atau header ditolak 403 FORBIDD
     const sameStore = await r.orders(get(`/orders?${dateRange}&store_id=store-demo`));
     expect(sameStore.status).toBe(200);
 
-    const since = new Date();
+    const since = await dbNow();
     const cases: [string, Promise<Response>][] = [
       ["orders ?store_id", r.orders(get(`/orders?${dateRange}&store_id=store-b`))],
       ["orders header", r.orders(get(`/orders?${dateRange}`, { "x-store-id": "store-b" }))],
@@ -97,7 +100,7 @@ describe("U12/F13 (b): POST /session/store ke toko tanpa grant", () => {
   it("CS toko demo → store-b 403, toko sesi tidak berubah, audit access.denied tanpa PII", async () => {
     const r = await routes();
     const s = await loginAs(CS);
-    const since = new Date();
+    const since = await dbNow();
     const before = (await pool.query("select store_id from auth_sessions where id = $1", [s.sid])).rows[0].store_id;
     const res = await r.store(send("POST", "/session/store", { store_id: "store-b" }));
     expect(res.status).toBe(403);
@@ -132,7 +135,7 @@ describe("U12/F13 (c): CS tidak bisa ekspor atau aksi sensitif", () => {
     const r = await routes();
     await loginAs(CS);
     for (const kind of ["orders", "ads", "overview"]) {
-      const since = new Date();
+      const since = await dbNow();
       const res = await r.exports(send("POST", "/exports", { kind, filters: {} }));
       expect(res.status, kind).toBe(403);
       expect(res.headers.get("content-type")).not.toMatch(/csv/);
