@@ -107,20 +107,36 @@ export class HttpScalevReadClient implements ScalevReadClient {
   }
 
   async listOrders(q: ListOrdersQuery) {
-    // MENUNGGU VALIDASI: nama parameter dan bentuk respons daftar order belum dicocokkan dengan Scalev nyata.
+    // Divalidasi terhadap Scalev nyata 2026-12-19: parameter paginasi bernama `next_cursor`
+    // (bukan `cursor` — `cursor` diabaikan dan halaman yang sama terulang); daftar berisi
+    // `last_updated_at` (bukan `updated_at`) dan `payment_status` bisa null (hanya ada di detail).
     const body = (await this.get("orders", {
-      updated_after: q.updatedSince?.toISOString(),
-      updated_before: q.updatedUntil?.toISOString(),
-      cursor: q.cursor ?? undefined,
       page_size: q.limit,
-    })) as { data?: { order_id: string; updated_at: string; payment_status?: string }[]; next_cursor?: string | null } | null;
-    const items = (body?.data ?? []).map((x) => ({ externalId: String(x.order_id), updatedAt: new Date(x.updated_at), paymentStatus: x.payment_status ?? null }));
-    return { items, nextCursor: body?.next_cursor ?? null };
+      next_cursor: q.cursor ?? undefined,
+    })) as { data?: { order_id: string; last_updated_at?: string; updated_at?: string; payment_status?: string | null }[]; next_cursor?: string | null } | null;
+    const items = (body?.data ?? []).map((x) => ({
+      externalId: String(x.order_id),
+      updatedAt: new Date(String(x.last_updated_at ?? x.updated_at ?? "")),
+      paymentStatus: x.payment_status ?? null,
+    }));
+    // Scalev tidak mengenal `updated_after` (diabaikan senyap) → saring di sisi klien.
+    const since = q.updatedSince?.getTime() ?? null;
+    const until = q.updatedUntil?.getTime() ?? null;
+    const filtered = items.filter((i) => {
+      if (!Number.isFinite(i.updatedAt.getTime())) return true;
+      const t = i.updatedAt.getTime();
+      return (since === null || t >= since) && (until === null || t <= until);
+    });
+    return { items: filtered, nextCursor: body?.next_cursor ?? null };
   }
 
   async getOrder(externalId: string) {
-    const body = (await this.get(`orders/${encodeURIComponent(externalId)}`)) as { data?: Record<string, unknown> } | null;
-    return body?.data ? normalizeOrderData(body.data) : null;
+    // Scalev nyata: detail order dikembalikan LANGSUNG di root (tanpa amplop `data`), beda dengan daftar.
+    const body = (await this.get(`orders/${encodeURIComponent(externalId)}`)) as Record<string, unknown> | null;
+    if (!body) return null;
+    const data = (body.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : body);
+    if (!data.order_id && !data.id) return null;
+    return normalizeOrderData(data);
   }
 }
 
