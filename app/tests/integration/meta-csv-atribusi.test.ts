@@ -165,7 +165,7 @@ describe("reach dan frequency per tingkat (U26, F07, H06)", () => {
     const calls: string[] = [];
     const http = new HttpMetaReadClient({
       version: "v21.0", token: "TOKEN-UJI", allowedAccounts: [a.ext], enabled: true,
-      fetchImpl: (async (u: URL, init: RequestInit) => { calls.push(`${init.method} ${String(u)}`); return new Response(JSON.stringify(body), { status: 200 }); }) as unknown as typeof fetch,
+      fetchImpl: (async (u: URL, init: RequestInit) => { calls.push(`${init.method} ${String(u)}`); const isInsights = new URL(String(u)).pathname.endsWith("/insights"); return new Response(JSON.stringify(isInsights ? body : { account_id: a.ext, name: "Akun uji", currency: "IDR", timezone_name: "Asia/Jakarta" }), { status: 200 }); }) as unknown as typeof fetch,
     });
     const r = await runPeriodSync(ctx.pool, deps(src, NOW2, { client: http }), { accountId: a.accountId, level: "ad", since: "2026-12-15", until: "2026-12-15" });
     expect(r.status).toBe("published");
