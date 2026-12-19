@@ -1,0 +1,5 @@
+2026-12-19 13:28:31.554 UTC [57] LOG:  checkpoint complete: wrote 30 buffers (0.2%); 0 WAL file(s) added, 0 removed, 0 recycled; write=2.927 s, sync=0.016 s, total=2.958 s; sync files=30, longest=0.006 s, average=0.001 s; distance=76 kB, estimate=266818 kB; lsn=0/393D47A0, redo lsn=0/393D3510
+2026-12-19 13:33:28.656 UTC [57] LOG:  checkpoint starting: time
+2026-12-19 13:33:29.793 UTC [57] LOG:  checkpoint complete: wrote 12 buffers (0.1%); 0 WAL file(s) added, 0 removed, 0 recycled; write=1.110 s, sync=0.014 s, total=1.138 s; sync files=13, longest=0.004 s, average=0.002 s; distance=24 kB, estimate=240139 kB; lsn=0/393E07A0, redo lsn=0/393D9730
+2026-12-19 13:38:28.795 UTC [57] LOG:  checkpoint starting: time
+2026-12-19 13:38:32.040 UTC [57] LOG:  checkpoint complete: wrote 33 buffers (0.2%); 0 WAL file(s) added, 0 removed, 0 recycled; write=3.226 s, sync=0.008 s, total=3.246 s; sync files=30, longest=0.003 s, average=0.001 s; distance=84 kB, estimate=216133 kB; lsn=0/393EEAF8, redo lsn=0/393EEAC0
