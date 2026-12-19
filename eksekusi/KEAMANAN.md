@@ -38,7 +38,7 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 | R-04 | CSRF memakai `Host`/`X-Forwarded-Host`. Proksi yang tidak meneruskan `Host` asli membuat **semua** mutasi browser ditolak 403 (gagal tertutup, bukan celah). | Operasional | Konfigurasi proksi harus meneruskan `Host` (`proxy_set_header Host $host`) atau `X-Forwarded-Host`. Uji di staging. |
 | R-05 | Alamat klien untuk pembatas laju diambil dari entri terakhir `X-Forwarded-For`. Tanpa proksi tepercaya di depan, klien bisa memalsukannya dan menghindari bucket IP (bucket akun tetap berlaku). | Rendah | Server hanya mendengar di `127.0.0.1`; wajib di belakang proksi yang menimpa `X-Forwarded-For`. |
 | R-06 | Tidak ada pembatas laju atau batas ukuran isi untuk API terautentikasi di luar login/MFA/webhook (ekspor, pencarian, impor CSV). Pengguna sah yang disusupi bisa membebani server. | Rendah | Batas di proksi (`limit_req`, `client_max_body_size`); pembatas aplikasi bila perlu. |
-| R-07 | HSTS `max-age` 1 tahun tanpa `includeSubDomains`/preload (disengaja agar subdomain lain tidak ikut terkunci). Header dipasang aplikasi hanya di `APP_MODE=live`; staging (`test`) bergantung proksi. | Info | Pasang HSTS di proksi staging setelah TLS terbukti. |
+| R-07 | HSTS `max-age` 1 tahun tanpa `includeSubDomains`/preload (disengaja agar subdomain lain tidak ikut terkunci). Header dipasang aplikasi hanya di `APP_MODE=live`; staging (`test`) bergantung proksi. | Info | HSTS dipasang proksi staging (`deploy/`). Di live aplikasi juga mengirimnya: buang salah satu (bagian 4a). |
 | R-08 | Satu pengecekan `npm audit` pada satu waktu; tidak ada pemindaian berkala, SAST atau pindai rahasia otomatis di CI. | Sedang | Jadwalkan `npm audit --omit=dev` dan pindai rahasia di CI staging. |
 | R-09 | Demo/test mengizinkan rahasia lemah dan akun seed `.test`. Hanya aman bila lingkungan itu tidak terbuka ke internet. | Rendah | Staging (`APP_MODE=test`) tetap di balik TLS dan, sebaiknya, daftar IP atau SSO proksi; jangan isi data pelanggan nyata. |
 | R-10 | Tinjauan ini tidak mencakup seluruh SQL dinamis dan alur otorisasi per rute satu per satu (otorisasi per rute teruji di `akses-toko.test.ts` dan tes izin, bukan diaudit ulang di sini). | Sedang | Lakukan tinjauan kode kedua atau uji penetrasi sebelum produksi (Fase 2). |
@@ -51,6 +51,21 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 - [ ] Cookie sesi: di staging `test` cookie `Secure` mengikuti `NODE_ENV=production`; pastikan TLS aktif sebelum login nyata.
 - [ ] Uji header di proksi nyata (`curl -I`): CSP, `X-Frame-Options`, HSTS dari proksi.
 - [ ] `npm audit --omit=dev` bersih pada commit yang dipasang.
+
+## 4a. Header keamanan: satu sumber per header (hasil merge dengan `deploy/`)
+
+Diperiksa setelah `deploy/` (Agen L) digabung. Sumber tiap header:
+
+| Header | Sumber | Catatan |
+|---|---|---|
+| CSP bernonce (halaman, 404, API), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, COOP, CORP | **Aplikasi saja** (`src/proxy.ts`, `next.config.ts`) | Proksi tidak menambah satu pun. CSP berubah per permintaan (nonce): proksi dilarang menambah atau menimpanya. |
+| Strict-Transport-Security | **Proksi** (nginx dan Caddy di `deploy/` sudah memasangnya, nilai `max-age=31536000`) | Aplikasi juga mengirimnya di `APP_MODE=live`, jadi di belakang proksi itu muncul dua header bernilai sama. Tidak bertentangan, tetapi ganda. |
+
+Temuan: hanya HSTS yang ganda. Rekomendasi (belum diterapkan di `deploy/`, lihat bawah): proksi membuang HSTS dari aplikasi lalu memasang miliknya (`proxy_hide_header Strict-Transport-Security;` di blok server nginx, `header_down -Strict-Transport-Security` pada `reverse_proxy` Caddy), dan skrip `deploy/latihan/bukti-proksi.sh` menghitung jumlah header HSTS (harus 1). Alasan proksi jadi sumber: staging berjalan `APP_MODE=test` sehingga aplikasi tidak mengirim HSTS sama sekali.
+
+Build standalone (`NG_STANDALONE=1 npm run build`, dijalankan lewat `node .next/standalone/server.js`, `APP_MODE=demo`) diverifikasi: `/masuk` memuat CSP bernonce (nonce berbeda tiap permintaan) dan semua header di atas; 404 memuat CSP bernonce; API memuat `default-src 'none'`; POST lintas origin ke `/api/v1/session` dibalas 403. Header memang berasal dari `proxy.ts` dan `next.config.ts` yang ikut dalam bundel standalone.
+
+Peran database di staging: `docker-compose.staging.yml` memakai satu peran (`POSTGRES_USER`, superuser) untuk migrasi, web dan semua worker. Pembersih retensi (migrasi 0960) tetap jalan tanpa `GRANT ng_purge_runner` karena superuser melewati pemeriksaan EXECUTE, jadi tidak ada GRANT yang perlu ditambahkan. Tetapi itu berarti staging melanggar syarat "aplikasi bukan superuser" di bagian 4 dan pelindung append-only tidak menahan peran itu (R-01). Saat peran dipisah (migrator vs aplikasi non-superuser), tambahkan `GRANT ng_purge_runner TO <peran worker>` sesudah migrasi.
 
 ## 5. Cara memverifikasi ulang
 
