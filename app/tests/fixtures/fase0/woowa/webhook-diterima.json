@@ -1,0 +1,19 @@
+{
+  "_meta": {
+    "sumber": "woowa",
+    "jenis": "webhook",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk WooWa nyata BELUM DIKETAHUI; ini bentuk kanonik tebakan dari kontrak internal (transport.ts, model.ts).",
+    "headers": {
+      "content-type": "application/json",
+      "x-woowa-signature": "41fa65e3d1a11869db991e7396613b31461390951977e4d259adc34f1bcc9f8b"
+    }
+  },
+  "body": {
+    "event": "accepted",
+    "event_key": "ev-sin-0001",
+    "provider_ref": "WW-SIN-0001",
+    "occurred_at": "2026-12-14T10:00:05+07:00",
+    "reference": "idem-sin-0001"
+  }
+}

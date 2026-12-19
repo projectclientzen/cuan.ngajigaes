@@ -1,0 +1,19 @@
+{
+  "_meta": {
+    "sumber": "woowa",
+    "jenis": "webhook",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk WooWa nyata BELUM DIKETAHUI; ini bentuk kanonik tebakan dari kontrak internal (transport.ts, model.ts). Nomor 0812-0000-0001 sintetis.",
+    "headers": {
+      "content-type": "application/json",
+      "x-woowa-signature": "29dc30d0da15c087d803080df5ea50aa80bbf87f123ab911e95f8832497506bd"
+    }
+  },
+  "body": {
+    "event": "message.received",
+    "event_key": "ev-sin-0004",
+    "from": "+62 812-0000-0001",
+    "text": "STOP",
+    "occurred_at": "2026-12-14T11:30:00+07:00"
+  }
+}

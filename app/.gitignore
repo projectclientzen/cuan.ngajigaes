@@ -7,3 +7,8 @@ next-env.d.ts
 !.env.example
 test-results/
 playwright-report/
+
+# Fase 0: sampel mentah dan garam penyamaran tidak boleh masuk git
+fase0-mentah/
+fase0-samar/
+.fase0-salt

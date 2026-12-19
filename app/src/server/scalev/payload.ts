@@ -41,18 +41,18 @@ function str(v: unknown, field: string, required = false): string | null {
   throw new PayloadInvalidError(`Bidang ${field} bukan teks.`);
 }
 
-const PAYMENT_STATUS: Record<string, PaymentStatus> = {
+export const PAYMENT_STATUS: Record<string, PaymentStatus> = {
   unpaid: "unpaid", pending: "pending", waiting: "pending", paid: "paid", settled: "settled", failed: "failed", expired: "expired",
   refunded: "refunded", partial_refund: "partial_refund", partially_refunded: "partial_refund",
 };
-const ORDER_STATUS: Record<string, OrderStatus> = {
+export const ORDER_STATUS: Record<string, OrderStatus> = {
   draft: "draft", pending: "pending", confirmed: "confirmed", shipped: "shipped", completed: "completed", cancelled: "cancelled",
   canceled: "cancelled", deleted: "deleted",
 };
-const ROW_STATUS: Record<string, PaymentRowStatus> = {
+export const ROW_STATUS: Record<string, PaymentRowStatus> = {
   pending: "pending", unpaid: "pending", paid: "paid", settled: "settled", failed: "failed", expired: "expired", refunded: "refunded",
 };
-const REFUND_STATUS: Record<string, RefundStatus> = {
+export const REFUND_STATUS: Record<string, RefundStatus> = {
   pending: "pending", requested: "pending", confirmed: "confirmed", completed: "confirmed", rejected: "rejected", declined: "rejected",
 };
 
@@ -61,7 +61,7 @@ export const mapPaymentStatus = (v: unknown): PaymentStatus | null => (v == null
 export const mapOrderStatus = (v: unknown): OrderStatus | null => (v == null || v === "" ? null : (ORDER_STATUS[String(v).toLowerCase()] ?? "unknown"));
 
 /** Event order yang diproses. checkout_intent.* sengaja tidak: fitur belum tersedia sampai event terbukti. */
-const ORDER_KINDS = new Set([
+export const ORDER_KINDS = new Set([
   "order.created", "order.updated", "order.status_changed", "order.payment_status_changed", "order.deleted",
   "payment.received", "payment.failed", "order.refunded", "refund.confirmed",
 ]);

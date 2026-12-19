@@ -1,0 +1,24 @@
+{
+  "_meta": {
+    "sumber": "scalev",
+    "jenis": "api_list",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk daftar order yang dibaca HttpScalevReadClient.listOrders.",
+    "http_status": 200
+  },
+  "body": {
+    "data": [
+      {
+        "order_id": "SCV-SIN-0001",
+        "updated_at": "2026-12-12T08:00:00+07:00",
+        "payment_status": "settled"
+      },
+      {
+        "order_id": "SCV-SIN-0002",
+        "updated_at": "2026-12-12T09:30:00+07:00",
+        "payment_status": "pending"
+      }
+    ],
+    "next_cursor": "cursor-sin-halaman-2"
+  }
+}

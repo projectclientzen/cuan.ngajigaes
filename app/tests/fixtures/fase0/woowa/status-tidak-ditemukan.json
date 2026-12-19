@@ -1,0 +1,12 @@
+{
+  "_meta": {
+    "sumber": "woowa",
+    "jenis": "status",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk WooWa nyata BELUM DIKETAHUI; ini bentuk kanonik tebakan dari kontrak internal (transport.ts, model.ts).",
+    "http_status": 404
+  },
+  "body": {
+    "found": false
+  }
+}

@@ -22,6 +22,8 @@
     "db:seed:crm": "tsx scripts/seed-crm.ts",
     "db:seed:woowa": "tsx scripts/seed-woowa.ts",
     "scalev:replay": "tsx scripts/scalev-replay.ts",
+    "fase0:samarkan": "tsx scripts/fase0/samarkan.ts",
+    "fase0:cocokkan": "tsx scripts/fase0/cocokkan.ts",
     "test:e2e:p4": "playwright test -c playwright.p4.config.ts",
     "perf:seed": "tsx scripts/perf-seed.ts",
     "perf:run": "tsx scripts/perf-run.ts",

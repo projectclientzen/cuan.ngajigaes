@@ -1,0 +1,48 @@
+{
+  "_meta": {
+    "sumber": "scalev",
+    "jenis": "api_order",
+    "sintetis": true,
+    "catatan": "SINTETIS. Bentuk respons detail order yang dibaca HttpScalevReadClient.getOrder ({ data: { ... } }).",
+    "http_status": 200
+  },
+  "body": {
+    "data": {
+      "order_id": "SCV-SIN-0001",
+      "order_status": "completed",
+      "payment_status": "settled",
+      "created_at": "2026-12-10T09:00:00+07:00",
+      "updated_at": "2026-12-12T08:00:00+07:00",
+      "paid_at": "2026-12-10T09:05:00+07:00",
+      "settled_at": "2026-12-12T08:00:00+07:00",
+      "goods_net": 150000,
+      "invoice_total": 160000,
+      "customer": {
+        "id": "CUST-SIN-0001",
+        "name": "Pelanggan Samar a1b2c3"
+      },
+      "items": [
+        {
+          "line_id": "L1",
+          "variant_id": "VAR-1",
+          "quantity": 1,
+          "net": 100000
+        },
+        {
+          "line_id": "L2",
+          "variant_id": "VAR-2",
+          "quantity": 1,
+          "net": 50000
+        }
+      ],
+      "payment": {
+        "id": "PAY-SIN-0001",
+        "amount": 160000,
+        "status": "settled",
+        "method": "bank_transfer",
+        "paid_at": "2026-12-10T09:05:00+07:00",
+        "settled_at": "2026-12-12T08:00:00+07:00"
+      }
+    }
+  }
+}
