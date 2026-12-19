@@ -1,0 +1,37 @@
+
+=== L2(c) cookie Secure, HSTS, port tidak terbuka
+--- Set-Cookie dan HSTS pada login (nilai sesi disamarkan):
+HTTP/2 200 
+set-cookie: ng_session=<disamarkan>; Path=/; Expires=Sat, 19 Dec 2026 16:52:10 GMT; Max-Age=43140; Secure; HttpOnly; SameSite=lax
+strict-transport-security: max-age=31536000
+--- HSTS pada halaman biasa, SSE dan 404:
+/masuk             HTTP/2 200  | strict-transport-security: max-age=31536000
+/api/v1/events     HTTP/2 401  | strict-transport-security: max-age=31536000
+/tidak-ada         HTTP/2 404  | strict-transport-security: max-age=31536000
+--- http:80 dialihkan ke https:
+HTTP/1.1 301 Moved Permanently
+Location: https://staging.contoh.test/masuk
+--- Host tak dikenal ditolak:
+kode=000 ssl_error=1
+--- port yang diterbitkan compose (hanya proksi):
+deploy/latihan/bukti-proksi.sh: line 72: column: command not found
+--- soket yang mendengarkan di host (ss -ltn, hanya 80/443/22 yang diharapkan dari stack ini):
+deploy/latihan/bukti-proksi.sh: line 74: ss: command not found
+--- sambungan ke alamat host (192.0.2.2) dan loopback; harapan: 80/443 terbuka, 3100 dan 5432 DITOLAK:
+  127.0.0.1:80 TERBUKA
+  127.0.0.1:443 TERBUKA
+  127.0.0.1:3100 ditolak/tertutup
+  127.0.0.1:5432 ditolak/tertutup
+  192.0.2.2:80 TERBUKA
+  192.0.2.2:443 TERBUKA
+  192.0.2.2:3100 ditolak/tertutup
+  192.0.2.2:5432 ditolak/tertutup
+--- dari kontainer di jaringan Docker LAIN (bukan jaringan compose): nama layanan tidak dikenal dan IP db/app tidak terjangkau:
+  db:5432 -> ditolak: ENOTFOUND
+  app:3100 -> ditolak: ENOTFOUND
+  172.18.0.2:5432 -> timeout (tertutup)
+  172.19.0.2:3100 -> timeout (tertutup)
+--- jaringan backend internal: worker tidak punya jalur keluar (gagal keluar = benar):
+  tidak terjangkau: EAI_AGAIN
+--- docker network inspect (backend internal?):
+  internal=true

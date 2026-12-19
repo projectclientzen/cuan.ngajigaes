@@ -1,0 +1,73 @@
+
+=== 0. Mesin dan stack
+  CPU: 4 vCPU, RAM: 16087 MB, disk bebas: 50G
+  Docker 29.9.3
+  PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2
+  parameter PostgreSQL: 128MB shared_buffers, fsync=on, tanpa batas CPU/RAM kontainer
+
+=== 1. Seed 100.000 order di database ngajigaes_perf (PostgreSQL kontainer; fsync menyala)
+  
+  > ngajigaes-dashboard@0.1.0 perf:seed
+  > tsx scripts/perf-seed.ts
+  
+  perf:seed ke postgres://ngajigaes:***@db:5432/ngajigaes_perf
+  order awal 995; menambah 99005 order simulasi (PF) lewat SQL massal
+  selesai: { orders: 100040, items: 100040, credits: 61392 } dalam 17.5 dtk
+  URL perf di .pgdata/perf-database-url dan sandi di .pgdata/perf-credentials.json (diabaikan git).
+  lama seed: 19 dtk
+
+=== 2. Web diarahkan ke ngajigaes_perf (hanya untuk uji ini)
+ Container ngajigaes-staging-app-1 Started 
+  app: healthy
+-- sebelum beban (diam):
+ngajigaes-staging-app-1  CPU 0.00%  RAM 65.31MiB / 15.71GiB
+ngajigaes-staging-db-1  CPU 2.67%  RAM 212.6MiB / 15.71GiB
+ngajigaes-staging-offsite-1  CPU 0.00%  RAM 19.28MiB / 15.71GiB
+ngajigaes-staging-proxy-1  CPU 0.00%  RAM 4.773MiB / 15.71GiB
+ngajigaes-staging-worker-1  CPU 0.25%  RAM 89.88MiB / 15.71GiB
+ngajigaes-staging-worker-crm-1  CPU 0.54%  RAM 92.57MiB / 15.71GiB
+ngajigaes-staging-worker-woowa-1  CPU 0.13%  RAM 90.55MiB / 15.71GiB
+
+=== 3. perf:run melalui proksi TLS (login 10 sesi, 1 pengguna dasar, 10 pengguna ringkasan, 10 pengguna campuran)
+  perf:run selesai dalam 116 dtk, kode keluar 0 (0 = p95 <= 3000 ms dan nol galat)
+  sasaran p95 <= 3000 ms; lulus=true; data: {"orders_toko":100000,"orders_total":100040,"credits":61392}
+  skenario                                pengguna  permintaan   p50    p95    p99    maks  galat   rps
+  ringkasan, 1 pengguna (dasar)                  1         30    435    486    487     487      0    2.3
+  ringkasan                                     10        300   1931   2276   2700    2767      0    5.1
+  campuran                                      10        300   1330   1856   2044    2170      0      8
+
+=== 4. CPU dan RAM kontainer selama uji (maksimum dari pengambilan contoh tiap ~1-2 dtk; CPU 100% = satu vCPU)
+  ngajigaes-staging-app-1            sampel  37  CPU maks    95.5%  CPU rata-rata   31.9%  RAM maks   425.4 MiB
+  ngajigaes-staging-db-1             sampel  37  CPU maks   379.9%  CPU rata-rata  318.9%  RAM maks   714.3 MiB
+  ngajigaes-staging-offsite-1        sampel  37  CPU maks     0.1%  CPU rata-rata    0.0%  RAM maks    19.3 MiB
+  ngajigaes-staging-perf-run-0be672b1c5da sampel  37  CPU maks     7.5%  CPU rata-rata    1.6%  RAM maks    92.4 MiB
+  ngajigaes-staging-proxy-1          sampel  37  CPU maks     1.1%  CPU rata-rata    0.3%  RAM maks     6.9 MiB
+  ngajigaes-staging-worker-1         sampel  37  CPU maks     0.3%  CPU rata-rata    0.2%  RAM maks    90.2 MiB
+  ngajigaes-staging-worker-crm-1     sampel  37  CPU maks     2.2%  CPU rata-rata    0.2%  RAM maks    92.6 MiB
+  ngajigaes-staging-worker-woowa-1   sampel  37  CPU maks     0.6%  CPU rata-rata    0.1%  RAM maks    90.9 MiB
+
+=== 5. RTO realistis: backup terenkripsi 100.000 order -> luar VPS -> restore ke database kosong -> verifikasi (OPERASI bagian 6)
+  ops-backup: /backup/pending/ngajigaes_perf-20261219T051307Z.dump.age (24M, 2 dtk)
+  2026-12-19T05:13:09Z backup-offsite: backup lokal ngajigaes_perf-20261219T051307Z selesai 2 dtk
+  2026-12-19T05:13:09Z backup-offsite: unggah ke luar VPS 0 dtk
+  2026-12-19T05:13:09Z backup-offsite: verifikasi tujuan OK ngajigaes_perf-20261219T051307Z (sha256 eebe3753ce55ce83...)
+  2026-12-19T05:13:10Z backup-offsite: selesai 3 dtk
+  lama backup + unggah + verifikasi tujuan: 4 dtk
+NOTICE:  database "ngajigaes_restore_beban" does not exist, skipping
+  2026-12-19T05:13:10Z restore-offsite: memulihkan ngajigaes_perf-20261219T051307Z
+  2026-12-19T05:13:10Z restore-offsite: unduh dari luar VPS 0 dtk (24M)
+  ngajigaes_perf-20261219T051307Z.dump.age: OK
+  ops-restore: dump dipulihkan ke ngajigaes_restore_beban dalam 4 dtk
+  Selesai: 0 diterapkan, 33 sudah ada.
+  pengiriman ditutup untuk 2 toko
+    store-b: pembayaran 35 order / Rp3138000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+    store-demo: pembayaran 85110 order / Rp7667625000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+  VERIFIKASI LULUS: pembayaran, opt-out dan pesan terkirim identik dengan sebelum backup. Pengiriman tetap tertutup sampai dibuka manual.
+  ops-restore: selesai dalam 5 dtk (termasuk verifikasi)
+  2026-12-19T05:13:15Z restore-offsite: total pemulihan 5 dtk (unduh 0 dtk + restore/verifikasi 5 dtk)
+  WAKTU PULIH 100.000 order dari luar VPS: 5 dtk (target PRD: <= 4 jam)
+
+=== 6. Kembalikan web ke database staging
+ Container ngajigaes-staging-app-1 Started 
+  app: healthy
+selesai

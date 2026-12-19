@@ -47,14 +47,16 @@ WantedBy=multi-user.target
 
 Worker aman dihentikan: pekerjaan yang sudah diklaim dikembalikan ke antrean, dan pekerjaan `running` yang macet dikembalikan oleh `requeueStale`. Jalankan migrasi sebelum memulai ulang web dan worker (bagian 8).
 
-## 3. TLS dan reverse proxy (belum diuji di proksi nyata)
+## 3. TLS dan reverse proxy (teruji lokal dengan TLS self-signed; belum di VPS nyata)
 
 Aplikasi hanya mendengarkan `127.0.0.1`. Proksi yang menghentikan TLS dan meneruskan ke `127.0.0.1:3100`. Dua hal harus benar:
 
 1. **SSE tanpa buffering.** Aliran `/api/v1/events` mengirim `text/event-stream`, heartbeat tiap 15 detik, dan sudah memberi `Cache-Control: no-store, no-transform` dan `X-Accel-Buffering: no`. Proksi tidak boleh mem-buffer, mengompres atau memutus koneksi diam sebelum heartbeat berikutnya.
 2. **Alamat klien.** Aplikasi memakai entri **terakhir** `X-Forwarded-For` (`src/server/auth-keys.ts`) untuk pembatasan laju login. Proksi harus menimpa header itu dengan alamat sambungan nyata, bukan menambahkan ke nilai kiriman klien.
 
-Nginx:
+Status (19 Des 2026, Agen L): konfigurasi nyata ada di `deploy/nginx/` dan `deploy/caddy/` dan dilatih di Docker lokal dengan sertifikat self-signed. Hasil di [bukti-ops/fase1-latihan](bukti-ops/fase1-latihan/README.md): SSE `hello` seketika dan heartbeat tiap ~15 dtk tanpa berkelompok (nginx dan Caddy; kontrol dengan proksi salah terdeteksi), XFF ditimpa (26 login gagal berforgery: 429 mulai ke-21; tanpa proksi tidak pernah 429), cookie `Secure; HttpOnly`, HSTS di semua respons, port 5432 dan 3100 tidak terbit. **Koreksi snippet**: `add_header` dan `proxy_set_header` tidak diwarisi ke `location` yang mendefinisikan sendiri, sehingga snippet di bawah kehilangan HSTS di lokasi SSE dan header proksi bila `proxy_set_header` ditambah di lokasi itu. Pakai berkas di `deploy/nginx/` (header proksi di `proxy-headers.conf`, di-include di tiap location). Yang tetap harus diulang di VPS nyata: sertifikat Let's Encrypt/ACME dan pembaruannya, pemeriksaan port dari internet, dan UFW (port yang diterbitkan Docker melewati UFW).
+
+Nginx (rancangan awal; versi teruji ada di `deploy/nginx/staging.conf.template`):
 
 ```nginx
 server {
@@ -92,11 +94,11 @@ server {
 # di blok http: server dengan port 80 hanya mengalihkan ke https.
 ```
 
-Caddy (setara): `reverse_proxy 127.0.0.1:3100 { flush_interval -1 }` untuk `/api/v1/events`, TLS otomatis. Cara memeriksa setelah dipasang: `curl -N https://app.example.com/api/v1/events` dengan cookie sesi harus mencetak `event: hello` seketika dan `: heartbeat` kira-kira tiap 15 detik. Bila baris baru datang berkelompok, ada buffering di antara klien dan aplikasi. Uji ini wajib di staging sebelum produksi; di sini hanya perilaku aplikasi yang teruji (`tests/integration/live-stream.test.ts`, `live-u15.test.ts`).
+Caddy (setara): `reverse_proxy 127.0.0.1:3100 { flush_interval -1 }` untuk `/api/v1/events`, TLS otomatis. Cara memeriksa setelah dipasang: `curl -N https://app.example.com/api/v1/events` dengan cookie sesi harus mencetak `event: hello` seketika dan `: heartbeat` kira-kira tiap 15 detik. Bila baris baru datang berkelompok, ada buffering di antara klien dan aplikasi. Uji ini wajib diulang di staging VPS sebelum produksi. Teruji lokal: perilaku aplikasi (`tests/integration/live-stream.test.ts`, `live-u15.test.ts`) dan jalur lewat proksi dalam kontainer (bukti-ops/fase1-latihan).
 
 Setelah TLS: pastikan sesi memakai cookie `Secure`, jalankan `curl -sI` untuk memeriksa HSTS, dan pastikan port PostgreSQL dan 3100 tidak terbuka ke internet (firewall hanya 80/443 dan SSH).
 
-## 4. Backup terenkripsi (teruji lokal)
+## 4. Backup terenkripsi (teruji lokal, termasuk jadwal dan unggah ke penyimpanan tiruan di luar VPS)
 
 Target PRD 18: backup harian di luar VPS, latihan pemulihan bulanan, pemulihan ≤ 4 jam, kehilangan data ≤ 24 jam. Backup harian memenuhi batas kehilangan 24 jam; bila pemilik ingin lebih rendah, tambahkan arsip WAL (di luar cakupan P7).
 
@@ -111,6 +113,8 @@ DATABASE_URL=postgres://... AGE_RECIPIENT=age1... \
 ```
 
 `ops-backup.sh` menghasilkan tiga berkas per backup: `<db>-<stempel>.dump.age` (terenkripsi), `.sha256` dan `.snapshot.json` (sidik jari pembayaran, opt-out dan pesan keluar saat backup; tidak memuat nomor telepon, isi pesan atau nilai pelanggan). Simpan ketiganya bersama. Retensi usulan: 14 harian, 8 mingguan, 12 bulanan; hapus yang lebih tua secara otomatis di tujuan. Berkas `.dump.age` tidak boleh disimpan di repositori atau di folder yang dilayani web.
+
+Jadwal dan unggah (dilatih 19 Des 2026, `deploy/scripts/backup-offsite.sh`, `jadwal-backup.sh`, `retensi-backup.mjs`): backup baru ditulis ke `/backup/pending`, diunggah ke tujuan (S3 kompatibel lewat rclone), diunduh ulang dan dicocokkan sha256, baru dipindah ke folder yang dibaca alarm umur backup. Putaran gagal tetap di `pending`, memicu alarm umur backup, dan diunggah pada putaran berikutnya (teruji dengan mematikan tujuan). Retensi 14 harian, 8 mingguan, 12 bulanan (minggu ISO UTC, yang terbaru selalu disimpan, batas hapus 50 berkas per putaran) dijalankan di tujuan. Berkas yang diunggah berawalan `age-encryption.org/v1`; kunci pribadi tidak ditemukan di kontainer mana pun. Tujuan di latihan adalah `rclone serve s3` lokal, **bukan penyedia nyata**: izin kunci akses khusus bucket, bandwidth, dan retensi sisi penyedia harus diuji di VPS. Kunci age dibuat pemilik di komputernya; VPS hanya memegang kunci publik (langkah ada di `deploy/README.md`, termasuk rotasi).
 
 Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `EnvironmentFile` atau brankas dan **tidak ikut backup database**. Backup `EnvironmentFile` terpisah, terenkripsi, dan jangan menyimpannya bersama dump.
 
@@ -162,6 +166,8 @@ TARGET_URL=postgres://.../ngajigaes_baru AGE_IDENTITY_FILE=/aman/kunci-pribadi.t
 | Pesan terkirim | pesan per status, sidik jari ID pesan keluar (`accepted` dan sesudahnya, `unknown`), jumlah bukti `message_events` | berbeda dari snapshot, atau ada pesan `sending` |
 | Pengiriman | `woowa_sender.halted` | belum tertutup |
 
+Latihan dari penyimpanan di luar VPS (19 Des 2026, `deploy/scripts/restore-offsite.sh`): unduh, cek sha256, dekripsi, restore ke database kosong, migrasi, tutup pengiriman, verifikasi pembayaran, opt-out dan pesan terkirim. DB 100.000 order (24 MB terenkripsi): backup, unggah dan verifikasi tujuan 4 dtk, total pemulihan 5 dtk, `VERIFIKASI LULUS`; unduh tercatat 0 dtk karena tujuan ada di mesin yang sama. Kunci salah dan berkas tujuan rusak 1 byte ditolak (kode keluar 1; database tujuan tidak dibuat pada berkas rusak). Kunci pribadi untuk restore di kontainer non-root harus berupa berkas sementara mode 0400 milik uid 1000, dipasang read-only lalu dihapus (percobaan pertama gagal karena izin berkas; lihat `deploy/README.md` bagian 7). **Wajib diulang di VPS nyata**: waktu unduh dari penyedia, restore pada ukuran data nyata, dan RTO sebenarnya.
+
 Verifikasi lulus tidak otomatis berarti aman dibuka. Setelah celah waktu antara backup dan insiden, tiga hal harus dikerjakan manusia: (a) rekonsiliasi pembayaran dengan Scalev untuk periode celah, (b) periksa `STOP` atau opt-out yang masuk setelah backup (pelanggan yang membalas STOP setelah backup tidak ada di data pulih; WooWa harus diperiksa untuk balasan masuk periode itu, atau kirim hanya ke yang izinnya terbukti), (c) pesan yang sempat keluar setelah backup tidak ada di data pulih, jadi cek riwayat di penyedia sebelum mengirim ulang agar tidak terjadi pesan ganda. Selama (b) dan (c) belum jelas, biarkan pengiriman tertutup.
 
 Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 migrasi, pemulihan dan verifikasi di bawah 1 detik; DB beban 100.000 order (24 MB terenkripsi) backup 2 detik, restore dan verifikasi 3 detik. Kegagalan yang terdeteksi: kunci pribadi salah, berkas rusak (checksum), prefiks tidak ada, pembayaran atau blokir opt-out yang hilang setelah backup. Log: `eksekusi/bukti-ops/`. Angka waktu ini bukan RTO produksi; ukur ulang di VPS dengan ukuran data nyata dan unduhan dari penyimpanan di luar VPS.
@@ -197,7 +203,8 @@ Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 mi
 
 ## 10. Yang belum ada atau belum diuji
 
-- Tidak ada VPS, domain, TLS, reverse proxy atau penyimpanan backup di luar VPS yang diuji. Konfigurasi bagian 3 dan jadwal bagian 4 adalah rancangan.
+- Belum ada VPS, domain, sertifikat nyata atau penyimpanan penyedia nyata. Paket pasang (`deploy/`: Dockerfile, compose, nginx, Caddy, systemd, skrip backup/restore) sudah dilatih secara lokal di Docker (19 Des 2026, bukti di [bukti-ops/fase1-latihan](bukti-ops/fase1-latihan/README.md)): proksi dengan TLS self-signed, jadwal backup ke penyimpanan tiruan di luar VPS, restore darinya, uji beban 100.000 order dalam kontainer (p95 ringkasan 10 pengguna 2276 ms, nol galat; CPU database hampir 4 vCPU).
+- Harus diulang di VPS nyata: Let's Encrypt/ACME dan pembaruannya, penyimpanan penyedia (izin, bandwidth, waktu unduh), RTO sebenarnya, UFW dan perilaku iptables Docker, port diperiksa dari internet, kapasitas dan p95 di VPS, batas CPU/RAM kontainer. Unit systemd (`deploy/systemd/`) hanya lolos `systemd-analyze verify`, belum dijalankan.
 - Pengiriman alarm ke kanal luar (email, Telegram) belum ada: adaptor terkunci dan kanal belum diputuskan pemilik (B5). Perekam, deduplikasi, pulih dan riwayat sudah teruji lokal (bagian 5).
 - Tidak ada uji kapasitas VPS. Uji beban lokal ada di [bukti-perf](bukti-perf/README.md) dan bukan janji kapasitas.
 - Masa simpan data pribadi (PRD 18) **belum diputuskan pemilik (B4)**. Kode sudah ada dan teruji lokal: pembersih harian 03.00 WIB (job `outbox:ops.retention`, `live-retention` ikut terdaftar), dry-run di Pengaturan, dan alur koreksi/hapus data pelanggan oleh pemilik (MFA segar, alasan wajib). Nilai usulan berlabel "menunggu keputusan pemilik" (lihat bagian 11). Belum ada: pengujian kebijakan hukum (UU PDP) oleh pihak berwenang, penghapusan data di backup lama (backup tetap memuat data sebelum dihapus sampai ikut kedaluwarsa) dan hapus massal lintas toko.

@@ -1,0 +1,66 @@
+
+=== 6. Data latihan: database sumber dengan fixture opt-out dan pesan (pembayaran dari seed), dicadangkan lewat jalur yang sama
+NOTICE:  database "ngajigaes_drill_src" does not exist, skipping
+Selesai: 33 diterapkan, 0 sudah ada.
+Sandi: dari NG_SEED_PASSWORD.
+fixture latihan: 3 identitas (1 opt-out), 1 tujuan diblokir, 4 pesan (2 keluar, 1 unknown, 1 antre)
+  ops-backup: /backup/pending/ngajigaes_drill_src-20261219T051010Z.dump.age (876K, 1 dtk)
+  2026-12-19T05:10:11Z backup-offsite: backup lokal ngajigaes_drill_src-20261219T051010Z selesai 1 dtk
+  2026-12-19T05:10:11Z backup-offsite: unggah ke luar VPS 0 dtk
+  2026-12-19T05:10:11Z backup-offsite: verifikasi tujuan OK ngajigaes_drill_src-20261219T051010Z (sha256 3466da8a3fcc9e20...)
+  2026-12-19T05:10:11Z backup-offsite: retensi: hapus ngajigaes_drill_src-20261219T050946Z dari luar VPS
+  2026-12-19T05:10:11Z backup-offsite: selesai 1 dtk
+
+=== 7. RESTORE dari penyimpanan luar VPS ke database KOSONG (latest) + verifikasi OPERASI bagian 6: pembayaran, opt-out, pesan terkirim
+NOTICE:  database "ngajigaes_restore_latihan" does not exist, skipping
+  2026-12-19T05:10:12Z restore-offsite: memulihkan ngajigaes_drill_src-20261219T051010Z
+  2026-12-19T05:10:12Z restore-offsite: unduh dari luar VPS 0 dtk (876K)
+  ngajigaes_drill_src-20261219T051010Z.dump.age: OK
+  ops-restore: dump dipulihkan ke ngajigaes_restore_latihan dalam 1 dtk
+  Selesai: 0 diterapkan, 33 sudah ada.
+  pengiriman ditutup untuk 2 toko
+    store-b: pembayaran 35 order / Rp3138000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+    store-demo: pembayaran 955 order / Rp93695000 | opt-out 1 identitas, 1 tujuan diblokir | pesan keluar 3 | pengiriman TERTUTUP
+  VERIFIKASI LULUS: pembayaran, opt-out dan pesan terkirim identik dengan sebelum backup. Pengiriman tetap tertutup sampai dibuka manual.
+  ops-restore: selesai dalam 2 dtk (termasuk verifikasi)
+  2026-12-19T05:10:14Z restore-offsite: total pemulihan 2 dtk (unduh 0 dtk + restore/verifikasi 2 dtk)
+  WAKTU PULIH (unduh + dekripsi + restore + migrasi + verifikasi): 3 dtk; KODE KELUAR restore = 0 (harapan 0)
+-- status pengiriman setelah restore (harus halted=true):
+  t|pasca-restore: tutup sampai verifikasi selesai
+  t|pasca-restore: tutup sampai verifikasi selesai
+-- hitungan kontrol dibanding sumber:
+  orders sumber=1035 pulih=1035
+  payments sumber=1035 pulih=1035
+  message_blocks sumber=1 pulih=1
+  messages sumber=4 pulih=4
+
+=== 8. RESTORE backup TERJADWAL database staging (latest di folder staging) ke database kosong lain
+NOTICE:  database "ngajigaes_restore_staging" does not exist, skipping
+  2026-12-19T05:10:16Z restore-offsite: memulihkan ngajigaes_staging-20261219T050736Z
+  2026-12-19T05:10:16Z restore-offsite: unduh dari luar VPS 0 dtk (884K)
+  ngajigaes_staging-20261219T050736Z.dump.age: OK
+  ops-restore: dump dipulihkan ke ngajigaes_restore_staging dalam 1 dtk
+  Selesai: 0 diterapkan, 33 sudah ada.
+  pengiriman ditutup untuk 2 toko
+    store-b: pembayaran 35 order / Rp3138000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+    store-demo: pembayaran 955 order / Rp93695000 | opt-out 0 identitas, 0 tujuan diblokir | pesan keluar 0 | pengiriman TERTUTUP
+  VERIFIKASI LULUS: pembayaran, opt-out dan pesan terkirim identik dengan sebelum backup. Pengiriman tetap tertutup sampai dibuka manual.
+  ops-restore: selesai dalam 1 dtk (termasuk verifikasi)
+  2026-12-19T05:10:17Z restore-offsite: total pemulihan 1 dtk (unduh 0 dtk + restore/verifikasi 1 dtk)
+  WAKTU PULIH: 3 dtk; KODE KELUAR restore = 0 (harapan 0)
+
+=== 9. Kegagalan yang harus terdeteksi saat restore dari luar VPS
+NOTICE:  database "ngajigaes_restore_salah" does not exist, skipping
+    age: error: no identity matched any of the recipients
+    age: report unexpected or unhelpful errors at https://filippo.io/age/report
+  kunci pribadi salah -> kode keluar 1 (harapan non-nol)
+  berkas di tujuan dirusak 1 byte (simulasi korupsi di penyimpanan) -> sha256 harus menolak:
+2026/12/19 05:10:19 NOTICE: Config file "/home/ngajigaes/.config/rclone/rclone.conf" not found - using defaults
+NOTICE:  database "ngajigaes_restore_rusak" does not exist, skipping
+    sha256sum: WARNING: 1 computed checksum did NOT match
+    ngajigaes_drill_src-20261219T051010Z.dump.age: FAILED
+  DB target tidak dibuat bila checksum gagal: 0 (harapan 0)
+
+=== 10. Bersihkan DB latihan
+NOTICE:  database "ngajigaes_restore_rusak" does not exist, skipping
+selesai

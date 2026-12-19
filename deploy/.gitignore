@@ -1,0 +1,9 @@
+# Rahasia dan artefak lokal. Tidak ada yang boleh masuk Git.
+env.staging
+env.ops
+*.pem
+*.key
+*.age
+kunci-*
+certs/
+latihan/.tmp/
