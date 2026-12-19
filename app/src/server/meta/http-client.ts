@@ -27,6 +27,18 @@ const DAILY_FIELDS = "account_id,campaign_id,campaign_name,adset_id,adset_name,a
 
 const numOrNull = (v: unknown): number | null => (v === undefined || v === null || v === "" ? null : Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : null);
 
+/**
+ * Meta mengirim frequency dengan presisi 5–6 desimal (mis. "1.11617", "1.141288"), sedangkan kolom
+ * ad_period_metrics.frequency bertipe numeric(10,4) dan validator hanya menerima ≤4 desimal.
+ * Normalisasi di sisi baca (pembulatan 4 desimal) — terbukti dari respons nyata 2026-12-19.
+ */
+const freqOrNull = (v: unknown): string | null => {
+  if (v === undefined || v === null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n.toFixed(4);
+};
+
 export class HttpMetaReadClient implements MetaReadClient {
   private readonly f: typeof fetch;
   constructor(private readonly o: HttpMetaOptions) {
@@ -116,7 +128,7 @@ export class HttpMetaReadClient implements MetaReadClient {
       level: q.level,
       entityExt: String(x[idField] ?? ""),
       reach: numOrNull(x.reach),
-      frequency: x.frequency === undefined || x.frequency === null ? null : String(x.frequency),
+      frequency: freqOrNull(x.frequency),
     }));
     const paging = b.paging as { cursors?: { after?: string }; next?: string } | undefined;
     return { rows, nextCursor: paging?.next ? (paging.cursors?.after ?? null) : null };
