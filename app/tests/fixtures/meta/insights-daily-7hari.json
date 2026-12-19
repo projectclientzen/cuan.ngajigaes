@@ -1,0 +1,90 @@
+{
+  "data": [
+    {
+      "ad_id": "120000000000001",
+      "ad_name": "Iklan uji 1",
+      "campaign_id": "120000000000002",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "237",
+      "impressions": "33",
+      "inline_link_clicks": "1"
+    },
+    {
+      "ad_id": "120000000000003",
+      "ad_name": "Iklan uji 2",
+      "campaign_id": "120000000000004",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "33898",
+      "impressions": "4669",
+      "inline_link_clicks": "27"
+    },
+    {
+      "ad_id": "120000000000005",
+      "ad_name": "Iklan uji 3",
+      "campaign_id": "120000000000006",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "59",
+      "impressions": "7",
+      "inline_link_clicks": "0"
+    },
+    {
+      "ad_id": "120000000000007",
+      "ad_name": "Iklan uji 4",
+      "campaign_id": "120000000000008",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "638",
+      "impressions": "50",
+      "inline_link_clicks": "2"
+    },
+    {
+      "ad_id": "120000000000009",
+      "ad_name": "Iklan uji 5",
+      "campaign_id": "120000000000010",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "98723",
+      "impressions": "12536",
+      "inline_link_clicks": "88"
+    },
+    {
+      "ad_id": "120000000000011",
+      "ad_name": "Iklan uji 6",
+      "campaign_id": "120000000000012",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "12",
+      "impressions": "2",
+      "inline_link_clicks": "0"
+    },
+    {
+      "ad_id": "120000000000013",
+      "ad_name": "Iklan uji 7",
+      "campaign_id": "120000000000014",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "6",
+      "impressions": "1",
+      "inline_link_clicks": "0"
+    },
+    {
+      "ad_id": "120000000000015",
+      "ad_name": "Iklan uji 8",
+      "campaign_id": "120000000000016",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-11",
+      "spend": "12280",
+      "impressions": "1248",
+      "inline_link_clicks": "17"
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "MAZDZD",
+      "after": "MDEZD"
+    }
+  }
+}
