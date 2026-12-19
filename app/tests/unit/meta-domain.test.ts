@@ -3,7 +3,7 @@ import { classifyOrder, type TouchInput } from "@/domain/attribution";
 import { parseAdsCsv } from "@/domain/csv-ads";
 import { boundaryMatchesWib, computeMetaHealth, localDate, roundIdr, sumDecimalToIdr, tzOffsetMinutes, type MetaAccountSnapshot } from "@/domain/meta";
 import { ConnectorDisabledError, safeMetaError } from "@/server/meta/errors";
-import { HttpMetaReadClient, createMetaClientForConnection } from "@/server/meta/http-client";
+import { HttpMetaReadClient, createMetaClientForConnection, freqOrNull } from "@/server/meta/http-client";
 import { FakeMetaSource } from "@/server/meta/source";
 import { paramsHash } from "@/server/meta/util";
 
@@ -139,6 +139,30 @@ describe("klien HTTP Meta terkunci dan baca saja (H10), tanpa jaringan", () => {
     await expect(mk(429, { "retry-after": "7" }).getAccountIdentity("123")).rejects.toMatchObject({ code: "RATE_LIMITED", retryAfterMs: 7000 });
     const msg = safeMetaError(new Error("gagal https://graph.facebook.com/v21.0/act_1/insights?access_token=EAAB1234567890123456789012345 Bearer abc.def"));
     expect(msg).not.toMatch(/graph\.facebook|access_token=EAAB|abc\.def/);
+  });
+});
+
+describe("normalisasi frequency dari Meta (temuan validasi live)", () => {
+  it("5-6 desimal dibulatkan ke 4 desimal", () => {
+    expect(freqOrNull("1.141288")).toBe("1.1413");
+    expect(freqOrNull("1.11617")).toBe("1.1162");
+  });
+  it("nilai dengan 4 desimal atau kurang tetap (diformat 4 desimal)", () => {
+    expect(freqOrNull("1.1234")).toBe("1.1234");
+    expect(freqOrNull("1.5")).toBe("1.5000");
+    expect(freqOrNull("1")).toBe("1.0000");
+    expect(freqOrNull(2)).toBe("2.0000");
+    expect(freqOrNull("0")).toBe("0.0000");
+  });
+  it("null, kosong, undefined, negatif, NaN, tak hingga menjadi null", () => {
+    for (const v of [null, "", undefined, "-1.5", -0.1, "abc", NaN, Infinity, {}]) expect(freqOrNull(v)).toBeNull();
+  });
+  it("klien HTTP mengembalikan frequency ternormalisasi yang lolos format numeric(10,4)", async () => {
+    const body = { data: [{ ad_id: "9", reach: "100", frequency: "1.141288" }, { ad_id: "10", reach: "50" }] };
+    const c = new HttpMetaReadClient({ version: "v21.0", token: "T", allowedAccounts: ["123"], enabled: true, fetchImpl: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch });
+    const r = await c.listPeriodMetrics({ accountExt: "123", level: "ad", since: "2026-12-15", until: "2026-12-15", cursor: null, limit: 10 });
+    expect(r.rows.map((x) => x.frequency)).toEqual(["1.1413", null]);
+    expect(r.rows[0]!.frequency).toMatch(/^\d+(\.\d{1,4})?$/);
   });
 });
 
