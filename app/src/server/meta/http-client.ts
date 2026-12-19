@@ -32,7 +32,7 @@ const numOrNull = (v: unknown): number | null => (v === undefined || v === null 
  * ad_period_metrics.frequency bertipe numeric(10,4) dan validator hanya menerima ≤4 desimal.
  * Normalisasi di sisi baca (pembulatan 4 desimal) — terbukti dari respons nyata 2026-12-19.
  */
-const freqOrNull = (v: unknown): string | null => {
+export const freqOrNull = (v: unknown): string | null => {
   if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) return null;

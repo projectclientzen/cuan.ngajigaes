@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approveCsvImport, rejectCsvImport, requestCsvImport } from "../../src/server/meta/csv-import";
 import { attributeOrders, recordTouch } from "../../src/server/meta/attribution";
 import { loadMetaStatus } from "../../src/server/meta/health";
+import { HttpMetaReadClient } from "../../src/server/meta/http-client";
 import { FakeMetaSource } from "../../src/server/meta/source";
 import { runDailySync, runPeriodSync } from "../../src/server/meta/sync";
 import { cloneMeta, D, deps, insightCount, newAccount, row, totalSpend, type MetaCtx } from "./meta-helpers";
@@ -153,6 +154,25 @@ describe("reach dan frequency per tingkat (U26, F07, H06)", () => {
     expect(other!.sync.period).toMatchObject({ complete: false, reason: "PERIOD_NOT_FETCHED" });
     // belanja harian tetap lengkap
     expect(st!.sync.daily.complete).toBe(true);
+  });
+
+  it("frequency 6 desimal dari klien HTTP tiruan lolos validasi dan tersimpan 4 desimal", async () => {
+    const src = new FakeMetaSource();
+    const a = await newAccount(ctx.pool, src);
+    src.putDaily(a.ext, [row("7501", "2026-12-15", "1000"), row("7502", "2026-12-15", "2000")]);
+    await runDailySync(ctx.pool, deps(src, NOW), { accountId: a.accountId, kind: "daily" });
+    const body = { data: [{ ad_id: "7501", reach: "900", frequency: "1.141288" }, { ad_id: "7502", reach: "800", frequency: "1.11617" }] };
+    const calls: string[] = [];
+    const http = new HttpMetaReadClient({
+      version: "v21.0", token: "TOKEN-UJI", allowedAccounts: [a.ext], enabled: true,
+      fetchImpl: (async (u: URL, init: RequestInit) => { calls.push(`${init.method} ${String(u)}`); return new Response(JSON.stringify(body), { status: 200 }); }) as unknown as typeof fetch,
+    });
+    const r = await runPeriodSync(ctx.pool, deps(src, NOW2, { client: http }), { accountId: a.accountId, level: "ad", since: "2026-12-15", until: "2026-12-15" });
+    expect(r.status).toBe("published");
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.startsWith("GET "))).toBe(true);
+    const m = await ctx.pool.query<{ entity_ext: string; frequency: string }>("select entity_ext, frequency::text from ad_period_metrics where account_id = $1 order by entity_ext", [a.accountId]);
+    expect(m.rows).toEqual([{ entity_ext: "7501", frequency: "1.1413" }, { entity_ext: "7502", frequency: "1.1162" }]);
   });
 
   it("laporan periode gagal hanya menahan fatigue, bukan seluruh saran (H05)", async () => {
