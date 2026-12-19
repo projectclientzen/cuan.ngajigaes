@@ -187,7 +187,7 @@ describe("fase0:cocokkan Scalev", () => {
     expect(kode(cocokkanScalev(c), "peringatan")).toContain("OFFSET_CAMPUR");
   });
 
-  it("status tak dikenal dilaporkan, termasuk yang diam-diam jadi pending (refund, baris pembayaran)", () => {
+  it("status tak dikenal dilaporkan dan ditandai — tidak lagi diam-diam jadi pending (refund, baris pembayaran)", () => {
     const base = muat("scalev");
     const a = klon(base);
     (cari(a, "01-order").body as { data: Record<string, unknown> }).data.payment_status = "menunggu_verifikasi";
@@ -195,7 +195,10 @@ describe("fase0:cocokkan Scalev", () => {
     const b = klon(base);
     ((cari(b, "04-refund").body as { data: { refund: Record<string, unknown> } }).data.refund).status = "processed";
     const l = cocokkanScalev(b);
-    expect(l.temuan.find((t) => t.kode === "STATUS_TAK_DIKENAL")?.pesan).toMatch(/DIAM-DIAM/);
+    expect(l.temuan.find((t) => t.kode === "STATUS_TAK_DIKENAL")?.pesan).toMatch(/karantina/);
+    // Adaptor kini menolak payload berstatus refund tak dikenal (PayloadInvalidError), bukan memetakan ke pending.
+    const rejected = l.temuan.filter((t) => t.kode === "DATA_DITOLAK");
+    expect(rejected.length).toBeGreaterThan(0);
     expect(kriteria(l, "S1")).toBe("gagal");
   });
 
@@ -236,18 +239,24 @@ describe("fase0:cocokkan Scalev", () => {
     expect(kode(cocokkanScalev(c))).toContain("WEBHOOK_API_BEDA");
   });
 
-  it("API: respons tak dibungkus data, daftar tanpa next_cursor atau tanpa zona", () => {
+  it("API: order tanpa order_id ditolak, daftar tanpa next_cursor atau tanpa zona", () => {
     const base = muat("scalev");
+    // Order root-level (kontrak nyata) tanpa order_id = tidak bisa dipakai → API_BENTUK.
     const a = klon(base);
-    cari(a, "api-order").body = (cari(a, "api-order").body as { data: unknown }).data;
-    expect(kode(cocokkanScalev(a))).toContain("API_BENTUK");
+    const oa = cari(a, "api-order");
+    const dataA = oa.body as { data?: Record<string, unknown> } & Record<string, unknown>;
+    const isi = (dataA.data ?? dataA) as Record<string, unknown>;
+    delete isi.order_id;
+    oa.body = isi;
+    const ka = kode(cocokkanScalev(a));
+    expect(ka.some((x) => x === "BIDANG_HILANG" || x === "API_BENTUK" || x === "DATA_DITOLAK")).toBe(true);
     const b = klon(base);
     delete (cari(b, "api-daftar").body as Record<string, unknown>).next_cursor;
     const lb = cocokkanScalev(b);
     expect(kode(lb)).toContain("API_KURSOR");
     expect(kriteria(lb, "S5")).toBe("gagal");
     const c = klon(base);
-    (cari(c, "api-daftar").body as { data: { updated_at: string }[] }).data[0]!.updated_at = "2026-12-12 08:00:00";
+    (cari(c, "api-daftar").body as { data: { last_updated_at: string }[] }).data[0]!.last_updated_at = "2026-12-12 08:00:00";
     expect(kode(cocokkanScalev(c))).toContain("WAKTU_TANPA_ZONA");
   });
 
@@ -404,16 +413,25 @@ describe("fase0: jaminan keamanan alat", () => {
     }
   });
 
-  it("semua sampel di tests/fixtures/fase0 bertanda sintetis dan tanpa nomor/email nyata", () => {
+  it("semua sampel di tests/fixtures/fase0 bebas nomor/email nyata; sampel nyata wajib berlabel nyata-tersamarkan", () => {
+    let nyata = 0;
     for (const sumber of ["scalev", "woowa"] as const) {
       for (const s of muat(sumber)) {
-        expect(s.meta.sintetis, s.berkas).toBe(true);
+        // Sampel boleh sintetis (latihan alat) ATAU respons nyata yang sudah disamarkan.
+        if (s.meta.sintetis === true) {
+          // sintetis: lolos
+        } else {
+          expect(s.meta.label, s.berkas).toBe("nyata-tersamarkan");
+          expect(s.meta.dimasamarkan, s.berkas).toBe(true);
+          nyata++;
+        }
         const isi = JSON.stringify(s.body);
         expect(isi, s.berkas).not.toMatch(/@(?!contoh\.invalid)/);
         const telp = isi.match(/(\+?62|0)[\s-]?8[\d\s-]{7,}/g) ?? [];
         for (const t of telp) expect(t.replace(/\D/g, ""), s.berkas).toMatch(/0000/);
       }
     }
+    expect(nyata, "minimal satu sampel respons nyata tersamarkan").toBeGreaterThan(0);
   });
 
   it("CLI cocokkan: kode keluar 0 untuk sampel bersih, 1 untuk selisih, 2 untuk masukan rusak; keluaran --json valid", () => {

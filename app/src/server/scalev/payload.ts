@@ -26,8 +26,12 @@ export function parseRupiah(v: unknown, field: string): number | null {
   if (v === undefined || v === null || v === "") return null;
   let n: number;
   if (typeof v === "number") n = v;
-  else if (typeof v === "string" && /^\d+(\.0+)?$/.test(v.trim())) n = Number(v.trim());
-  else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah bulat.`);
+  else if (typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v.trim())) {
+    // Scalev nyata: teks uang selalu desimal titik 1-2 digit ("98000.00"). Tiga+ digit
+    // setelah titik ("150.000") = pemisah ribuan → ambigu, tolak.
+    if (/^\d{1,3}(\.\d{3})+$/.test(v.trim())) throw new PayloadInvalidError(`Nilai ${field} ambigu (pemisah ribuan?).`);
+    n = Number(v.trim());
+  } else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah bulat.`);
   if (!Number.isSafeInteger(n) || n < 0) throw new PayloadInvalidError(`Nilai ${field} bukan rupiah bulat tak negatif.`);
   return n;
 }
@@ -37,8 +41,10 @@ function parseSen(v: unknown, field: string): number | null {
   if (v === undefined || v === null || v === "") return null;
   let sen: number;
   if (typeof v === "number") sen = Math.round(v * 100);
-  else if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v.trim())) sen = Math.round(Number(v.trim()) * 100);
-  else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah.`);
+  else if (typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v.trim())) {
+    if (/^\d{1,3}(\.\d{3})+$/.test(v.trim())) throw new PayloadInvalidError(`Nilai ${field} ambigu (pemisah ribuan?).`);
+    sen = Math.round(Number(v.trim()) * 100);
+  } else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah.`);
   if (!Number.isSafeInteger(sen) || sen < 0) throw new PayloadInvalidError(`Nilai ${field} bukan rupiah tak negatif.`);
   return sen;
 }
@@ -148,7 +154,11 @@ function mapOrderlines(v: unknown): SnapshotItem[] | null {
 function mapPayment(v: unknown, orderPaidAt: Date | null): SnapshotPayment | null {
   if (v === undefined || v === null) return null;
   if (!isObj(v)) throw new PayloadInvalidError("Bidang payment bukan objek.");
-  const status = ROW_STATUS[String(v.status ?? "").toLowerCase()] ?? "pending";
+  // Status tak dikenal TIDAK diam-diam jadi "pending": ditolak agar order terkarantina, bukan
+  // salah tercatat belum bayar. (temuan Fase 0: status refund/baris pembayaran berbahaya di-pending).
+  const rawStatus = v.status;
+  const status = rawStatus === null || rawStatus === undefined || rawStatus === "" ? "pending" : ROW_STATUS[String(rawStatus).toLowerCase()];
+  if (!status) throw new PayloadInvalidError("Status pembayaran tidak dikenal.");
   return {
     externalId: str(v.id, "payment.id", true)!,
     amount: parseRupiah(v.amount, "payment.amount") ?? 0,
@@ -164,6 +174,9 @@ function mapRefund(v: unknown): SnapshotRefund | null {
   if (!isObj(v)) throw new PayloadInvalidError("Bidang refund bukan objek.");
   const amount = parseRupiah(v.amount, "refund.amount");
   if (amount === null || amount <= 0) throw new PayloadInvalidError("Nilai refund wajib positif.");
+  const rawStatus = v.status;
+  const status = rawStatus === null || rawStatus === undefined || rawStatus === "" ? "pending" : REFUND_STATUS[String(rawStatus).toLowerCase()];
+  if (!status) throw new PayloadInvalidError("Status refund tidak dikenal.");
   const linesRaw = v.lines;
   if (linesRaw !== undefined && !Array.isArray(linesRaw)) throw new PayloadInvalidError("Bidang refund.lines bukan larik.");
   const lines = (linesRaw ?? []).map((x: unknown, i: number) => {
@@ -175,7 +188,7 @@ function mapRefund(v: unknown): SnapshotRefund | null {
   return {
     externalRef: str(v.id, "refund.id", true)!,
     amount,
-    status: REFUND_STATUS[String(v.status ?? "pending").toLowerCase()] ?? "pending",
+    status,
     confirmedAt: parseTime(v.confirmed_at, "refund.confirmed_at"),
     evidenceRef: str(v.evidence, "refund.evidence"),
     paymentExternalId: str(v.payment_id, "refund.payment_id"),
