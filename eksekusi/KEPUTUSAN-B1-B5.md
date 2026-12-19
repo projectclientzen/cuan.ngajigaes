@@ -115,3 +115,9 @@ Setelah B5 diputuskan: MZ membuat bot Telegram atau akun email pengirim sendiri.
 1. Orchestrator menyalin keputusan ke STATUS.md dan konfigurasi seed staging (tanpa data pribadi).
 2. B4 dan B5 disimpan pemilik sendiri di Pengaturan saat staging hidup (Fase 1).
 3. B1–B3 diinput di Target, Produk dan Keuangan saat Fase 2.
+
+---
+
+## Catatan B6 (19 Des 2026)
+
+MZ: VPS Contabo milik sendiri (yang dipakai Hermes) boleh langsung dipakai untuk staging. Pemasangan dijalankan Hermes di VPS mengikuti [PROMPT-HERMES-STAGING.md](PROMPT-HERMES-STAGING.md), terpisah dari database validasi Meta. Masih dibutuhkan dari MZ: subdomain staging, bucket backup di luar VPS (S3 kompatibel) dengan kunci akses khusus, dan kunci publik age (kunci pribadi dibuat dan disimpan MZ sendiri).
