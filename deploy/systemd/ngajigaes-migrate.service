@@ -1,0 +1,15 @@
+[Unit]
+Description=NgajiGaes migrasi database (sekali jalan; jalankan sebelum memulai ulang web dan worker)
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=ngajigaes
+WorkingDirectory=/srv/ngajigaes/current/app
+EnvironmentFile=/etc/ngajigaes/env
+ExecStart=/usr/bin/npm run db:migrate
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: baseSecurityHeaders() }];
   },
+  // Hanya dipasang oleh deploy/Dockerfile (NG_STANDALONE=1). Build biasa (`npm run build`, e2e, `next start`) tidak berubah.
+  ...(process.env.NG_STANDALONE === "1" ? { output: "standalone" as const } : {}),
 };
 
 export default nextConfig;

@@ -1,0 +1,3 @@
+
+=== Kontrol negatif: proksi yang SENGAJA salah (gzip + buffering menyala) harus TERDETEKSI oleh uji yang sama: tidak ada baris yang tiba
+--- selesai 30 dtk. Tanpa baris di atas = event tertahan di proksi (hello dan heartbeat 15 dtk seharusnya sudah tampil)
