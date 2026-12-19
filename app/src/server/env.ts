@@ -54,6 +54,22 @@ function parseMfaKey(raw: string | undefined, sessionSecret: string): Buffer {
   return key;
 }
 
+const PLACEHOLDER_RE = /(change.?me|ganti|secret|passw|example|contoh|placeholder|default|rahasia|not-for-use|e2e-only|replace|your-|isi-dengan|ngajigaes)/i;
+
+/**
+ * Alasan sebuah rahasia dianggap lemah, atau null. Hanya dipakai di mode live: panjang cukup belum berarti acak.
+ * Menolak karakter yang diulang, entropi karakter rendah, pola berulang dan kata contoh/placeholder.
+ */
+export function weakSecretReason(value: string, minDistinct = 10): string | null {
+  const v = value.trim();
+  if (new Set(v).size < minDistinct) return `hanya ${new Set(v).size} karakter berbeda (minimal ${minDistinct})`;
+  for (let period = 1; period <= v.length / 3; period++) {
+    if (v.length % period === 0 && v.slice(0, period).repeat(v.length / period) === v) return "pola berulang";
+  }
+  if (PLACEHOLDER_RE.test(v)) return "memuat kata contoh atau placeholder";
+  return null;
+}
+
 /** Parse dan validasi env. Live tanpa konfigurasi wajib melempar error, tidak jatuh ke demo. */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
   const raw = Object.fromEntries(Object.entries(source).filter(([k]) => k in schema.shape));
@@ -73,6 +89,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (mode === "live") {
     const missing = [!secret && "SESSION_SECRET", !e.DATABASE_URL && "DATABASE_URL", !e.MFA_ENCRYPTION_KEY?.trim() && "MFA_ENCRYPTION_KEY"].filter(Boolean);
     if (missing.length) throw new Error(`Mode live butuh ${missing.join(", ")}.`);
+    const weakSession = weakSecretReason(secret);
+    if (weakSession) throw new Error(`SESSION_SECRET terlalu lemah untuk mode live: ${weakSession}. Buat dengan \`openssl rand -base64 48\`.`);
+    // Kunci MFA: periksa byte hasil decode (acak 32 byte punya hampir 30 nilai berbeda; <12 berarti terlalu teratur).
+    const mfaBytes = Buffer.from(e.MFA_ENCRYPTION_KEY!.trim(), "base64");
+    if (new Set(mfaBytes).size < 12) throw new Error("MFA_ENCRYPTION_KEY terlalu lemah untuk mode live: byte terlalu teratur. Buat dengan `openssl rand -base64 32`.");
   }
 
   // Demo/test boleh memakai secret acak per proses; sesi hilang saat proses mulai ulang.

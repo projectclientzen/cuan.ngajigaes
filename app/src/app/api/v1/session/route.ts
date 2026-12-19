@@ -52,6 +52,7 @@ export async function POST(req: Request) {
     userAgent: req.headers.get("user-agent"),
     previousSessionId: s.sid ?? null,
     mfaKey: env.mfaKey,
+    live: env.mode === "live",
   });
   switch (r.status) {
     case "invalid":

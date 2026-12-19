@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "@/server/env";
+import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
-const SECRET = "x".repeat(32);
-const MFA_KEY = Buffer.alloc(32, 7).toString("base64");
+const SECRET = LIVE_SESSION_SECRET;
+const MFA_KEY = LIVE_MFA_KEY;
 
 describe("loadEnv", () => {
   it("default demo tanpa secret memakai secret acak per proses", () => {
@@ -37,7 +38,7 @@ describe("loadEnv", () => {
     const a = loadEnv({ SESSION_SECRET: SECRET });
     expect(a.mfaKey.length).toBe(32);
     expect(loadEnv({ SESSION_SECRET: SECRET }).mfaKey.equals(a.mfaKey)).toBe(true);
-    expect(loadEnv({ SESSION_SECRET: SECRET, MFA_ENCRYPTION_KEY: MFA_KEY }).mfaKey.equals(Buffer.alloc(32, 7))).toBe(true);
+    expect(loadEnv({ SESSION_SECRET: SECRET, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") }).mfaKey.equals(Buffer.alloc(32, 7))).toBe(true);
     expect(() => loadEnv({ MFA_ENCRYPTION_KEY: "pendek" })).toThrow(/32 byte/);
     expect(() => loadEnv({ MFA_ENCRYPTION_KEY: Buffer.alloc(16, 1).toString("base64") })).toThrow(/32 byte/);
   });

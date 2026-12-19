@@ -21,6 +21,7 @@ import { resetDemoState } from "@/server/demo-state";
 import { loadEnv } from "@/server/env";
 import { resetMemorySettings } from "@/server/ops/settings";
 import type { AlertsResponse } from "@/types/ops";
+import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 const T0 = new Date("2026-12-18T03:00:00Z");
 const at = (min: number) => new Date(T0.getTime() + min * 60_000);
@@ -124,7 +125,7 @@ describe("konfigurasi alarm", () => {
 describe("kanal: perekam aktif, email dan Telegram terkunci, tanpa jaringan", () => {
   afterEach(() => vi.restoreAllMocks());
   const base = { SESSION_SECRET: "x".repeat(40) };
-  const live = { ...base, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64") };
+  const live = { SESSION_SECRET: LIVE_SESSION_SECRET, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY };
 
   it("demo dan test memaksa ALERTS_ENABLED mati dan selalu memilih perekam walau konfigurasi meminta email atau Telegram", () => {
     for (const mode of ["demo", "test"] as const) {
