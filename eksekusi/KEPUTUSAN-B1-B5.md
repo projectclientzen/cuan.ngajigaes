@@ -1,0 +1,117 @@
+# Keputusan pemilik B1–B5
+
+Versi 1.0 · 19 Desember 2026 · Disusun orchestrator dari [RENCANA-AKTIVASI](RENCANA-AKTIVASI.md), [PRD 02, 14, 15, 17, 18, 27](../PRD-NgajiGaes.md) dan [OPERASI 5 dan 11](OPERASI.md).
+
+Cara pakai: isi kolom "Keputusan MZ" satu per satu. Boleh menjawab "pakai usulan". Jangan menulis token, sandi, nomor HP atau email pribadi di dokumen ini. Cukup nama peran atau inisial. Rahasia nanti dimasukkan langsung ke server lewat `secret_ref`.
+
+Urutan yang disarankan: **B5 → B4** (kodenya sudah siap, tinggal nilai) lalu **B2 → B3 → B1** (dibutuhkan Fase 2).
+
+---
+
+## B1 · Target omzet, pagu iklan, dana tes
+
+Dibutuhkan untuk: Fase 2 (produksi laporan) dan Fase 5 (saran iklan). Dasar: PRD 14, 15, 17.
+
+| No | Pertanyaan | Usulan | Keputusan MZ |
+|---|---|---|---|
+| B1.1 | Toko/akun mana yang masuk dashboard tahap awal? | Hanya ngajigaes.id dulu | |
+| B1.2 | Target omzet per bulan (WIB) per toko | Isi dari angka bulan berjalan | Rp |
+| B1.3 | Dasar target: omzet paid atau penjualan bersih (dikurangi refund) | Omzet paid (bawaan PRD 14) | |
+| B1.4 | Pagu iklan Meta per bulan (seluruh akun) | Isi | Rp |
+| B1.5 | Dana tes per bulan (bagian dari pagu, khusus uji produk/materi baru) | 10–20% dari pagu [Low confidence: kebiasaan umum, bukan data bisnis ini] | Rp |
+| B1.6 | Kapasitas tes berjalan bersamaan | 2 tes | |
+| B1.7 | Batas rugi per tes (berhenti evaluasi bila belanja sudah sekian tanpa paid) | 2× target CPA (aturan PRD 17 no. 2) | |
+| B1.8 | Target CPA per produk utama | Isi per produk, atau "hitung dari margin" | |
+
+Catatan: angka Rp90 juta di PRD hanya contoh uji. Dashboard demo memakai angka sintetis.
+
+---
+
+## B2 · Pengguna dan peran
+
+Dibutuhkan untuk: Fase 2. Dasar: PRD 02. Satu orang boleh memegang beberapa peran. Akses berlaku per toko.
+
+| Peran | Bisa | Tidak bisa |
+|---|---|---|
+| Pemilik | Semua, termasuk integrasi, target, aktivasi alur, hapus data pelanggan | (semua perubahan sensitif dicatat + MFA) |
+| Marketing | Iklan, CPA, kontribusi produk, eksperimen, saran | Lihat identitas pelanggan, kas, kirim WA |
+| CS / CRM | Kontak yang ditugaskan, tugas, izin, draf alur (bila diberi) | Tandai lunas, ekspor massal, setujui draf sendiri |
+| Keuangan | Transaksi, refund, HPP, pencairan, biaya, rekonsiliasi Meta | Atur pengiriman, lihat token |
+| Pengamat | Ringkasan agregat | Data pribadi, perubahan, ekspor |
+
+| No | Pertanyaan | Keputusan MZ |
+|---|---|---|
+| B2.1 | Daftar orang + peran (tulis inisial atau jabatan, mis. "MZ: pemilik + marketing") | |
+| B2.2 | Siapa pemegang peran keuangan? Rekonsiliasi Meta memakai aturan empat mata: yang menginput dan yang meninjau harus orang berbeda | |
+| B2.3 | Siapa pemilik kedua / cadangan bila MZ tidak bisa akses (MFA hilang) | |
+| B2.4 | Ada pembatasan per produk atau per penanggung jawab untuk CS/marketing? | |
+| B2.5 | Perangkat MFA: aplikasi authenticator di HP masing-masing (wajib untuk pemilik dan keuangan) | Setuju / tidak |
+
+---
+
+## B3 · Katalog, HPP, refund, pencairan
+
+Dibutuhkan untuk: Fase 2 (laba operasional dan batas CPA benar). Dasar: PRD 13, 15, 27.
+
+| No | Pertanyaan | Usulan | Keputusan MZ |
+|---|---|---|---|
+| B3.1 | Daftar SKU aktif (nama produk Scalev + harga) | Ekspor dari Scalev, samarkan bila perlu | |
+| B3.2 | Bundel apa saja dan isinya | | |
+| B3.3 | HPP per produk. Produk digital boleh nol, tapi harus dikonfirmasi eksplisit, bukan dikosongkan | Isi angka atau tulis "0, dikonfirmasi" | |
+| B3.4 | Biaya variabel per order: fee payment gateway, fee Scalev, komisi, lain | Ambil dari laporan pencairan Scalev | |
+| B3.5 | Sumber data refund: dari Scalev atau dicatat manual oleh keuangan? | Scalev, dicatat pada tanggal refund dikonfirmasi | |
+| B3.6 | Sumber pencairan: rekening/payment gateway mana, seberapa sering | | |
+| B3.7 | Biaya operasional bulanan yang ikut dihitung laba (tim, tools, dll.) | Input manual bulanan oleh keuangan | |
+
+---
+
+## B4 · Masa simpan data pribadi
+
+Dibutuhkan untuk: Fase A3 (kode sudah jadi) dan Fase 2. Dasar: PRD 18, OPERASI 11. Diubah di Pengaturan → Retensi data pribadi (pemilik, MFA). Server menolak nilai di bawah batas bawah.
+
+| No | Jenis data | Usulan Agen K | Batas bawah | Keputusan MZ |
+|---|---|---|---|---|
+| B4.1 | Event webhook mentah (disamarkan, hash tetap) | 30 hari | 7 | |
+| B4.2 | Baris kotak masuk event selesai | 365 hari | 90 | |
+| B4.3 | Data live/SSE | 7 hari | 3 | |
+| B4.4 | Riwayat pesan WA selesai | 365 hari | 30 | |
+| B4.5 | Nomor telepon kontak tanpa aktivitas (dikosongkan, hash tetap) | 730 hari | 180 | |
+| B4.6 | Log audit | 730 hari | 365 | |
+| B4.7 | Berkas ekspor | 7 hari | 1 | |
+| B4.8 | Riwayat pekerjaan sistem | 30 hari | 7 | |
+| B4.9 | Riwayat alarm | 180 hari | 30 | |
+
+Tidak pernah dihapus: bukti izin (consent), daftar opt-out/STOP, order dan angka keuangan.
+
+Perlu dipertimbangkan sebelum setuju:
+- **B4.4 dan kirim ulang.** Menghapus riwayat pesan juga menghapus kunci anti-dobel. Bila satu alur bisa memicu pesan yang sama lagi lebih dari 365 hari kemudian (mis. pengingat tahunan), pesan itu bisa terkirim lagi. Saran: nilai B4.4 lebih panjang dari siklus alur terpanjang.
+- **Aspek hukum.** UU PDP (UU 27/2022) mewajibkan data pribadi disimpan selama diperlukan untuk tujuannya. Angka di atas usulan teknis, bukan nasihat hukum. This needs verification oleh pihak yang paham hukum bila bisnis butuh kepastian.
+- **Backup.** Backup lama tetap memuat data sampai backup itu kedaluwarsa. Masa simpan backup ikut B6.
+
+---
+
+## B5 · Kanal alarm dan penerima
+
+Dibutuhkan untuk: Fase A2 (kode sudah jadi, kanal luar masih terkunci). Dasar: PRD 18, OPERASI 5. Sampai diputuskan, alarm hanya tercatat di Pengaturan → Alarm ke pemilik.
+
+Alarm muncul bila: worker macet lebih dari 3 menit, antrean Scalev macet, data Meta terlambat lebih dari 60 menit, pesan WA macet, backup lebih tua dari 26 jam, atau henti darurat WooWa aktif.
+
+| No | Pertanyaan | Usulan | Keputusan MZ |
+|---|---|---|---|
+| B5.1 | Kanal: Telegram bot, email, atau keduanya | Telegram bot (notifikasi cepat ke HP, gratis). Email sebagai cadangan bila mau [Medium confidence: berdasarkan kemudahan setup, belum diuji ke penyedia] | |
+| B5.2 | Penerima (peran, bukan nomor): pemilik saja atau + teknisi | Pemilik + 1 cadangan dari B2.3 | |
+| B5.3 | Tingkat yang dikirim: kritis saja atau kritis + peringatan | Kritis saja | |
+| B5.4 | Jeda ulang alarm yang sama | 360 menit (6 jam) | |
+| B5.5 | Kirim tanda "pulih" saat masalah selesai | Ya | |
+| B5.6 | Jam tenang (mis. 22.00–06.00 WIB tidak dikirim kecuali kritis) | Tidak ada jam tenang di tahap awal | |
+| B5.7 | Batas umur backup sebelum alarm | 26 jam | |
+
+Setelah B5 diputuskan: MZ membuat bot Telegram atau akun email pengirim sendiri. Token dan ID chat dimasukkan langsung ke server staging sebagai rahasia (bukan lewat chat atau dokumen). Agen lalu membuka adaptor dan mengujinya di staging dengan akun uji.
+
+---
+
+## Setelah semua terisi
+
+1. Orchestrator menyalin keputusan ke STATUS.md dan konfigurasi seed staging (tanpa data pribadi).
+2. B4 dan B5 disimpan pemilik sendiri di Pengaturan saat staging hidup (Fase 1).
+3. B1–B3 diinput di Target, Produk dan Keuangan saat Fase 2.
