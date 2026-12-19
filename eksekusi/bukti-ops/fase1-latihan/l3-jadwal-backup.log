@@ -1,0 +1,91 @@
+
+=== 0. Siapkan tujuan 'luar VPS' (bucket dibuat oleh pemilik di penyedia nyata) dan mulai penjadwal
+jadwal latihan: tiap 90 dtk (produksi: BACKUP_AT_UTC=19:00 harian). Menunggu 3 putaran terjadwal...
+
+=== 1. Log penjadwal: putaran terjadwal, unggah, verifikasi tujuan, retensi
+  ops-backup: /backup/pending/ngajigaes_staging-20261219T050134Z.dump.age (884K, 0 dtk)
+  2026-12-19T05:01:34Z backup-offsite: backup lokal ngajigaes_staging-20261219T050134Z selesai 0 dtk
+  2026-12-19T05:01:34Z jadwal-backup: putaran GAGAL (kode 1)
+  2026-12-19T05:01:34Z jadwal-backup: putaran berikutnya dalam 90 dtk
+  ops-backup: /backup/pending/ngajigaes_staging-20261219T050304Z.dump.age (884K, 1 dtk)
+  2026-12-19T05:03:05Z backup-offsite: backup lokal ngajigaes_staging-20261219T050304Z selesai 1 dtk
+  2026-12-19T05:03:05Z jadwal-backup: putaran GAGAL (kode 1)
+  2026-12-19T05:03:05Z jadwal-backup: putaran berikutnya dalam 90 dtk
+  ops-backup: /backup/pending/ngajigaes_staging-20261219T050435Z.dump.age (884K, 0 dtk)
+  2026-12-19T05:04:35Z backup-offsite: backup lokal ngajigaes_staging-20261219T050435Z selesai 0 dtk
+  2026-12-19T05:04:35Z backup-offsite: unggah ke luar VPS 0 dtk
+  2026-12-19T05:04:35Z backup-offsite: verifikasi tujuan OK ngajigaes_staging-20261219T050134Z (sha256 8abd1d8224f444c3...)
+  2026-12-19T05:04:35Z backup-offsite: verifikasi tujuan OK ngajigaes_staging-20261219T050304Z (sha256 9974159e4226ca74...)
+  2026-12-19T05:04:36Z backup-offsite: verifikasi tujuan OK ngajigaes_staging-20261219T050435Z (sha256 7ebc0cb308890ee7...)
+  2026-12-19T05:04:36Z backup-offsite: retensi: hapus ngajigaes_staging-20261219T050304Z dari luar VPS
+  2026-12-19T05:04:36Z backup-offsite: retensi: hapus ngajigaes_staging-20261219T050134Z dari luar VPS
+  2026-12-19T05:04:36Z backup-offsite: selesai 1 dtk
+  2026-12-19T05:04:36Z jadwal-backup: putaran OK
+  2026-12-19T05:04:36Z jadwal-backup: putaran berikutnya dalam 90 dtk
+
+=== 2. Isi penyimpanan luar VPS (rclone ls) dan folder lokal (hanya yang sudah TERVERIFIKASI di luar VPS ada di /backup)
+-- luar VPS:
+2026/12/19 05:05:04 NOTICE: Config file "/home/ngajigaes/.config/rclone/rclone.conf" not found - using defaults
+       1794 ngajigaes_staging-20261219T050435Z.snapshot.json
+     904721 ngajigaes_staging-20261219T050435Z.dump.age
+        110 ngajigaes_staging-20261219T050435Z.sha256
+-- lokal /backup (dipantau alarm umur backup):
+  /backup:
+  total 2688
+  drwxr-xr-x 3 ngajigaes ngajigaes   4096 Dec 19 05:04 .
+  drwxr-xr-x 1 root      root        4096 Dec 19 05:05 ..
+  -rw------- 1 ngajigaes ngajigaes 904721 Dec 19 05:01 ngajigaes_staging-20261219T050134Z.dump.age
+  -rw-r--r-- 1 ngajigaes ngajigaes    110 Dec 19 05:01 ngajigaes_staging-20261219T050134Z.sha256
+  -rw-r--r-- 1 ngajigaes ngajigaes   1794 Dec 19 05:01 ngajigaes_staging-20261219T050134Z.snapshot.json
+  -rw------- 1 ngajigaes ngajigaes 904721 Dec 19 05:03 ngajigaes_staging-20261219T050304Z.dump.age
+  -rw-r--r-- 1 ngajigaes ngajigaes    110 Dec 19 05:03 ngajigaes_staging-20261219T050304Z.sha256
+  -rw-r--r-- 1 ngajigaes ngajigaes   1794 Dec 19 05:03 ngajigaes_staging-20261219T050304Z.snapshot.json
+  -rw------- 1 ngajigaes ngajigaes 904721 Dec 19 05:04 ngajigaes_staging-20261219T050435Z.dump.age
+  -rw-r--r-- 1 ngajigaes ngajigaes    110 Dec 19 05:04 ngajigaes_staging-20261219T050435Z.sha256
+  -rw-r--r-- 1 ngajigaes ngajigaes   1794 Dec 19 05:04 ngajigaes_staging-20261219T050435Z.snapshot.json
+  drwx------ 2 ngajigaes ngajigaes   4096 Dec 19 05:04 pending
+  
+  /backup/pending:
+  total 8
+  drwx------ 2 ngajigaes ngajigaes 4096 Dec 19 05:04 .
+  drwxr-xr-x 3 ngajigaes ngajigaes 4096 Dec 19 05:04 ..
+
+=== 3. Enkripsi: berkas terenkripsi age, tanpa teks dump mentah; kunci pribadi tidak ada di stack
+  header: age-encryption.org/v1
+
+  PGDMP muncul di berkas: 0
+  mencari 'AGE-SECRET-KEY' di env, volume backup dan kontainer backup/app/worker/db:
+    backup: 0 kecocokan
+    app: 0 kecocokan
+    worker: 0 kecocokan
+    db: 0 kecocokan
+  total kecocokan kunci pribadi di stack: 0 (harapan 0)
+
+=== 4. Alarm umur backup: worker membaca OPS_BACKUP_DIR (volume backup, read-only)
+-- ops:check dengan ambang bawaan 26 jam:
+  OK          [umum] backup: backup terakhir 0 jam lalu (batas 26 jam)
+-- ambang diperkecil (OPS_BACKUP_MAX_AGE_HOURS=0.005 = 18 dtk) agar terlihat alarm bunyi bila backup berhenti:
+  ALARM       [umum] backup: backup terakhir 0 jam lalu (batas 0.005 jam)
+
+=== 5. Kegagalan tujuan: penyimpanan luar VPS mati -> putaran GAGAL, tidak ada file baru 'terverifikasi' di /backup
+  2026/12/19 05:06:06 ERROR : S3 bucket ngajigaes-backup path staging: error reading destination root directory: operation error S3: ListObjects, https response error StatusCode: 0, RequestID: , HostID:
+  2026/12/19 05:06:06 ERROR : Attempt 2/3 failed with 1 errors and: operation error S3: ListObjects, https response error StatusCode: 0, RequestID: , HostID: , request send failed, Get "http://offsite:9
+  2026/12/19 05:06:06 ERROR : S3 bucket ngajigaes-backup path staging: error reading destination root directory: operation error S3: ListObjects, https response error StatusCode: 0, RequestID: , HostID:
+  2026/12/19 05:06:06 ERROR : Attempt 3/3 failed with 1 errors and: operation error S3: ListObjects, https response error StatusCode: 0, RequestID: , HostID: , request send failed, Get "http://offsite:9
+  2026-12-19T05:06:06Z jadwal-backup: putaran GAGAL (kode 1)
+  2026-12-19T05:06:06Z jadwal-backup: putaran berikutnya dalam 90 dtk
+  jumlah *.dump.age terverifikasi di /backup: sebelum=3 sesudah=3 (tidak bertambah); menunggu di /backup/pending:
+    ngajigaes_staging-20261219T050606Z.dump.age
+    ngajigaes_staging-20261219T050606Z.sha256
+    ngajigaes_staging-20261219T050606Z.snapshot.json
+-- penyimpanan hidup lagi; putaran berikutnya mengunggah semua yang menunggu di pending:
+  2026-12-19T05:07:37Z backup-offsite: verifikasi tujuan OK ngajigaes_staging-20261219T050606Z (sha256 841b667f0160bbac...)
+  2026-12-19T05:07:37Z backup-offsite: verifikasi tujuan OK ngajigaes_staging-20261219T050736Z (sha256 73fcca353ca86f3a...)
+  retensi: simpan 1, hapus 2
+  2026-12-19T05:07:37Z backup-offsite: retensi: hapus ngajigaes_staging-20261219T050606Z dari luar VPS
+  2026-12-19T05:07:37Z backup-offsite: retensi: hapus ngajigaes_staging-20261219T050435Z dari luar VPS
+  2026-12-19T05:07:37Z backup-offsite: selesai 1 dtk
+  2026-12-19T05:07:37Z jadwal-backup: putaran OK
+  2026-12-19T05:07:37Z jadwal-backup: putaran berikutnya dalam 90 dtk
+  isi pending sekarang: 0
+

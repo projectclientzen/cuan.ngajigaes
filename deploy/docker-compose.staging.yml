@@ -1,0 +1,167 @@
+# Staging NgajiGaes: PostgreSQL 16, web, tiga worker, proksi TLS, backup terjadwal ke penyimpanan di luar VPS.
+# APP_MODE=test (data sintetis), semua konektor, kirim WhatsApp dan alarm luar MATI. Bukan produksi.
+#
+# Selalu pakai --env-file (interpolasi) dan jangan commit env.staging / env.ops:
+#   docker compose --env-file env.staging -f docker-compose.staging.yml --profile nginx up -d
+# Proksi dipilih lewat profil: `--profile nginx` ATAU `--profile caddy` (jangan keduanya; sama-sama memakai 80/443).
+# Backup terjadwal: tambah `--profile ops`. Seed data uji (sekali): `--profile seed run --rm seed`.
+#
+# Jaringan:
+#   edge    proksi <-> web. Satu-satunya yang menerbitkan port ke host (80, 443).
+#   backend INTERNAL (tanpa jalur keluar): db, web, worker. PostgreSQL (5432) dan web (3100) tidak diterbitkan ke host.
+#   egress  jalur keluar. Hanya `backup` (ke penyimpanan luar VPS). Worker TIDAK ada di sini selama konektor mati;
+#           tambahkan `egress` ke worker hanya pada fase yang menyalakan konektor (RENCANA-AKTIVASI Fase 2) setelah izin pemilik.
+
+name: ngajigaes-staging
+
+x-hardening: &hardening
+  init: true
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+x-app-env: &app-env
+  env_file: [ "${NG_ENV_FILE:-./env.staging}" ]
+
+x-worker: &worker
+  <<: [*hardening, *app-env]
+  image: ngajigaes-worker:${NG_TAG:-staging}
+  build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+  networks: [backend]
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+  volumes:
+    # Hanya baca: worker utama memeriksa umur backup (OPS_BACKUP_DIR) untuk alarm.
+    - backup:/var/backups/ngajigaes:ro
+
+services:
+  db:
+    <<: *hardening
+    image: postgres:16-alpine
+    cap_drop: []            # entrypoint postgres perlu chown/gosu saat inisialisasi
+    security_opt: []
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ngajigaes}
+      POSTGRES_DB: ${POSTGRES_DB:-ngajigaes_staging}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di env.staging}
+    command: ["postgres", "-c", "max_connections=100", "-c", "log_min_duration_statement=2000", "-c", "log_timezone=UTC"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [backend]
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Sekali jalan setiap `up`: migrasi berurutan (checksum, advisory lock). Gagal = web dan worker tidak mulai.
+  migrate:
+    <<: *app-env
+    image: ngajigaes-worker:${NG_TAG:-staging}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+    init: true
+    restart: "no"
+    command: ["npm", "run", "db:migrate"]
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Data uji sintetis. Sandi diberikan lewat NG_SEED_PASSWORD saat dijalankan (tidak ditulis ke berkas). Menolak APP_MODE=live.
+  seed:
+    <<: *app-env
+    image: ngajigaes-worker:${NG_TAG:-staging}
+    profiles: [seed]
+    init: true
+    restart: "no"
+    command: ["sh", "-c", "test -n \"$$NG_SEED_PASSWORD\" || { echo 'isi NG_SEED_PASSWORD di baris perintah (NG_SEED_PASSWORD=... docker compose ... run --rm seed)'; exit 1; }; npm run db:seed:test"]
+    environment:
+      NG_SEED_PASSWORD: ${NG_SEED_PASSWORD:-}
+    networks: [backend]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  app:
+    <<: [*hardening, *app-env]
+    image: ngajigaes-web:${NG_TAG:-staging}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: web }
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes: ["nextcache:/srv/app/.next/cache"]
+    networks: [edge, backend]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # Tanpa `ports:`. Port 3100 hanya terlihat oleh proksi lewat jaringan edge.
+
+  worker:
+    <<: *worker
+    command: ["npm", "run", "worker"]
+    environment:
+      OPS_BACKUP_DIR: /var/backups/ngajigaes
+  worker-crm:
+    <<: *worker
+    command: ["npm", "run", "worker:crm"]
+  worker-woowa:
+    <<: *worker
+    command: ["npm", "run", "worker:woowa"]
+
+  proxy:
+    <<: *hardening
+    image: nginx:1.27-alpine
+    profiles: [nginx]
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE", "CHOWN", "SETGID", "SETUID", "DAC_OVERRIDE"]
+    environment:
+      STAGING_HOST: ${STAGING_HOST:?isi STAGING_HOST di env.staging}
+      NGINX_ENVSUBST_FILTER: STAGING_
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./nginx/staging.conf.template:/etc/nginx/templates/ngajigaes.conf.template:ro
+      - ./nginx/proxy-headers.conf:/etc/nginx/snippets/proxy-headers.conf:ro
+      - ${NG_CERT_DIR:-./certs}:/etc/nginx/certs:ro
+    networks: [edge]
+    depends_on:
+      app: { condition: service_healthy }
+
+  caddy:
+    <<: *hardening
+    image: caddy:2-alpine
+    profiles: [caddy]
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE"]
+    environment:
+      STAGING_HOST: ${STAGING_HOST:?isi STAGING_HOST di env.staging}
+    ports: ["80:80", "443:443"]
+    # Varian dengan sertifikat dari berkas: ganti ke ./caddy/Caddyfile.berkas dan pasang ${NG_CERT_DIR} di /certs.
+    volumes:
+      - ./caddy/${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ${NG_CERT_DIR:-./certs}:/certs:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    networks: [edge]
+    depends_on:
+      app: { condition: service_healthy }
+
+  # Backup terenkripsi terjadwal -> penyimpanan di luar VPS. Rahasia penyimpanan hanya di env.ops (tidak ada di web/worker).
+  backup:
+    <<: *hardening
+    image: ngajigaes-ops:${NG_TAG:-staging}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: ops }
+    profiles: [ops]
+    env_file: [ "${NG_ENV_FILE:-./env.staging}", "${NG_OPS_ENV_FILE:-./env.ops}" ]
+    command: ["/srv/deploy-scripts/jadwal-backup.sh"]
+    volumes: ["backup:/backup"]
+    networks: [backend, egress]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+networks:
+  edge: {}
+  backend: { internal: true }
+  egress: {}
+
+volumes:
+  pgdata: {}
+  nextcache: {}
+  backup: {}
+  caddydata: {}
+  caddyconfig: {}

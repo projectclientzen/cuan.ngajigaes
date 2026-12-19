@@ -1,0 +1,27 @@
+# Overlay HANYA untuk latihan lokal (fase 1, tahap L). Dipakai bersama docker-compose.staging.yml:
+#   docker compose --env-file $W/env.staging --env-file $W/env.ops -f docker-compose.staging.yml -f latihan/docker-compose.latihan.yml ...
+# Tidak dipakai di VPS nyata. Penyimpanan "luar VPS" ditiru oleh kontainer terpisah (`rclone serve s3`) di jaringan egress, dengan
+# volume sendiri yang tidak dipasang di layanan lain selain lewat protokol S3. (MinIO tidak bisa ditarik di lingkungan ini:
+# quay.io diblokir dan minio/minio tidak ada lagi di Docker Hub.)
+services:
+  offsite:
+    image: rclone/rclone:1.68
+    profiles: [ops]
+    restart: unless-stopped
+    command: ["serve", "s3", "/data", "--addr", ":9000", "--auth-key", "${RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID},${RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY}"]
+    volumes: ["offsite:/data"]
+    networks: [egress]
+  backup:
+    depends_on:
+      offsite: { condition: service_started }
+  # Kontainer dalam jaringan edge (uji beban) memanggil proksi lewat nama domain staging.
+  proxy:
+    networks:
+      edge:
+        aliases: ["${STAGING_HOST}"]
+  caddy:
+    networks:
+      edge:
+        aliases: ["${STAGING_HOST}"]
+volumes:
+  offsite: {}

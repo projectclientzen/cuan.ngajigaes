@@ -1,0 +1,78 @@
+
+=== L2(c) cookie Secure, HSTS, port tidak terbuka
+--- Set-Cookie dan HSTS pada login (nilai sesi disamarkan):
+HTTP/2 200 
+set-cookie: ng_session=<disamarkan>; Path=/; Expires=Sat, 19 Dec 2026 16:52:36 GMT; Max-Age=43140; Secure; HttpOnly; SameSite=lax
+strict-transport-security: max-age=31536000
+--- HSTS pada halaman biasa, SSE dan 404:
+/masuk             HTTP/2 200  | strict-transport-security: max-age=31536000
+/api/v1/events     HTTP/2 401  | strict-transport-security: max-age=31536000
+/tidak-ada         HTTP/2 404  | strict-transport-security: max-age=31536000
+--- http:80 dialihkan ke https:
+HTTP/1.1 301 Moved Permanently
+Location: https://staging.contoh.test/masuk
+--- Host tak dikenal ditolak:
+kode=000
+  (kode=000 dan kegagalan handshake = ssl_reject_handshake aktif untuk SNI selain staging)
+--- port yang diterbitkan compose (hanya proksi):
+app: 
+db: 
+migrate: 
+proxy: 0.0.0.0:80->80 0.0.0.0:443->443 
+worker: 
+worker-crm: 
+worker-woowa: 
+--- port TCP yang mendengarkan di host (/proc/net/tcp; dari stack ini hanya 80 dan 443 yang diharapkan):
+--- sambungan ke alamat host (192.0.2.2) dan loopback; harapan: 80/443 terbuka, 3100 dan 5432 DITOLAK:
+  127.0.0.1:80 TERBUKA
+  127.0.0.1:443 TERBUKA
+  127.0.0.1:3100 ditolak/tertutup
+  127.0.0.1:5432 ditolak/tertutup
+  192.0.2.2:80 TERBUKA
+  192.0.2.2:443 TERBUKA
+  192.0.2.2:3100 ditolak/tertutup
+  192.0.2.2:5432 ditolak/tertutup
+--- dari kontainer di jaringan Docker LAIN (bukan jaringan compose): nama layanan tidak dikenal dan IP db/app tidak terjangkau:
+  db:5432 -> ditolak: ENOTFOUND
+  app:3100 -> ditolak: ENOTFOUND
+  172.18.0.2:5432 -> timeout (tertutup)
+  172.19.0.2:3100 -> timeout (tertutup)
+--- jaringan backend internal: worker tidak punya jalur keluar (gagal keluar = benar):
+  tidak terjangkau: EAI_AGAIN
+--- docker network inspect (backend internal?):
+  internal=true
+
+=== L2(b) X-Forwarded-For ditimpa proksi (nginx): 26 login gagal dengan nama berbeda dan XFF palsu berbeda
+tiap permintaan: login tak ada ke-N, X-Forwarded-For: palsu (10.99.N.N, 203.0.113.N). Batas per alamat klien = 20 gagal.
+via proksi   : 1:401 2:401 3:401 4:401 5:401 6:401 7:401 8:401 9:401 10:401 11:401 12:401 13:401 14:401 15:401 16:401 17:401 18:401 19:401 20:401 21:429 22:429 23:429 24:429 25:429 26:429
+(harapan: 401 untuk 1-20, lalu 429 mulai ke-21 karena alamat nyata sama; XFF palsu tidak membuat alamat 'baru')
+kontrol: langsung ke aplikasi (tanpa proksi) dari jaringan edge, XFF palsu berbeda tiap permintaan
+langsung ke app: 1:401 2:401 3:401 4:401 5:401 6:401 7:401 8:401 9:401 10:401 11:401 12:401 13:401 14:401 15:401 16:401 17:401 18:401 19:401 20:401 21:401 22:401 23:401 24:401 25:401 26:401
+(harapan: 401 untuk semuanya, tidak pernah 429: aplikasi mempercayai XFF yang dikirim klien)
+--- header respons SSE:
+HTTP/2 200 
+server: nginx
+date: Sat, 19 Dec 2026 04:53:44 GMT
+content-type: text/event-stream; charset=utf-8
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch
+cache-control: no-store, no-transform
+strict-transport-security: max-age=31536000
+x-accel-buffering: no
+
+
+=== L2(a) SSE lewat nginx: event hello seketika, heartbeat tanpa berkelompok (waktu relatif terhadap permintaan, detik)
+   0.019  retry: 3000
+   0.022  id: 11
+   0.024  event: hello
+   0.027  data: {"store_id":"store-demo","revision":11,"heartbeat_ms":15000,"server_time":"2026-12-19T11:53:47+07:00"}
+   0.030  
+  15.031  event: heartbeat
+  15.034  data: {"revision":11,"server_time":"2026-12-19T11:54:02+07:00"}
+  15.037  
+  30.034  event: heartbeat
+  30.037  data: {"revision":11,"server_time":"2026-12-19T11:54:17+07:00"}
+  30.040  
+  45.042  event: heartbeat
+  45.045  data: {"revision":11,"server_time":"2026-12-19T11:54:32+07:00"}
+  45.047  
+--- selisih antar-heartbeat:

@@ -1,0 +1,24 @@
+[Unit]
+Description=NgajiGaes worker WooWa (pengendali pengiriman; menolak kirim selama WOOWA_SEND_ENABLED=false)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=ngajigaes
+WorkingDirectory=/srv/ngajigaes/current/app
+EnvironmentFile=/etc/ngajigaes/env
+ExecStart=/usr/bin/npm run worker:woowa
+Restart=always
+RestartSec=5
+# Worker aman dihentikan: pekerjaan yang sudah diklaim dikembalikan ke antrean (OPERASI bagian 2).
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/ngajigaes/current/app/.next/cache
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

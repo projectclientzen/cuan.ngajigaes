@@ -1,0 +1,33 @@
+# Varian Caddyfile dengan sertifikat dari berkas (latihan lokal atau sertifikat sendiri). Selebihnya sama dengan Caddyfile.
+# Variabel dari lingkungan: STAGING_HOST. Tanpa Docker: ganti "app:3100" menjadi "127.0.0.1:3100".
+# Catatan: Caddy tidak punya pembatas laju bawaan (butuh plugin); batas webhook di nginx tidak ada padanannya di sini.
+{
+  # Tanpa trusted_proxies: Caddy MENIMPA X-Forwarded-For dengan alamat sambungan nyata (perilaku yang dibutuhkan aplikasi).
+  servers {
+    protocols h1 h2
+  }
+}
+
+{$STAGING_HOST} {
+  tls /certs/fullchain.pem /certs/privkey.pem
+  header Strict-Transport-Security "max-age=31536000"
+  header -Server
+  request_body {
+    max_size 512KB
+  }
+
+  # SSE: kirim setiap potongan segera (flush_interval -1), tidak ada kompresi (blok `encode` tidak dipakai).
+  @sse path /api/v1/events
+  handle @sse {
+    reverse_proxy app:3100 {
+      flush_interval -1
+      transport http {
+        read_timeout 1h
+      }
+    }
+  }
+
+  handle {
+    reverse_proxy app:3100
+  }
+}

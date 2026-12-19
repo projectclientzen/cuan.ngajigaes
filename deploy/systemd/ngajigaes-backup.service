@@ -1,0 +1,18 @@
+[Unit]
+Description=NgajiGaes backup terenkripsi (age) ke penyimpanan di luar VPS
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ngajigaes
+WorkingDirectory=/srv/ngajigaes/current/app
+EnvironmentFile=/etc/ngajigaes/env
+EnvironmentFile=/etc/ngajigaes/env.ops
+Environment=APP_DIR=/srv/ngajigaes/current/app BACKUP_DIR=/var/backups/ngajigaes
+ExecStart=/srv/ngajigaes/current/deploy/scripts/backup-offsite.sh
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=/var/backups/ngajigaes
