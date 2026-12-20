@@ -1,0 +1,56 @@
+# Override compose KHUSUS VPS — dipakai BERSAMA docker-compose.staging.yml (jangan menggantikannya).
+# Menambahkan: (1) terbitkan app hanya ke loopback untuk server block nginx host,
+# (2) batas CPU/RAM agar staging tidak bisa menghabiskan VPS, (3) tuning PostgreSQL.
+#
+# Cara pakai:
+#   docker compose --env-file env.staging \
+#     -f docker-compose.staging.yml -f docker-compose.vps-override.yml \
+#     --profile ops up -d
+#
+# Catatan: file ini TIDAK menaikkan proksi compose (tanpa `--profile nginx`).
+# Port 80/443 tetap milik nginx host; app hanya terbuka di 127.0.0.1:<loopback>,
+# lalu diteruskan oleh server block nginx host (deploy/nginx/host-staging.conf.example).
+
+services:
+  db:
+    # Tuning PostgreSQL (RAM dialokasikan ke db = 3 GB):
+    #   shared_buffers       ~25% dari 3 GB = 768 MB
+    #   effective_cache_size 2 GB (perkiraan cache OS + shared_buffers)
+    #   work_mem             8 MB (sedang; cukup untuk agregasi laporan tanpa meledak saat banyak koneksi)
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=768MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - log_min_duration_statement=2000
+      - -c
+      - log_timezone=UTC
+    cpus: "3"
+    mem_limit: 3g
+
+  app:
+    # Hanya loopback. Port kontainer tetap 3100; server block nginx host memanggil 127.0.0.1:3120.
+    ports:
+      - "127.0.0.1:3120:3100"
+    cpus: "1.5"
+    mem_limit: 1g
+
+  worker:
+    cpus: "0.5"
+    mem_limit: 512m
+
+  worker-crm:
+    cpus: "0.5"
+    mem_limit: 512m
+
+  worker-woowa:
+    cpus: "0.5"
+    mem_limit: 512m

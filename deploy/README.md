@@ -169,8 +169,9 @@ Ulangi uji beban di staging VPS (100.000 order, 10 pengguna, p95 API ≤ 3 dtk) 
 ## Catatan kapasitas dan batas
 
 - `internal: true` pada jaringan `backend`: worker tidak punya jalur keluar. Saat Fase 2 menyalakan konektor, tambahkan jaringan `egress` ke worker yang butuh (Meta, Scalev, WooWa) **setelah izin tertulis pemilik**.
-- Compose tidak memasang batas CPU/RAM. Pada VPS kecil tambahkan `mem_limit` per layanan setelah mengukur.
-- PostgreSQL memakai pengaturan bawaan (`shared_buffers=128MB`). Setel setelah uji beban di VPS.
+- Compose utama tidak memasang batas CPU/RAM. Untuk VPS bersama (yang dipakai situs produksi lain), pakai override `docker-compose.vps-override.yml` yang menetapkan: db 3 CPU / 3 GB, app 1,5 CPU / 1 GB, worker 0,5 CPU / 512 MB, dan menerbitkan app hanya ke loopback `127.0.0.1:3120`.
+- PostgreSQL memakai pengaturan default (`shared_buffers=128MB`). Override VPS menaikkannya: `shared_buffers=768MB`, `effective_cache_size=2GB`, `work_mem=8MB`, `maintenance_work_mem=128MB` (untuk db yang dibatasi 3 GB).
+- Karena port 80/443 milik nginx host yang melayani situs produksi lain, proksi staging **tidak** boleh naik di kedua port itu. Server block nginx host ada di `nginx/host-staging.conf.example` (meneruskan 443 → `127.0.0.1:3120`; SSE tanpa buffering, XFF ditimpa `$remote_addr`, HSTS satu sumber) — **jangan diaktifkan** sampai pemilik memberi subdomain dan menyetujui `nginx -t` + reload.
 - Satu proses web Node melayani semua permintaan (catatan [bukti-perf](../eksekusi/bukti-perf/README.md)).
 - Aplikasi mendengarkan `0.0.0.0:3100` **di dalam jaringan kontainer** (agar proksi di kontainer lain bisa menjangkau); pagar pengaman adalah tidak adanya `ports:` dan firewall. Pada pemasangan tanpa Docker aplikasi tetap hanya di `127.0.0.1:3100`.
 - Nginx: `add_header` dan `proxy_set_header` tidak diwarisi ke `location` yang mendefinisikan sendiri. Itulah sebabnya header proksi ada di `nginx/proxy-headers.conf` yang di-include di setiap location, dan HSTS diulang di location SSE (snippet awal di OPERASI.md kehilangan keduanya pada `/api/v1/events`).
