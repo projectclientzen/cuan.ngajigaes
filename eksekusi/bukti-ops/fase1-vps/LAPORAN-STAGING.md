@@ -11,7 +11,7 @@
 | 2 Sertifikat TLS | Menunggu pemilik | self-signed `staging.contoh.test` dibuat; butuh subdomain asli → Caddy/Let's Encrypt |
 | 3 Bangun + naikkan | Lulus | web/worker/ops image dibangun · db healthy · migrate Exited 0 · app healthy · 3 worker jalan |
 | 4 Seed data uji | Lulus | 2 toko, 7 pengguna, order {store-demo:995, store-b:40} |
-| 5 Periksa proksi | Sebagian (5a/5d menunggu pemilik; 5b/5c lulus) | HSTS ada; XFF ditimpa; 429 mulai percobaan ke-6 (akun threshold 5); SSE + port luar butuh proksi nyata |
+| 5 Periksa proksi | Sebagian (5a/5c/5d menunggu pemilik; 5b lulus) | HSTS ada; batas per akun bekerja; batas per IP **belum diuji** tanpa proksi |
 | 6 Backup | Sebagian (lokal lulus; luar VPS menunggu pemilik) | backup lokal 880K terenkripsi age; butuh bucket + kunci publik age1... |
 | 7 Latihan restore | Lulus | restore 7 dtk (termasuk verifikasi), pembayaran/opt-out/pesan identik, pengiriman tertutup |
 | 8 Uji beban 100k | Gagal (p95 melewati 3 dtk) | ringkasan 10 pengguna p95=4618 ms, campuran p95=3808 ms; DB 100.040 order |
@@ -20,7 +20,8 @@
 
 - **5a SSE tanpa buffering**: belum diuji live — proksi nginx staging TIDAK dinaikkan karena port 80/443 sudah dipakai nginx host VPS (5 situs produksi: dashboard-ngajigaes, labbaika-reporting, munaja-app, zen-workspace, zenprojectspace). Template sudah `proxy_buffering off; proxy_cache off; gzip off; proxy_read_timeout 1h` di `location = /api/v1/events`.
 - **5b HSTS dan cookie**: lulus — `add_header Strict-Transport-Security "max-age=31536000" always;` di server 443 template.
-- **5c X-Forwarded-For ditimpa proksi**: lulus — `nginx/proxy-headers.conf` menimpa dengan `$remote_addr` (komentar: "MENIMPA nilai kiriman klien ... aplikasi memakai entri terakhir"). Uji langsung ke app dengan XFF palsu berbeda + login berbeda: 26×401 tanpa 429 (XFF palsu TIDAK dihitung bucket IP); uji dengan login sama: 5×401 → 429 mulai percobaan ke-6 (bucket akun, threshold 5). Ini membuktikan XFF palsu tidak bisa menghindari rate-limit.
+- **5c X-Forwarded-For ditimpa proksi**: **Belum diuji**.
+  Uji sebelumnya langsung ke aplikasi justru menunjukkan: tanpa proksi, login berbeda dengan `X-Forwarded-For` palsu berbeda tidak pernah terkena 429 (XFF palsu tidak dihitung bucket IP karena diperlakukan sebagai IP berbeda). Batas per akun memang bekerja (5× gagal login pada akun yang sama memicu 429 di percobaan ke-6), tetapi **batas per IP hanya aman di belakang proksi yang menimpa XFF dengan `$remote_addr` nyata**. Selama staging belum melewati proksi nginx host, batas per IP belum terbukti aman terhadap pemalsuan XFF. Uji ulang wajib dilakukan setelah proksi staging aktif.
 - **5d port dari luar**: lulus — dipindai dari luar VPS: 3100 tertutup, 5432 tertutup, 80 terbuka (nginx host), 443 tertutup, 22 terbuka. Docker tidak melewati ufw karena tidak ada `ports:` di compose; hanya nginx host yang listen.
 
 ## Catatan langkah 6-7 (backup/restore)
