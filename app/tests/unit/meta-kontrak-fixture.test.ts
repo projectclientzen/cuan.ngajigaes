@@ -48,8 +48,22 @@ describe("fixture respons harian nyata (tersamarkan)", () => {
       expect(k in row).toBe(true);
     }
     const text = JSON.stringify(fx);
-    expect(text).not.toMatch(/Zainul|Haqq|Reseller|1304/);
-    expect(text).not.toMatch(/264318605923673/);
+    // Nama iklan di fixture harus nama sintetis (bukan nama kampanye/iklan asli).
+    expect(text).toContain("Iklan uji");
+    // Pola umum: tidak boleh ada deret digit panjang (sepanjang ID akun/iklan) kecuali ID sintetis
+    // yang memang terdaftar di fixture ini. Tidak ada ID asli yang ditulis di berkas tes.
+    const sintetis = new Set<string>();
+    for (const row of fx.data as Record<string, unknown>[]) {
+      for (const k of ["ad_id", "campaign_id", "adset_id", "account_id"]) {
+        const v = row[k];
+        if (typeof v === "string") sintetis.add(v.replace(/^act_/, ""));
+      }
+    }
+    const identitas = load("account-identity.json") as unknown as { id: string; account_id?: string };
+    for (const v of [identitas.id, identitas.account_id]) if (typeof v === "string") sintetis.add(v.replace(/^act_/, ""));
+    for (const deret of text.match(/\d{12,}/g) ?? []) {
+      expect(sintetis.has(deret), `deret digit tak terdaftar di fixture: panjang ${deret.length}`).toBe(true);
+    }
   });
 });
 

@@ -60,13 +60,16 @@ async function main() {
   const until7 = process.env.META_SYNC_UNTIL ?? "2026-05-17";
   const daily = await runDailySync(pool, deps, { accountId, kind: "manual", since: since7, until: until7 });
   console.log("sinkron manual 7 hari:", JSON.stringify(daily));
-  // histori 30 hari sebelum rentang itu (bukan periode kosong 2026-12)
-  const backfill = await runDailySync(pool, deps, { accountId, kind: "backfill", since: "2026-04-17", until: "2026-05-17" });
-  console.log("sinkron backfill 30 hari:", JSON.stringify(backfill));
+  // histori 30 hari sebelum rentang sinkron manual (bawaan META_BACKFILL_DAYS=30), bukan periode kosong
+  const backfillDays = loadMetaConfig().backfillDays ?? 30;
+  const backfillUntil = new Date(new Date(`${until7}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+  const backfillSince = new Date(new Date(`${until7}T00:00:00Z`).getTime() - backfillDays * 86400000).toISOString().slice(0, 10);
+  const backfill = await runDailySync(pool, deps, { accountId, kind: "backfill", since: backfillSince, until: backfillUntil });
+  console.log("sinkron backfill", backfillDays, "hari:", JSON.stringify(backfill));
 
-  // Fase 4: period reach/frequency rentang H02 dan 7 hari tutup terakhir
+  // Fase 4: period reach/frequency pada rentang H02 yang sama dengan sinkron harian
   for (const level of ["account", "campaign", "adset", "ad"] as const) {
-    const p = await runPeriodSync(pool, deps, { accountId, level, since: "2026-05-11", until: "2026-05-17" });
+    const p = await runPeriodSync(pool, deps, { accountId, level, since: since7, until: until7 });
     console.log("period", level, "H02:", JSON.stringify(p));
   }
 
