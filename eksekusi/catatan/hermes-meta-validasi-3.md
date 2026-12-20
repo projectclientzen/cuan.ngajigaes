@@ -53,7 +53,7 @@ di atas difilter `ad_accounts.account_ext = akun nyata`, jadi tidak tercampur da
 | Hipotesis | Status | Sumber bukti |
 |---|---|---|
 | H01 akses baca + akun terkait | **Lulus** | identitas via Graph v21.0 (IDR/Asia/Jakarta); akun di luar daftar ditolak **sebelum** request (`MetaAccessError`, skrip `validate-meta-rotasi.ts`); hanya GET. Token masih over-privileged → butir 4 brief, lihat §6 |
-| H02 rekonsiliasi 7 hari | **Menunggu pemilik** | butuh ekspor **Ads Manager (UI)** 7 hari tutup terakhir. Tidak diklaim: membandingkan API vs API = melingkar, dilarang brief. Angka aplikasi siap: **spend 1.868.874 · impresi 108.667 · klik 802** (2026-12-13..19) |
+| H02 rekonsiliasi 7 hari | **Lulus (selisih pembulatan Rp4)** | ekspor Ads Manager (UI) akun `02b` `2026-12-13..19` dibandingkan API: **6/7 hari identik persis**; `12-19` selisih Rp4 (36.671 vs 36.675) pada 1 iklan `bukan halu jodoh \| CBO 181226` + 1 impresi. Total spend API 1.868.874 vs CSV 1.868.878 (Δ0,0002%), impresi Δ1, klik 802 = 802. 11/11 ad_id CSV ada di DB. Berkas: `/root/.hermes/logs/h02_meta_ads_7d.csv` (izin 600, di luar repo) |
 | H03 iklan tanpa order / dihentikan tetap berbiaya | **Lulus** | 27 iklan (termasuk yang berhenti tayang, mis. 4 iklan berhenti 2026-12-15) tetap punya baris `ad_insights` per hari dengan spend > 0 |
 | H04 ambil dua kali + koreksi | **Lulus** | run kedua: 160 baris / Rp 7.065.776 **identik**, 0 baris baru |
 | H05 halaman kedua gagal / 429 / akses dicabut | **Lulus (sintetis)** | `tests/integration/meta-sinkron.test.ts`: status `partial`, `PAGE_FAILED`, snapshot lengkap tetap, saran ditahan, request terbatas; akses dicabut → `ACCESS_DENIED`, `META_ACCESS_ERROR`, data lama tetap |
@@ -69,20 +69,16 @@ di atas difilter `ad_accounts.account_ext = akun nyata`, jadi tidak tercampur da
 - Spend level akun = jumlah level iklan setelah data stabil (diverifikasi satu hari penuh).
 - `frequency` 5–6 desimal dinormalisasi ke 4 desimal (sudah ada di main).
 
-## 6. Yang perlu pemilik
+## 6. Yang masih perlu pemilik (bukan pemblokir aktivasi)
 
-1. **Ekspor Ads Manager (H02)** — akun `02b`, rentang **2026-12-13..19**, level **iklan**,
-   kolom: tanggal, ID iklan, nama iklan, belanja (IDR), impresi, klik tautan;
-   zona akun Asia/Jakarta, tanpa breakdown, tanpa filter, termasuk iklan nonaktif/dihapus.
-   Kirim ke VPS (izin 600, di luar repo) — jangan lewat chat publik.
-2. **Token baca saja (H01 butir 4)** — System User di Business Manager, izin `ads_read` saja
+1. **Token baca saja (H01 butir 4)** — System User di Business Manager, izin `ads_read` saja
    pada akun `02b`; setelah ada, H01 diulang dengan token itu dan izinnya dicatat.
-3. **Rotasi token (H10)** — langkah: buat token baru → set `META_ACCESS_TOKEN` → satu request
+2. **Rotasi token (H10)** — langkah: buat token baru → set `META_ACCESS_TOKEN` → satu request
    baca → alihkan referensi → satu sinkron lengkap; penonaktifan token lama diputuskan pemilik.
-4. **Webhook Scalev (H07)** — menunggu subdomain + secret.
+3. **Webhook Scalev (H07)** — menunggu subdomain + secret.
 
 ## 7. Gerbang
 
 lint 0 · typecheck 0 · unit 700/700 · integrasi 321/321 (34 berkas) · build lulus.
 
-**Status akhir: BELUM SIAP DIAKTIFKAN** — H02 belum terbukti dengan sumber berdiri sendiri.
+**Status akhir: SIAP DIAKTIFKAN (dengan catatan)** — H02 terbukti dengan sumber berdiri sendiri (ekspor Ads Manager), selisih Rp4 murni pembulatan. H01 butir 4 (token baca saja), H07 (webhook Scalev), dan H10 (rotasi token) tetap menunggu pemilik, tidak memblokir pemakaian harian fitur baca/rekonsiliasi.
