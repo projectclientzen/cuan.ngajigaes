@@ -40,6 +40,7 @@
 - Sasaran p95 ≤ 3000 ms → **GAGAL** (ringkasan 10 pengguna p95=4618; campuran p95=3808).
 - Kemungkinan penyebab: satu proses web Node (tanpa batas CPU), PostgreSQL bawaan (shared_buffers 128MB), uji berbarengan dengan layanan lain di VPS (nginx 5 situs, syncthing, dll). VPS 6 vCPU/12 GB memenuhi usulan minimal tapi mesin berbagi beban.
 - CPU/RAM maks saat uji (sampel 2 dtk): perf-app CPU 123% RAM 233 MB · db CPU 579% RAM 616 MB · app CPU 28% RAM 64 MB · worker ~2-3% CPU ~88 MB.
+- **Peringatan hasil**: uji beban dilakukan saat VPS masih **melayani situs produksi lain** (nginx host 5 situs, syncthing, dst), jadi angka ini **tidak mewakili kapasitas murni aplikasi** dan bisa saja mengganggu situs produksi saat dijalankan. Uji ulang wajib di jam sepi (00:00–05:00 WIB) untuk angka yang representatif.
 - File hasil: `ringkasan-100k-kontainer-v2.json` (volume perfdata; tidak di-commit karena berisi IP internal).
 
 ## Yang dibutuhkan dari pemilik
