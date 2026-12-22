@@ -64,7 +64,7 @@ R-21, R-25, R-26 diperbaiki. Baru: R-27 (Sedang, STOP hilang bila field pengirim
 
 Izin orchestrator untuk templat nginx di `deploy/nginx/`. `access_log off` saja tidak cukup: penolakan `limit_req`, upstream mati dan isi besar mencatat baris permintaan di error log, jadi ditambah `error_log /var/log/nginx/error.log crit` pada lokasi itu (galat upstream untuk jalur ini tidak lagi tercatat di nginx; aplikasi dan jalur lain tidak berubah). Uji: `nginx -t` dan permintaan nyata terhadap `nginx:stable` dengan upstream tiruan, untuk kedua templat: 0 baris bertoken, satu header HSTS, `X-Forwarded-For` tetap ditimpa, webhook Scalev tetap tercatat. Caddy (`caddy:2`, tidak diubah): 1 baris bertoken saat upstream mati.
 
-Susulan (izin orchestrator): `deploy/caddy/Caddyfile` menyaring `request>uri` di log bawaan. Uji `caddy:2` (validate, teruskan utuh, isi besar, upstream putus/mati, respons terpotong, huruf besar, query): 5 baris bertoken menjadi 0, URI rute lain tetap utuh. `Caddyfile.berkas` di luar izin, belum diubah.
+Susulan (izin orchestrator): `deploy/caddy/Caddyfile` menyaring `request>uri` di log bawaan. Uji `caddy:2` (validate, teruskan utuh, isi besar, upstream putus/mati, respons terpotong, huruf besar, query): 5 baris bertoken menjadi 0, URI rute lain tetap utuh. `Caddyfile.berkas` disamakan sesudahnya (izin tambahan): kini bedanya dengan `Caddyfile` hanya komentar judul dan baris `tls`; batas isi dan log diuji dengan `caddy:2`, hasil sama.
 
 ## Batas ukuran isi proksi (temuan Agen Y)
 
