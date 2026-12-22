@@ -1,5 +1,5 @@
 {
-  "tanggal": "2026-12-22T18:47:07.139Z",
+  "tanggal": "2026-12-22T19:26:22.963Z",
   "lingkungan": {
     "node": "v22.24.0",
     "cpu": 4,
@@ -19,24 +19,24 @@
       "skenario": "ringkasan, 1 pengguna (dasar)",
       "pengguna": 1,
       "permintaan": 30,
-      "durasi_dtk": 1.4,
-      "rps": 20.8,
+      "durasi_dtk": 1.8,
+      "rps": 16.6,
       "n": 30,
       "errors": 0,
-      "p50": 48,
-      "p95": 63,
-      "p99": 66,
-      "max": 66,
-      "mean": 48,
+      "p50": 61,
+      "p95": 74,
+      "p99": 76,
+      "max": 76,
+      "mean": 60,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 30,
           "errors": 0,
-          "p50": 48,
-          "p95": 63,
-          "p99": 66,
-          "max": 66,
-          "mean": 48
+          "p50": 61,
+          "p95": 74,
+          "p99": 76,
+          "max": 76,
+          "mean": 60
         }
       }
     },
@@ -44,24 +44,24 @@
       "skenario": "ringkasan",
       "pengguna": 10,
       "permintaan": 300,
-      "durasi_dtk": 5.2,
-      "rps": 58.2,
+      "durasi_dtk": 6.7,
+      "rps": 45.1,
       "n": 300,
       "errors": 0,
-      "p50": 168,
-      "p95": 213,
-      "p99": 267,
-      "max": 284,
-      "mean": 169,
+      "p50": 225,
+      "p95": 265,
+      "p99": 275,
+      "max": 291,
+      "mean": 220,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 300,
           "errors": 0,
-          "p50": 168,
-          "p95": 213,
-          "p99": 267,
-          "max": 284,
-          "mean": 169
+          "p50": 225,
+          "p95": 265,
+          "p99": 275,
+          "max": 291,
+          "mean": 220
         }
       }
     },
@@ -69,60 +69,60 @@
       "skenario": "campuran",
       "pengguna": 10,
       "permintaan": 300,
-      "durasi_dtk": 5.6,
-      "rps": 53.4,
+      "durasi_dtk": 6.3,
+      "rps": 47.4,
       "n": 300,
       "errors": 0,
-      "p50": 176,
-      "p95": 267,
-      "p99": 320,
-      "max": 342,
-      "mean": 182,
+      "p50": 206,
+      "p95": 306,
+      "p99": 363,
+      "max": 373,
+      "mean": 209,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 60,
           "errors": 0,
-          "p50": 179,
-          "p95": 242,
-          "p99": 320,
-          "max": 320,
-          "mean": 186
+          "p50": 217,
+          "p95": 294,
+          "p99": 317,
+          "max": 317,
+          "mean": 219
         },
         "/api/v1/ads/insights": {
           "n": 60,
           "errors": 0,
-          "p50": 202,
-          "p95": 283,
-          "p99": 342,
-          "max": 342,
-          "mean": 206
+          "p50": 225,
+          "p95": 353,
+          "p99": 373,
+          "max": 373,
+          "mean": 239
         },
         "/api/v1/orders": {
           "n": 60,
           "errors": 0,
-          "p50": 119,
-          "p95": 162,
-          "p99": 168,
-          "max": 168,
-          "mean": 122
+          "p50": 128,
+          "p95": 191,
+          "p99": 209,
+          "max": 209,
+          "mean": 134
         },
         "/api/v1/finance": {
           "n": 60,
           "errors": 0,
-          "p50": 212,
-          "p95": 297,
-          "p99": 327,
-          "max": 327,
-          "mean": 225
+          "p50": 247,
+          "p95": 337,
+          "p99": 363,
+          "max": 363,
+          "mean": 248
         },
         "/api/v1/ads/suggestions": {
           "n": 60,
           "errors": 0,
-          "p50": 170,
-          "p95": 244,
-          "p99": 255,
-          "max": 255,
-          "mean": 174
+          "p50": 194,
+          "p95": 276,
+          "p99": 306,
+          "max": 306,
+          "mean": 205
         }
       }
     },
@@ -130,177 +130,177 @@
       "skenario": "ringkasan + tulisan tiap 500 ms",
       "pengguna": 10,
       "permintaan": 300,
-      "durasi_dtk": 25.5,
-      "rps": 11.8,
+      "durasi_dtk": 31.3,
+      "rps": 9.6,
       "n": 300,
       "errors": 0,
-      "p50": 791,
-      "p95": 1392,
-      "p99": 1553,
-      "max": 1710,
-      "mean": 838,
+      "p50": 916,
+      "p95": 1451,
+      "p99": 2081,
+      "max": 2104,
+      "mean": 1031,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 300,
           "errors": 0,
-          "p50": 791,
-          "p95": 1392,
-          "p99": 1553,
-          "max": 1710,
-          "mean": 838
+          "p50": 916,
+          "p95": 1451,
+          "p99": 2081,
+          "max": 2104,
+          "mean": 1031
         }
       },
-      "tulisan": 51
+      "tulisan": 63
     },
     {
       "skenario": "campuran + tulisan tiap 500 ms",
       "pengguna": 10,
       "permintaan": 300,
-      "durasi_dtk": 32,
-      "rps": 9.4,
+      "durasi_dtk": 40.6,
+      "rps": 7.4,
       "n": 300,
       "errors": 0,
-      "p50": 981,
-      "p95": 1681,
-      "p99": 1929,
-      "max": 1985,
-      "mean": 1019,
+      "p50": 1278,
+      "p95": 1888,
+      "p99": 1960,
+      "max": 2081,
+      "mean": 1311,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 60,
           "errors": 0,
-          "p50": 1050,
-          "p95": 1782,
-          "p99": 1901,
-          "max": 1901,
-          "mean": 1184
+          "p50": 1284,
+          "p95": 1905,
+          "p99": 1941,
+          "max": 1941,
+          "mean": 1380
         },
         "/api/v1/ads/insights": {
           "n": 60,
           "errors": 0,
-          "p50": 946,
-          "p95": 1549,
-          "p99": 1696,
-          "max": 1696,
-          "mean": 932
+          "p50": 1184,
+          "p95": 1737,
+          "p99": 2081,
+          "max": 2081,
+          "mean": 1244
         },
         "/api/v1/orders": {
           "n": 60,
           "errors": 0,
-          "p50": 881,
-          "p95": 1238,
-          "p99": 1466,
-          "max": 1466,
-          "mean": 882
+          "p50": 1088,
+          "p95": 1627,
+          "p99": 1755,
+          "max": 1755,
+          "mean": 1146
         },
         "/api/v1/finance": {
           "n": 60,
           "errors": 0,
-          "p50": 1064,
-          "p95": 1929,
-          "p99": 1985,
-          "max": 1985,
-          "mean": 1065
+          "p50": 1452,
+          "p95": 1940,
+          "p99": 1973,
+          "max": 1973,
+          "mean": 1431
         },
         "/api/v1/ads/suggestions": {
           "n": 60,
           "errors": 0,
-          "p50": 970,
-          "p95": 1518,
-          "p99": 1819,
-          "max": 1819,
-          "mean": 1033
+          "p50": 1369,
+          "p95": 1855,
+          "p99": 1940,
+          "max": 1940,
+          "mean": 1352
         }
       },
-      "tulisan": 64
+      "tulisan": 81
     },
     {
       "skenario": "ringkasan + tulisan tiap 100 ms",
       "pengguna": 10,
       "permintaan": 300,
-      "durasi_dtk": 40.1,
-      "rps": 7.5,
+      "durasi_dtk": 46.4,
+      "rps": 6.5,
       "n": 300,
       "errors": 0,
-      "p50": 1281,
-      "p95": 2067,
-      "p99": 2119,
-      "max": 2123,
-      "mean": 1308,
+      "p50": 1433,
+      "p95": 2074,
+      "p99": 2387,
+      "max": 2460,
+      "mean": 1491,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 300,
           "errors": 0,
-          "p50": 1281,
-          "p95": 2067,
-          "p99": 2119,
-          "max": 2123,
-          "mean": 1308
+          "p50": 1433,
+          "p95": 2074,
+          "p99": 2387,
+          "max": 2460,
+          "mean": 1491
         }
       },
-      "tulisan": 384
+      "tulisan": 441
     },
     {
       "skenario": "campuran + tulisan tiap 100 ms",
       "pengguna": 10,
       "permintaan": 300,
-      "durasi_dtk": 42.8,
-      "rps": 7,
+      "durasi_dtk": 46,
+      "rps": 6.5,
       "n": 300,
       "errors": 0,
-      "p50": 1377,
-      "p95": 1992,
-      "p99": 2204,
-      "max": 2350,
-      "mean": 1368,
+      "p50": 1464,
+      "p95": 2197,
+      "p99": 2418,
+      "max": 2497,
+      "mean": 1480,
       "per_endpoint": {
         "/api/v1/overview": {
           "n": 60,
           "errors": 0,
-          "p50": 1500,
-          "p95": 2201,
-          "p99": 2350,
-          "max": 2350,
-          "mean": 1546
+          "p50": 1616,
+          "p95": 2418,
+          "p99": 2497,
+          "max": 2497,
+          "mean": 1718
         },
         "/api/v1/ads/insights": {
           "n": 60,
           "errors": 0,
-          "p50": 1367,
-          "p95": 1888,
-          "p99": 1996,
-          "max": 1996,
-          "mean": 1358
+          "p50": 1503,
+          "p95": 2050,
+          "p99": 2073,
+          "max": 2073,
+          "mean": 1497
         },
         "/api/v1/orders": {
           "n": 60,
           "errors": 0,
-          "p50": 842,
-          "p95": 1291,
-          "p99": 1386,
-          "max": 1386,
-          "mean": 882
+          "p50": 1057,
+          "p95": 1260,
+          "p99": 1420,
+          "max": 1420,
+          "mean": 1025
         },
         "/api/v1/finance": {
           "n": 60,
           "errors": 0,
-          "p50": 1718,
-          "p95": 2127,
-          "p99": 2204,
-          "max": 2204,
-          "mean": 1700
+          "p50": 1793,
+          "p95": 2213,
+          "p99": 2387,
+          "max": 2387,
+          "mean": 1740
         },
         "/api/v1/ads/suggestions": {
           "n": 60,
           "errors": 0,
-          "p50": 1252,
-          "p95": 1992,
-          "p99": 2053,
-          "max": 2053,
-          "mean": 1353
+          "p50": 1421,
+          "p95": 1764,
+          "p99": 2164,
+          "max": 2164,
+          "mean": 1422
         }
       },
-      "tulisan": 405
+      "tulisan": 428
     }
   ]
 }

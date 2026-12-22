@@ -6,17 +6,17 @@ Branch `agen/performa-tulis` dari `c1b90b7`. Lokal, data simulasi 100.000 order,
 
 ## Hasil
 
-Kode lama = `main-g5fjx8` 8626ecb, kode baru = cabang ini sesudah digabung dengannya. 3 run berselang-seling per sisi, `NG_RATE_FACTOR=1000`; p50/p95/maks adalah median 3 run.
+Kode lama = `main-g5fjx8` 1ce7404, kode baru = cabang ini (tahap 1 dan 2) sesudah digabung dengannya. 3 run berselang-seling per sisi, `NG_RATE_FACTOR=1000`; p50/p95/maks adalah median 3 run.
 
 | Skenario (10 pengguna kecuali disebut) | sebelum p50 / p95 / maks ms | sesudah p50 / p95 / maks ms | p95 sesudah, tiap run | galat |
 |---|---|---|---|---|
-| ringkasan, 1 pengguna (dasar) | 57 / **68** / 71 | 48 / **65** / 66 | 65, 63, 65 | 0 |
-| ringkasan | 223 / **268** / 307 | 173 / **246** / 289 | 246, 213, 250 | 0 |
-| campuran | 223 / **310** / 371 | 176 / **265** / 340 | 265, 267, 243 | 0 |
-| ringkasan + tulisan tiap 500 ms | 1123 / **2729** / 3584 | 791 / **1303** / 1592 | 1000, 1392, 1303 | 0 |
-| campuran + tulisan tiap 500 ms | 1315 / **2720** / 4524 | 1015 / **1618** / 1965 | 1495, 1681, 1618 | 0 |
-| ringkasan + tulisan tiap 100 ms | 4902 / **8264** / 10607 | 1357 / **2031** / 2534 | 2031, 2067, 1978 | 0 |
-| campuran + tulisan tiap 100 ms | 4364 / **9316** / 12372 | 1404 / **2218** / 2570 | 2218, 1992, 2313 | 0 |
+| ringkasan, 1 pengguna (dasar) | 62 / **73** / 76 | 56 / **74** / 76 | 66, 74, 78 | 0 |
+| ringkasan | 254 / **307** / 362 | 208 / **256** / 291 | 246, 265, 256 | 0 |
+| campuran | 247 / **342** / 449 | 185 / **265** / 321 | 265, 306, 264 | 0 |
+| ringkasan + tulisan tiap 500 ms | 1162 / **2510** / 3426 | 916 / **1484** / 1855 | 1484, 1451, 1746 | 0 |
+| campuran + tulisan tiap 500 ms | 1418 / **3609** / 5037 | 1192 / **1888** / 2081 | 1924, 1888, 1660 | 0 |
+| ringkasan + tulisan tiap 100 ms | 6240 / **10099** / 12722 | 1433 / **2099** / 2460 | 2109, 2074, 2099 | 0 |
+| campuran + tulisan tiap 100 ms | 5525 / **11112** / 13983 | 1464 / **2109** / 2497 | 2061, 2197, 2109 | 0 |
 
 Berkas mentah: `eksekusi/bukti-perf/ringkasan-100k-agenZ-{before,after}{1,2,3}.json`.
 
