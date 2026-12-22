@@ -61,6 +61,8 @@ language sql security definer set search_path = public, pg_temp as $$
   on conflict (store_id, day) do update set dirty_gen = agg_days.dirty_gen + 1, mark_xid = excluded.mark_xid
    where agg_days.mark_xid is distinct from excluded.mark_xid
 $$;
+-- Hanya dipanggil trigger di bawah (berjalan sebagai pemilik skema).
+revoke execute on function ng_agg_mark(uuid, date) from public;
 
 create function ng_agg_orders_mark() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
