@@ -2,6 +2,7 @@
 // event nyata (lihat KONTRAK.md); semua pemetaan ada di berkas ini agar mudah diganti.
 // Pesan galat tidak memuat nilai payload.
 import { PayloadInvalidError } from "./errors";
+import { allocateProportional } from "../../domain/finance";
 import type {
   Envelope, EventClass, OrderSnapshot, OrderStatus, PaymentRowStatus, PaymentStatus, RefundStatus, SnapshotItem, SnapshotPayment, SnapshotRefund,
 } from "./types";
@@ -25,10 +26,27 @@ export function parseRupiah(v: unknown, field: string): number | null {
   if (v === undefined || v === null || v === "") return null;
   let n: number;
   if (typeof v === "number") n = v;
-  else if (typeof v === "string" && /^\d+(\.0+)?$/.test(v.trim())) n = Number(v.trim());
-  else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah bulat.`);
+  else if (typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v.trim())) {
+    // Scalev nyata: teks uang selalu desimal titik 1-2 digit ("98000.00"). Tiga+ digit
+    // setelah titik ("150.000") = pemisah ribuan → ambigu, tolak.
+    if (/^\d{1,3}(\.\d{3})+$/.test(v.trim())) throw new PayloadInvalidError(`Nilai ${field} ambigu (pemisah ribuan?).`);
+    n = Number(v.trim());
+  } else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah bulat.`);
   if (!Number.isSafeInteger(n) || n < 0) throw new PayloadInvalidError(`Nilai ${field} bukan rupiah bulat tak negatif.`);
   return n;
+}
+
+/** Rupiah dalam satuan sen; menerima desimal (mis. "20674.70"). null bila kosong. */
+function parseSen(v: unknown, field: string): number | null {
+  if (v === undefined || v === null || v === "") return null;
+  let sen: number;
+  if (typeof v === "number") sen = Math.round(v * 100);
+  else if (typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v.trim())) {
+    if (/^\d{1,3}(\.\d{3})+$/.test(v.trim())) throw new PayloadInvalidError(`Nilai ${field} ambigu (pemisah ribuan?).`);
+    sen = Math.round(Number(v.trim()) * 100);
+  } else throw new PayloadInvalidError(`Nilai ${field} bukan rupiah.`);
+  if (!Number.isSafeInteger(sen) || sen < 0) throw new PayloadInvalidError(`Nilai ${field} bukan rupiah tak negatif.`);
+  return sen;
 }
 
 function str(v: unknown, field: string, required = false): string | null {
@@ -101,10 +119,46 @@ function mapItems(v: unknown): SnapshotItem[] | null {
   });
 }
 
+/**
+ * Bentuk `orderlines` Scalev NYATA (respons GET /v3/orders/{id}, diverifikasi 2026-12-19):
+ * { id, quantity, variant, product_name, variant_sku, variant_price, discount, discount_code_discount, ... }.
+ * Bentuk ini TIDAK sama dengan kontrak sintetis (`items`/`variant_id`/`net`); lihat KONTRAK.
+ *  - line      = orderlines[].id
+ *  - variantId = orderlines[].variant (angka, dipetakan ke product_map.external_variant_id)
+ *  - qty       = quantity
+ *  - net       = variant_price − discount − discount_code_discount (dibulatkan; lihat normalisasi di bawah).
+ *                `discount` bisa berdesimal (mis. 20674.70) → dihitung dalam satuan sen agar tidak meleset.
+ */
+function mapOrderlines(v: unknown): SnapshotItem[] | null {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v)) throw new PayloadInvalidError("Bidang orderlines bukan larik.");
+  const seen = new Set<string>();
+  return v.map((x, i) => {
+    if (!isObj(x)) throw new PayloadInvalidError(`Orderline ${i} bukan objek.`);
+    const line = str(x.id, `orderlines[${i}].id`, true)!;
+    if (seen.has(line)) throw new PayloadInvalidError("ID baris item ganda.");
+    seen.add(line);
+    const qty = typeof x.quantity === "number" ? x.quantity : Number(x.quantity);
+    if (!Number.isInteger(qty) || qty <= 0) throw new PayloadInvalidError(`Jumlah orderline ${i} tidak valid.`);
+    const price = parseSen(x.variant_price, `orderlines[${i}].variant_price`);
+    if (price === null) throw new PayloadInvalidError(`Nilai orderline ${i} wajib ada.`);
+    const disc = parseSen(x.discount, `orderlines[${i}].discount`) ?? 0;
+    const discCode = parseSen(x.discount_code_discount, `orderlines[${i}].discount_code_discount`) ?? 0;
+    const netSen = price - disc - discCode;
+    if (netSen < 0) throw new PayloadInvalidError(`Nilai bersih orderline ${i} negatif.`);
+    const net = Math.round(netSen / 100);
+    return { line, variantId: str(x.variant, `orderlines[${i}].variant`), qty, net };
+  });
+}
+
 function mapPayment(v: unknown, orderPaidAt: Date | null): SnapshotPayment | null {
   if (v === undefined || v === null) return null;
   if (!isObj(v)) throw new PayloadInvalidError("Bidang payment bukan objek.");
-  const status = ROW_STATUS[String(v.status ?? "").toLowerCase()] ?? "pending";
+  // Status tak dikenal TIDAK diam-diam jadi "pending": ditolak agar order terkarantina, bukan
+  // salah tercatat belum bayar. (temuan Fase 0: status refund/baris pembayaran berbahaya di-pending).
+  const rawStatus = v.status;
+  const status = rawStatus === null || rawStatus === undefined || rawStatus === "" ? "pending" : ROW_STATUS[String(rawStatus).toLowerCase()];
+  if (!status) throw new PayloadInvalidError("Status pembayaran tidak dikenal.");
   return {
     externalId: str(v.id, "payment.id", true)!,
     amount: parseRupiah(v.amount, "payment.amount") ?? 0,
@@ -120,6 +174,9 @@ function mapRefund(v: unknown): SnapshotRefund | null {
   if (!isObj(v)) throw new PayloadInvalidError("Bidang refund bukan objek.");
   const amount = parseRupiah(v.amount, "refund.amount");
   if (amount === null || amount <= 0) throw new PayloadInvalidError("Nilai refund wajib positif.");
+  const rawStatus = v.status;
+  const status = rawStatus === null || rawStatus === undefined || rawStatus === "" ? "pending" : REFUND_STATUS[String(rawStatus).toLowerCase()];
+  if (!status) throw new PayloadInvalidError("Status refund tidak dikenal.");
   const linesRaw = v.lines;
   if (linesRaw !== undefined && !Array.isArray(linesRaw)) throw new PayloadInvalidError("Bidang refund.lines bukan larik.");
   const lines = (linesRaw ?? []).map((x: unknown, i: number) => {
@@ -131,7 +188,7 @@ function mapRefund(v: unknown): SnapshotRefund | null {
   return {
     externalRef: str(v.id, "refund.id", true)!,
     amount,
-    status: REFUND_STATUS[String(v.status ?? "pending").toLowerCase()] ?? "pending",
+    status,
     confirmedAt: parseTime(v.confirmed_at, "refund.confirmed_at"),
     evidenceRef: str(v.evidence, "refund.evidence"),
     paymentExternalId: str(v.payment_id, "refund.payment_id"),
@@ -147,13 +204,13 @@ function mapRefund(v: unknown): SnapshotRefund | null {
 export function normalizeOrderData(data: Obj, opts: { kind?: string; occurredAt?: Date | null } = {}): OrderSnapshot {
   const externalId = str(data.order_id, "order_id", true)!;
   let paymentStatus = mapPaymentStatus(data.payment_status);
-  let orderStatus = mapOrderStatus(data.order_status);
+  let orderStatus = mapOrderStatus(data.order_status ?? data.status);
   const kind = opts.kind;
   if (kind === "payment.received") paymentStatus ??= "paid";
   if (kind === "payment.failed") paymentStatus ??= "failed";
   if (kind === "order.deleted") orderStatus = "deleted";
 
-  let paidAt = parseTime(data.paid_at, "paid_at");
+  let paidAt = parseTime(data.paid_at, "paid_at") ?? parseTime(data.paid_time, "paid_time");
   const payment0 = isObj(data.payment) ? data.payment : null;
   paidAt ??= payment0 ? parseTime(payment0.paid_at, "payment.paid_at") : null;
   if (!paidAt && kind === "payment.received" && paymentStatus === "paid") paidAt = opts.occurredAt ?? null;
@@ -166,27 +223,40 @@ export function normalizeOrderData(data: Obj, opts: { kind?: string; occurredAt?
     if (cid) customer = { externalId: cid, name: str(customerRaw.name, "customer.name") ?? "Pelanggan" };
   }
 
-  const items = mapItems(data.items);
-  const goodsNet = parseRupiah(data.goods_net, "goods_net");
-  if (items && goodsNet !== null && items.reduce((a, i) => a + i.net, 0) !== goodsNet) {
+  const items = mapItems(data.items) ?? mapOrderlines(data.orderlines);
+  // Scalev nyata: `gross_revenue` = `net_revenue` + `other_income` (mis. "Biaya Payment (QRIS)").
+  // Omzet barang yang dipakai dashboard = net_revenue. `invoice_total` = gross_revenue.
+  const goodsNet = parseRupiah(data.goods_net, "goods_net") ?? parseRupiah(data.net_revenue, "net_revenue") ?? parseRupiah(data.gross_revenue, "gross_revenue");
+  const invoiceTotal = parseRupiah(data.invoice_total, "invoice_total") ?? parseRupiah(data.gross_revenue, "gross_revenue");
+  // Scalev nyata: gross_revenue sudah termasuk pengurangan unique_code_discount (kode unik QRIS/VA).
+  // Jadi jumlah item bisa lebih besar dari goods_net bila unique_code_discount>0.
+  const uniqueDiscount = parseRupiah(data.unique_code_discount, "unique_code_discount") ?? 0;
+  if (items && goodsNet !== null && items.reduce((a, i) => a + i.net, 0) - uniqueDiscount !== goodsNet) {
     throw new PayloadInvalidError("Jumlah nilai item tidak sama dengan goods_net.");
+  }
+  // DB mewajibkan sum(line_net) == goods_net (trigger ng_check_order_items_total). Alokasikan
+  // unique_code_discount secara proporsional ke item agar jumlahnya tetap goods_net.
+  let itemsFinal: SnapshotItem[] | null = items;
+  if (items && uniqueDiscount > 0) {
+    const alloc = allocateProportional(uniqueDiscount, items.map((i, idx) => ({ key: idx, weight: i.net })));
+    itemsFinal = items.map((i, idx) => ({ ...i, net: i.net - (alloc.get(idx) ?? 0) }));
   }
 
   const snap: OrderSnapshot = {
     externalId,
-    orderedAt: parseTime(data.created_at, "created_at"),
+    orderedAt: parseTime(data.created_at, "created_at") ?? parseTime(data.draft_time, "draft_time"),
     orderStatus,
     paymentStatus,
     paidAt,
-    settledAt: parseTime(data.settled_at, "settled_at") ?? (payment0 ? parseTime(payment0.settled_at, "payment.settled_at") : null),
+    settledAt: parseTime(data.settled_at, "settled_at") ?? (payment0 ? parseTime(payment0.settled_at, "payment.settled_at") : null) ?? parseTime(data.settled_time, "settled_time"),
     goodsNet,
-    invoiceTotal: parseRupiah(data.invoice_total, "invoice_total"),
+    invoiceTotal,
     payRef: str(data.pay_ref, "pay_ref"),
     customer,
-    items,
+    items: itemsFinal,
     payment: mapPayment(data.payment, paidAt),
     refund: mapRefund(data.refund),
-    updatedAt: parseTime(data.updated_at, "updated_at"),
+    updatedAt: parseTime(data.updated_at, "updated_at") ?? parseTime(data.last_updated_at, "last_updated_at"),
   };
   // payment.status memberi petunjuk status order bila order tidak melaporkannya
   if (snap.paymentStatus === null && snap.payment && ["paid", "settled", "failed", "expired"].includes(snap.payment.status)) snap.paymentStatus = snap.payment.status;

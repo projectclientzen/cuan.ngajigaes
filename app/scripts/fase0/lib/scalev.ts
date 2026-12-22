@@ -65,7 +65,10 @@ const BIDANG_ENVELOPE: Bidang[] = [
 ];
 const BIDANG_DAFTAR: Bidang[] = [
   { jalur: "order_id", tipe: "teks", wajib: true },
-  { jalur: "updated_at", tipe: "waktu", wajib: true },
+  // Kontrak NYATA (diverifikasi 2026-12-19): daftar order memakai `last_updated_at`, bukan `updated_at`.
+  // `updated_at` tetap diterima sebagai cadangan bila Scalev mengubahnya.
+  { jalur: "last_updated_at", tipe: "waktu", wajib: true },
+  { jalur: "updated_at", tipe: "waktu" },
   { jalur: "payment_status", tipe: "teks" },
 ];
 
@@ -161,11 +164,14 @@ function periksaBidang(k: Konteks, data: unknown, daftar: Bidang[], awalan: stri
 }
 
 function periksaStatus(k: Konteks, data: unknown, awalan = ""): void {
-  const aturan: { jalur: string; peta: Record<string, string>; diamDiam: boolean }[] = [
-    { jalur: "payment_status", peta: PAYMENT_STATUS, diamDiam: false },
-    { jalur: "order_status", peta: ORDER_STATUS, diamDiam: false },
-    { jalur: "payment.status", peta: ROW_STATUS, diamDiam: true },
-    { jalur: "refund.status", peta: REFUND_STATUS, diamDiam: true },
+  // Semua status tak dikenal kini DITANDAI, bukan diam-diam jadi pending:
+  //  - payment_status/order_status → "unknown" (order ditahan, saran tidak keluar)
+  //  - payment.status/refund.status → adaptor menolak (PayloadInvalidError → karantina)
+  const aturan: { jalur: string; peta: Record<string, string>; karantina: boolean }[] = [
+    { jalur: "payment_status", peta: PAYMENT_STATUS, karantina: false },
+    { jalur: "order_status", peta: ORDER_STATUS, karantina: false },
+    { jalur: "payment.status", peta: ROW_STATUS, karantina: true },
+    { jalur: "refund.status", peta: REFUND_STATUS, karantina: true },
   ];
   for (const a of aturan) {
     const v = ambil(data, a.jalur);
@@ -178,8 +184,8 @@ function periksaStatus(k: Konteks, data: unknown, awalan = ""): void {
       k.p.gagal(
         "STATUS_TAK_DIKENAL",
         k.berkas,
-        a.diamDiam
-          ? `${awalan}${a.jalur}="${s}" tidak ada di pemetaan; adaptor DIAM-DIAM menganggapnya "pending" (berbahaya untuk refund/pembayaran)`
+        a.karantina
+          ? `${awalan}${a.jalur}="${s}" tidak ada di pemetaan; adaptor menolak payload (karantina), bukan memetakan ke "pending"`
           : `${awalan}${a.jalur}="${s}" tidak ada di pemetaan; adaptor menjadikannya "unknown" dan menahan saran`,
       );
     }
@@ -320,9 +326,12 @@ export function cocokkanScalev(sampelList: Sampel[], opsi: OpsiScalev = {}): Lap
     } else if (jenis === "api_order") {
       apiOrderN++;
       const body = s.body;
-      const data = isObj(body) && isObj(body.data) ? body.data : isObj(body) ? body : null;
-      if (!data) { p.gagal("API_BENTUK", s.berkas, "respons order bukan objek"); continue; }
-      if (!(isObj(body) && isObj(body.data))) p.gagal("API_BENTUK", s.berkas, 'klien baca mengharapkan { "data": { ...order } }; respons ini tidak dibungkus "data" sehingga getOrder akan mengembalikan null');
+      // Kontrak NYATA (diverifikasi 2026-12-19): GET /v3/orders/{id} mengembalikan order di ROOT,
+      // tanpa amplop `data`. Klien baca menerima keduanya, jadi sampel root tidak dianggap gagal.
+      const berbungkus = isObj(body) && isObj(body.data);
+      const data = berbungkus ? (body as { data: unknown }).data : isObj(body) ? body : null;
+      if (!isObj(data)) { p.gagal("API_BENTUK", s.berkas, "respons order bukan objek"); continue; }
+      if (!berbungkus) p.info("API_TANPA_AMPLOP", s.berkas, 'order dikembalikan di root tanpa "data" — ini kontrak nyata (klien baca sudah menanganinya)');
       periksaBidang(k, data, BIDANG_ORDER, "data.");
       periksaStatus(k, data, "data.");
       periksaMataUang(k, data);
@@ -343,7 +352,7 @@ export function cocokkanScalev(sampelList: Sampel[], opsi: OpsiScalev = {}): Lap
       }
       body.data.forEach((row, i) => {
         periksaBidang(k, row, BIDANG_DAFTAR, `data[${i}].`);
-        const t = ambil(row, "updated_at");
+        const t = ambil(row, "last_updated_at") ?? ambil(row, "updated_at");
         if (typeof t !== "string" || !RE_ZONA.test(t) || Number.isNaN(new Date(t).getTime())) daftarWaktu = false;
         for (const x of Object.keys(isObj(row) ? row : {})) if (!BIDANG_DAFTAR.some((b) => b.jalur === x)) p.info("BIDANG_TAMBAHAN", s.berkas, `data[].${x} ada di daftar tetapi tidak dibaca adaptor`);
       });
