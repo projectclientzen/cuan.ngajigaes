@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, Ban, Plus, ShieldAlert, X } from "lucide-react";
+import { ArrowLeft, Ban, MessageCircle, Plus, ShieldAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { MANUAL_STAGES, stageAllowed } from "@/domain/pipeline/config";
 import { Button, Dialog, EmptyState, Notice, Panel, Skeleton, StatusBadge, useToast } from "@/components/ui";
 import { fmtDateTime, rp } from "@/domain/format";
 import { useApi } from "@/features/api";
@@ -12,9 +13,7 @@ import { mutate, type MutationError } from "@/features/crm/mutate";
 import { LoadError } from "@/features/ui";
 import type { ContactDetail, CrmOptions, DealRow } from "@/types/crm";
 
-const MANUAL = ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "kandidat", "siap_ditawari", "ditawari", "berminat", "hilang"];
-
-export function ContactDetailView({ id, canWrite, canPrivacy = false }: { id: string; canWrite: boolean; canPrivacy?: boolean }) {
+export function ContactDetailView({ id, canWrite, canPrivacy = false, canDemo = false }: { id: string; canWrite: boolean; canPrivacy?: boolean; canDemo?: boolean }) {
   const { data, error, loading, reload } = useApi<ContactDetail>(`/api/v1/contacts/${id}`, { revalidateOn: ["contact", "order", "payment", "pipeline"] });
   const toast = useToast();
   const [stop, setStop] = useState(false);
@@ -62,6 +61,16 @@ export function ContactDetailView({ id, canWrite, canPrivacy = false }: { id: st
     try {
       await mutate(`/api/v1/tasks/${taskId}`, "PATCH", { status: "done" });
       toast.show("Tugas ditandai selesai");
+      reload();
+    } catch (e) {
+      toast.show((e as Error).message);
+    }
+  }
+
+  async function simulateReply() {
+    try {
+      await mutate("/api/v1/demo/crm", "POST", { action: "reply", contact_id: id });
+      toast.show("Balasan disimulasikan. Tugas Balas pelanggan ada di daftar tugas.");
       reload();
     } catch (e) {
       toast.show((e as Error).message);
@@ -218,6 +227,13 @@ export function ContactDetailView({ id, canWrite, canPrivacy = false }: { id: st
               <div style={{ marginTop: 12 }}>
                 <Button tone="danger" icon={<Ban size={16} aria-hidden="true" />} disabled={revoked} onClick={() => setStop(true)}>
                   {revoked ? "Pesan sudah dihentikan" : "Hentikan pesan"}
+                </Button>
+              </div>
+            ) : null}
+            {canDemo ? (
+              <div style={{ marginTop: 8 }}>
+                <Button icon={<MessageCircle size={16} aria-hidden="true" />} onClick={() => void simulateReply()}>
+                  Simulasikan balasan WA
                 </Button>
               </div>
             ) : null}
@@ -511,7 +527,8 @@ function TaskDialog({ id, open, onClose, onDone }: { id: string; open: boolean; 
 }
 
 function StageDialog({ deal, onClose, onDone }: { deal: DealRow; onClose: () => void; onDone: () => void }) {
-  const [stage, setStage] = useState(MANUAL.find((s) => s !== deal.stage) ?? "prospek");
+  const choices = MANUAL_STAGES.filter((s) => s !== deal.stage && stageAllowed(deal.kind, s));
+  const [stage, setStage] = useState<string>(choices[0] ?? "hilang");
   const [reason, setReason] = useState("");
   const [loss, setLoss] = useState("");
   const [busy, setBusy] = useState(false);
@@ -537,7 +554,7 @@ function StageDialog({ deal, onClose, onDone }: { deal: DealRow; onClose: () => 
         <label className={styles.field}>
           Tahap baru
           <select value={stage} onChange={(e) => setStage(e.target.value)}>
-            {MANUAL.filter((s) => s !== deal.stage).map((s) => (
+            {choices.map((s) => (
               <option key={s} value={s}>
                 {STAGE_LABEL[s]}
               </option>

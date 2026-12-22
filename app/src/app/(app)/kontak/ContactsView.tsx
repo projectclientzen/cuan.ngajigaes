@@ -1,14 +1,15 @@
 "use client";
 
-import { ListChecks } from "lucide-react";
+import { ListChecks, Upload } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, DataTable, EmptyState, Pager, SearchInput, StatusBadge, Tabs, pageWindow, type Column } from "@/components/ui";
 import { rp } from "@/domain/format";
 import { useApi } from "@/features/api";
 import { CONSENT_LABEL, consentTone } from "@/features/crm/labels";
 import styles from "@/features/crm/crm.module.css";
+import { TagImportDialog } from "@/features/crm/TagImportDialog";
 import { LoadError } from "@/features/ui";
 import { useStoredQuery } from "@/features/useStoredQuery";
 import type { ContactList, ContactRow } from "@/types/crm";
@@ -48,7 +49,8 @@ const columns: Column<ContactRow>[] = [
   },
 ];
 
-export function ContactsView() {
+export function ContactsView({ canWrite }: { canWrite: boolean }) {
+  const [importing, setImporting] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -94,9 +96,16 @@ export function ContactsView() {
         title="Kontak"
         sub="Riwayat pelanggan, kepemilikan produk dan izin komunikasi"
         actions={
-          <Button variant="primary" href="/tugas" icon={<ListChecks size={16} aria-hidden="true" />}>
-            Tugas CS
-          </Button>
+          <>
+            {canWrite ? (
+              <Button icon={<Upload size={16} aria-hidden="true" />} onClick={() => setImporting(true)}>
+                Impor tag
+              </Button>
+            ) : null}
+            <Button variant="primary" href="/tugas" icon={<ListChecks size={16} aria-hidden="true" />}>
+              Tugas CS
+            </Button>
+          </>
         }
       />
       <div className={styles.toolbar}>
@@ -139,6 +148,7 @@ export function ContactsView() {
           ) : null}
         </>
       )}
+      {canWrite ? <TagImportDialog open={importing} onClose={() => setImporting(false)} onApplied={reload} /> : null}
     </>
   );
 }

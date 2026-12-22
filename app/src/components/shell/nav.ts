@@ -8,6 +8,7 @@ import {
   Target,
   Users,
   Wallet,
+  Network,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
@@ -40,6 +41,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { key: "kontak", href: "/kontak", label: "Kontak", icon: Users },
       { key: "pipeline", href: "/pipeline", label: "Pipeline CRM", icon: Workflow },
+      { key: "peta", href: "/peta-produk", label: "Peta Produk", icon: Network },
       { key: "broadcast", href: "/broadcast", label: "Broadcast", icon: Send },
     ],
   },
