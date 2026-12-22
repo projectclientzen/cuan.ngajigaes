@@ -36,12 +36,14 @@ export interface FlowMessageInput {
   offerProductId: string | null;
   mode: "simulation" | "production";
   now: Date;
+  /** Alur after-sales: tunduk pada jeda balasan pelanggan dan batas frekuensi hanya menunda. */
+  afterSales?: boolean;
 }
 
 /** Antrekan pesan dari blok pesan alur. Kunci dedup per token dan langkah: perpindahan yang diulang tidak menggandakan pesan. */
 export async function enqueueFlowMessage(tx: Queryable, m: FlowMessageInput): Promise<boolean> {
   const dest = await destKeyOfContact(tx, m.contactId);
-  const ctx = { dealId: m.dealId, stepKey: m.stepKey, ...(m.orderId ? { orderId: m.orderId } : {}), ...(m.intentId ? { intentId: m.intentId } : {}), ...(m.offerProductId ? { offerProductId: m.offerProductId } : {}) };
+  const ctx = { dealId: m.dealId, stepKey: m.stepKey, ...(m.orderId ? { orderId: m.orderId } : {}), ...(m.intentId ? { intentId: m.intentId } : {}), ...(m.offerProductId ? { offerProductId: m.offerProductId } : {}), ...(m.afterSales ? { defer: true, pausable: true } : {}) };
   const r = await maybeOne<{ id: string }>(
     tx,
     `insert into messages (store_id, source, source_ref, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, context)

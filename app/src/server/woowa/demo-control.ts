@@ -31,7 +31,7 @@ export async function woowaDemoControl(ctx: AuthContext, input: z.output<typeof 
       return { script: input.mode };
     case "advance":
       // Jam CRM sama dengan jam pengiriman; crmDemoControl juga menjalankan putaran pengiriman.
-      return { clock: (await crmDemoControl(ctx, { action: "advance", minutes: input.minutes })).clock, sends: rec.sends.length };
+      return { clock: ((await crmDemoControl(ctx, { action: "advance", minutes: input.minutes })) as { clock: string }).clock, sends: rec.sends.length };
     case "run": {
       if (!ctx.storeUuid) {
         const r = await afterDemoTick();

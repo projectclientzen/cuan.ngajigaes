@@ -32,8 +32,8 @@ const ALIASES: Record<"ad" | "date" | "spend" | "impr" | "clicks" | "currency", 
   currency: ["currency", "mata uang"],
 };
 
-/** CSV RFC 4180 minimal: kutip ganda, koma, baris baru. */
-export function parseCsv(text: string): string[][] {
+/** CSV RFC 4180 minimal: kutip ganda, pemisah (bawaan koma), baris baru. */
+export function parseCsv(text: string, delimiter = ","): string[][] {
   const out: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -48,7 +48,7 @@ export function parseCsv(text: string): string[][] {
         } else q = false;
       } else cell += c;
     } else if (c === '"') q = true;
-    else if (c === ",") {
+    else if (c === delimiter) {
       row.push(cell);
       cell = "";
     } else if (c === "\n" || c === "\r") {

@@ -69,6 +69,7 @@ const FACTS_BY_TRIGGER: Record<string, readonly FactField[]> = {
   "access.granted": ["order.payment_status", "order.amount", "contact.marketing_consent", "contact.owns_product", "contact.has_tag", "deal.stage", "time.hour_wib"],
   "intent.abandoned": ["intent.status", "contact.marketing_consent", "contact.owns_product", "contact.has_tag", "deal.stage", "time.hour_wib"],
   "contact.created": ["contact.marketing_consent", "contact.owns_product", "contact.has_tag", "deal.stage", "time.hour_wib"],
+  "message.replied": ["contact.marketing_consent", "contact.owns_product", "contact.has_tag", "deal.stage", "time.hour_wib"],
 };
 
 export function validateDefinition(def: Definition): Issue[] {

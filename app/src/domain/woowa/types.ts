@@ -16,7 +16,7 @@ export const BROADCAST_STATUS_LABEL: Record<BroadcastStatus, string> = {
   cancelled: "Dibatalkan",
 };
 
-export const MESSAGE_SOURCES = ["broadcast", "flow", "postpurchase"] as const;
+export const MESSAGE_SOURCES = ["broadcast", "flow", "postpurchase", "peta"] as const;
 export type MessageSource = (typeof MESSAGE_SOURCES)[number];
 
 /** Tujuan pesan. Tujuan P5 (alur) ditambah pascapembelian dan promo satu kali (broadcast). */
@@ -88,6 +88,8 @@ export const CODE_LABEL: Record<string, string> = {
   TEMPLATE_RETIRED: "Template tidak lagi disetujui",
   EXPIRED: "Melewati batas waktu",
   FREQUENCY_LIMIT: "Melewati batas frekuensi per nomor",
+  OFFER_CLOSED: "Tawaran sudah ditutup",
+  AFTER_SALES_CLOSED: "Kartu after-sales sudah ditutup",
   NOT_ALLOWED_TEST: "Nomor bukan daftar uji internal",
   BROADCAST_CANCELLED: "Broadcast dibatalkan",
   EMERGENCY_CANCELLED: "Henti darurat",

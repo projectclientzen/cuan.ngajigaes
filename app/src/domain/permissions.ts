@@ -43,19 +43,23 @@ export const PERMISSIONS = [
   "ads.reconcile", // A1: input angka Ads Manager dan buat rekonsiliasi Meta 7 hari (keuangan, pemilik)
   "ads.reconcile.review", // A1: tinjau hasil rekonsiliasi (cocok atau selisih). Butuh MFA segar
   "privacy.manage", // A3: koreksi atau hapus data pelanggan, jalankan dan ubah retensi. Hanya pemilik, MFA segar
+  "maps.summary", // Peta Produk: angka agregat per tema (tanpa draf, pengaturan atau nama pelanggan)
+  "maps.read", // lihat isi tema dan simulasi
+  "maps.edit", // simpan draf tema (tidak mengaktifkan)
+  "maps.activate", // aktifkan atau arsipkan tema. Hanya pemilik, MFA segar
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const GRANTS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
   // Marketing: kontak tersamarkan, tanpa keuangan penuh dan tanpa ubah target.
-  marketing: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "targets.read", "export.create", "decisions.write", "contacts.read", "pipelines.read"],
+  marketing: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "targets.read", "export.create", "decisions.write", "contacts.read", "pipelines.read", "maps.summary", "maps.read", "maps.edit"],
   // CS: identitas penuh untuk menindaklanjuti; tanpa keuangan, status bayar atau iklan.
-  cs: ["overview.read", "orders.read", "orders.contact.read", "contacts.read", "crm.write", "pipelines.read", "pipelines.edit", "broadcasts.read", "broadcasts.write", "broadcasts.control"],
+  cs: ["overview.read", "orders.read", "orders.contact.read", "contacts.read", "crm.write", "pipelines.read", "pipelines.edit", "broadcasts.read", "broadcasts.write", "broadcasts.control", "maps.summary", "maps.read"],
   // Keuangan: laporan dan target (baca); tidak mengaktifkan alur dan tidak melihat kontak penuh.
   finance: ["overview.read", "orders.read", "orders.contact.masked", "ads.read", "finance.read", "finance.write", "targets.read", "export.create", "orders.mark_paid"],
   // Pengamat: hanya agregat, tanpa data mentah atau ekspor.
-  viewer: ["overview.read", "targets.read"],
+  viewer: ["overview.read", "targets.read", "maps.summary"],
 };
 
 // P3 produk dan eksperimen. Pemilik sudah memperoleh semuanya lewat PERMISSIONS. CS dan pengamat tidak melihat katalog.
@@ -102,6 +106,7 @@ export const SENSITIVE_PERMISSIONS: Partial<Record<Permission, { maxAgeSec: numb
   "finance.write": { maxAgeSec: 10 * 60, label: "ubah data keuangan" },
   "ads.reconcile.review": { maxAgeSec: 10 * 60, label: "tinjau rekonsiliasi Meta" },
   "privacy.manage": { maxAgeSec: 10 * 60, label: "kelola data pribadi pelanggan" },
+  "maps.activate": { maxAgeSec: 10 * 60, label: "aktifkan atau arsipkan Peta Produk" },
 };
 
 export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: string } | null {
@@ -109,7 +114,7 @@ export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: s
 }
 
 /** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
-const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control", "ads.reconcile", "ads.reconcile.review", "privacy.manage"];
+const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control", "ads.reconcile", "ads.reconcile.review", "privacy.manage", "maps.summary", "maps.read", "maps.edit", "maps.activate"];
 
 export function effectivePermissions(role: Role | readonly Role[], productRestricted: boolean): Permission[] {
   const all = permissionsOf(role);

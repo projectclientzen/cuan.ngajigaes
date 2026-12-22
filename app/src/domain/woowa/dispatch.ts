@@ -33,7 +33,9 @@ export const DEFAULT_LIMITS: SendLimits = {
 };
 
 export interface MessageMeta {
-  source: "broadcast" | "flow" | "postpurchase";
+  source: "broadcast" | "flow" | "postpurchase" | "peta";
+  /** Peta Produk dan after-sales: batas frekuensi menunda pesan, tidak membuangnya. Masa berlaku tetap berjalan. */
+  defer?: boolean;
   purpose: OutboundPurpose;
   mode: BroadcastMode;
   attempts: number;
@@ -134,8 +136,10 @@ export function decideSend(m: MessageMeta, f: SendFacts, limits: SendLimits = DE
   if (m.mode === "production" && !f.sendEnabled) return hold("SEND_DISABLED");
 
   // 6. Batas frekuensi per nomor, lintas pengirim dan lintas kampanye.
-  if (m.source !== "broadcast" && f.sentAuto24h >= limits.maxAutoPer24h) return cancel("FREQUENCY_LIMIT");
-  if (isMarketing(m.purpose) && f.sentPromo7d >= limits.maxPromoPer7d) return cancel("FREQUENCY_LIMIT");
+  const overAuto = m.source !== "broadcast" && f.sentAuto24h >= limits.maxAutoPer24h;
+  if (overAuto || (isMarketing(m.purpose) && f.sentPromo7d >= limits.maxPromoPer7d)) {
+    return m.defer ? hold("FREQUENCY_LIMIT", new Date(f.now.getTime() + 60 * MIN)) : cancel("FREQUENCY_LIMIT");
+  }
 
   // 7. Penahanan: henti darurat, jeda, sesi pengirim, jam kirim dan kuota.
   if (f.senderHalted) return hold("EMERGENCY_STOP");

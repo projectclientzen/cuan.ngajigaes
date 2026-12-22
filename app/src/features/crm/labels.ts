@@ -11,10 +11,15 @@ export const STAGE_LABEL: Record<string, string> = {
   siap_ditawari: "Siap ditawari",
   ditawari: "Ditawari",
   berminat: "Berminat",
+  akses_aktif: "Akses aktif",
+  onboarding: "Onboarding",
+  follow_up: "Follow up",
+  minta_testimoni: "Minta testimoni",
+  selesai: "Selesai",
 };
 export const stageLabel = (s: string): string => STAGE_LABEL[s] ?? s;
 export const stageTone = (s: string): "green" | "amber" | "gray" | "red" | "blue" =>
-  s === "menang" ? "green" : s === "hilang" ? "red" : s === "menunggu_bayar" || s === "checkout_terhenti" ? "amber" : s === "berminat" || s === "ditawari" ? "blue" : "gray";
+  s === "menang" || s === "selesai" ? "green" : s === "hilang" ? "red" : s === "menunggu_bayar" || s === "checkout_terhenti" ? "amber" : s === "berminat" || s === "ditawari" ? "blue" : "gray";
 
 export const CONSENT_LABEL: Record<Consent, string> = { granted: "Aktif", revoked: "Dicabut", none: "Belum ada" };
 export const consentTone = (c: Consent): "green" | "red" | "gray" => (c === "granted" ? "green" : c === "revoked" ? "red" : "gray");
@@ -38,6 +43,7 @@ export const TASK_KIND_LABEL: Record<string, string> = {
   optout_note: "Catatan henti pesan",
   conflict: "Konflik",
   other: "Lainnya",
+  reply: "Balas pelanggan",
 };
 
 export const STATE_LABEL: Record<string, string> = { active: "Berjalan", waiting: "Menunggu", held: "Ditahan", done: "Selesai", cancelled: "Dibatalkan", failed: "Gagal" };

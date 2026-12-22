@@ -50,6 +50,7 @@ export class TestWorld implements MemoryWorld {
   ownsProduct = (cid: string, pid: string) => this.contacts.get(cid)?.owned.has(pid) ?? false;
   productName = (id: string) => `Produk ${id}`;
   pipelinePaused = (ref: string) => this.pausedPipelines.has(ref);
+  awaitingReply = () => false;
   revokeContact(cid: string): number {
     const c = this.contacts.get(cid);
     if (c) c.consent = "revoked";

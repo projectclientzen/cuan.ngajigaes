@@ -2,7 +2,8 @@
 // Transport selalu perekam; tidak ada pesan keluar. Nomor telepon sintetis dibuat deterministik dan dimasukkan sengaja
 // beberapa kasus (nomor sama dalam dua format, nomor tidak valid, tanpa nomor) agar penyaringan audiens dapat dilihat.
 import { normalizePhoneId } from "@/domain/woowa/phone";
-import { drainFlowMessages, crmGeneration, messagingBridge, setOptOutHook, type FlowMessageInfo } from "@/server/crm/demo";
+import { drainFlowMessages, crmGeneration, markPetaOffered, messagingBridge, setDealClosedHook, setOptOutHook, type FlowMessageInfo } from "@/server/crm/demo";
+import { SENT_STATUSES } from "@/domain/woowa/types";
 import { dispatchDue, reconcileUnknown, type DispatchDeps } from "./controller";
 import { phoneDestKey } from "./identity";
 import type { NewMessage } from "./model";
@@ -47,6 +48,7 @@ function createDemoWorld(): MemoryWorld {
     ownsProduct: (cid, productId, now) => b.owns(cid, productId, now),
     productName: (id) => b.productName(id),
     pipelinePaused: (tokenId) => b.pipelinePaused(tokenId),
+    awaitingReply: (contactId) => b.awaitingReply(contactId),
     revokeContact: (cid, source, now) => b.revokeContact(cid, source, now),
     products: () => b.productIds().map((id) => ({ id, name: b.productName(id) })),
     summary: () => ({ contacts: b.contactIds().length, granted: b.contactIds().filter((id) => b.consentOf(id) === "granted").length }),
@@ -65,6 +67,7 @@ export function demoStore(): MemoryWoowaStore {
   g.__ngWoowaDemo = { gen, store };
   // STOP lewat CS membatalkan antrean kontak itu seketika (bukan menunggu pemeriksaan terakhir).
   setOptOutHook((contactId, now) => void store.cancelQueued({ contactId }, "OPT_OUT", now));
+  setDealClosedHook((dealId, code, now) => void store.cancelQueued({ dealId }, code, now));
   void syncFlowMessages(store);
   return store;
 }
@@ -74,10 +77,12 @@ export async function syncFlowMessages(store: MemoryWoowaStore): Promise<number>
   const list = drainFlowMessages();
   const msgs: NewMessage[] = list.map((m: FlowMessageInfo) => {
     const e164 = normalizePhoneId(store.world.phoneOf(m.contactId));
+    const source = m.source ?? "flow";
+    const sourceRef = m.sourceRef ?? m.tokenId;
     return {
-      storeId: store.storeId, source: "flow", sourceRef: m.tokenId, broadcastId: null, contactId: m.contactId, destKey: e164 ? phoneDestKey(e164) : `nophone:${m.contactId}`,
-      purpose: m.purpose as NewMessage["purpose"], mode: "simulation", templateKey: m.templateKey, templateVersion: m.templateVersion, dedupKey: `flow:${m.tokenId}:${m.stepKey}`,
-      notBefore: m.at, expiresAt: null, context: { dealId: m.dealId, ...(m.orderId ? { orderId: m.orderId } : {}), ...(m.offerProductId ? { offerProductId: m.offerProductId } : {}), stepKey: m.stepKey },
+      storeId: store.storeId, source, sourceRef, broadcastId: null, contactId: m.contactId, destKey: e164 ? phoneDestKey(e164) : `nophone:${m.contactId}`,
+      purpose: m.purpose as NewMessage["purpose"], mode: "simulation", templateKey: m.templateKey, templateVersion: m.templateVersion, dedupKey: source === "peta" ? `peta:${sourceRef}` : `flow:${m.tokenId}:${m.stepKey}`,
+      notBefore: m.at, expiresAt: m.expiresAt ?? null, context: { dealId: m.dealId, ...(m.orderId ? { orderId: m.orderId } : {}), ...(m.offerProductId ? { offerProductId: m.offerProductId } : {}), stepKey: m.stepKey, ...(m.defer ? { defer: true, pausable: true } : {}) },
     };
   });
   return store.insertMessages(msgs, store.now());
@@ -93,5 +98,8 @@ export async function afterDemoTick(): Promise<{ queued: number; sent: number; h
   const queued = await syncFlowMessages(deps.store as MemoryWoowaStore);
   const sum = await dispatchDue(deps, { limit: 500 });
   await reconcileUnknown(deps, { minAgeMinutes: 2 });
+  for (const m of (deps.store as MemoryWoowaStore).messages.values()) {
+    if (m.source === "peta" && m.context.dealId && SENT_STATUSES.includes(m.status)) markPetaOffered(m.context.dealId, m.claimedAt ?? m.updatedAt);
+  }
   return { queued, sent: sum.sent, held: sum.held, blocked: sum.blocked };
 }

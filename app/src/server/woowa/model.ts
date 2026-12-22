@@ -73,7 +73,7 @@ export interface OutMessage {
   checkedAt: Date | null;
   lastError: string | null;
   evidenceEventId: string | null;
-  context: { dealId?: string; orderId?: string; intentId?: string; offerProductId?: string; stepKey?: string; variables?: Record<string, string> };
+  context: { dealId?: string; orderId?: string; intentId?: string; offerProductId?: string; stepKey?: string; defer?: boolean; pausable?: boolean; variables?: Record<string, string> };
   createdAt: Date;
   updatedAt: Date;
 }

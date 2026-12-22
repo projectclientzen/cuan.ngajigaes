@@ -12,6 +12,7 @@ export interface DefinitionDiff {
 const mins = (c: Record<string, unknown>): string | null => {
   if (c.mode === "duration") return `${c.amount} ${c.unit === "minute" ? "menit" : c.unit === "hour" ? "jam" : "hari"}`;
   if (c.mode === "clock") return `pukul ${c.at} WIB`;
+  if (c.mode === "datetime") return `${String(c.at ?? "").replace("T", " ")} WIB`;
   if (c.mode === "event") return "tunggu kejadian";
   return null;
 };

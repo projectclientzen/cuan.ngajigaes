@@ -275,6 +275,7 @@ export function advance(graph: Graph, input: TokenState, opts: AdvanceOptions): 
         }
         let resume: Date;
         if (cfg.mode === "clock") resume = nextClockWib(now, cfg.at);
+        else if (cfg.mode === "datetime") resume = new Date(`${cfg.at}:00+07:00`);
         else {
           const base = cfg.reference === "enter" ? now : (facts.ref(cfg.reference) ?? now);
           resume = add(base, toMinutes(cfg));

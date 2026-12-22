@@ -3,7 +3,9 @@ import { MESSAGE_PURPOSES, VARIABLE_BINDINGS } from "./messages";
 import { FACT_FIELDS, MAX_WAIT_MINUTES, OPS, TRIGGER_EVENTS, type FactField, type Op, type Port, type StepDef, type StepKind } from "./types";
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "harus berupa ID (UUID)");
-const tag = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "tag memakai huruf kecil, angka, - atau _ (maks 40)");
+/** Titik dua dipakai penanda webinar: webinar-hadir:<kode> / webinar-absen:<kode>. */
+export const TAG_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,39}$/;
+const tag = z.string().regex(TAG_PATTERN, "tag memakai huruf kecil, angka, -, _ atau : (maks 40)");
 
 // ---- Kolom dan operator yang sah per kolom ----
 export const FIELD_OPS: Record<FactField, readonly Op[]> = {
@@ -21,7 +23,7 @@ export const FIELD_ENUM: Partial<Record<FactField, readonly string[]>> = {
   "order.payment_status": ["paid", "unpaid", "closed"],
   "intent.status": ["active", "abandoned", "completed", "expired"],
   "contact.marketing_consent": ["granted", "revoked", "none"],
-  "deal.stage": ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "menang", "hilang", "kandidat", "siap_ditawari", "ditawari", "berminat"],
+  "deal.stage": ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "menang", "hilang", "kandidat", "siap_ditawari", "ditawari", "berminat", "akses_aktif", "onboarding", "follow_up", "minta_testimoni", "selesai"],
 };
 
 const ruleSchema = z
@@ -80,6 +82,8 @@ export const waitConfig = z.discriminatedUnion("mode", [
     reference: z.enum(["enter", "order_created", "intent_activity"]),
   }),
   z.object({ mode: z.literal("clock"), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "format jam HH:MM (WIB)") }),
+  // Tanggal dan jam WIB tertentu (mis. jadwal webinar). Sudah lewat = langsung lanjut.
+  z.object({ mode: z.literal("datetime"), at: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/, "isi tanggal dan jam (WIB)") }),
   z.object({
     mode: z.literal("event"),
     event: z.enum(["order.paid"]),
@@ -106,7 +110,19 @@ export const taskConfig = z.object({
 
 export const tagConfig = z.object({ tag, op: z.enum(["add", "remove"]) });
 
-export const MANUAL_STAGES = ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "hilang", "kandidat", "siap_ditawari", "ditawari", "berminat"] as const;
+export const MANUAL_STAGES = ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "hilang", "kandidat", "siap_ditawari", "ditawari", "berminat", "akses_aktif", "onboarding", "follow_up", "minta_testimoni", "selesai"] as const;
+export const DEAL_KIND_LABEL: Record<string, string> = { acquisition: "Akuisisi", upsell: "Upsell", cross_sell: "Cross-sell", after_sales: "After-sales" };
+
+/** Tahap baku kartu after-sales (spesifikasi 4). `selesai` dan `hilang` menutup kartu. */
+export const AFTER_SALES_STAGES = ["akses_aktif", "onboarding", "follow_up", "minta_testimoni", "kandidat", "selesai", "hilang"] as const;
+const AFTER_SALES_ONLY: readonly string[] = ["akses_aktif", "onboarding", "follow_up", "minta_testimoni", "selesai"];
+/** Tahap yang sah untuk jenis peluang (sama dengan constraint deals_stage_by_kind). */
+export const stageAllowed = (kind: string, stage: string): boolean =>
+  kind === "after_sales" ? (AFTER_SALES_STAGES as readonly string[]).includes(stage) : !AFTER_SALES_ONLY.includes(stage);
+/** Alur after-sales: berpemicu akses aktif dan menggerakkan kartu lewat tahap after-sales. */
+export const isAfterSalesDefinition = (def: { steps: readonly Pick<StepDef, "kind" | "config">[] }): boolean =>
+  def.steps.some((s) => s.kind === "trigger" && (s.config as { event?: string }).event === "access.granted") &&
+  def.steps.some((s) => s.kind === "stage" && AFTER_SALES_STAGES.includes((s.config as { stage?: string }).stage as never) && (s.config as { stage?: string }).stage !== "hilang");
 export const stageConfig = z
   .object({
     stage: z.string(),

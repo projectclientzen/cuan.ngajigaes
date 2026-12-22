@@ -3,7 +3,7 @@ import { maybeOne, rows, toSafeInt, type Queryable } from "./tx";
 
 export type OutboxKind =
   | "order" | "payment" | "refund" | "intent" | "contact" | "target"
-  | "decision" | "source" | "ad" | "product" | "pipeline" | "resync";
+  | "decision" | "source" | "ad" | "product" | "pipeline" | "product_map" | "resync";
 
 /** Nama kanal LISTEN/NOTIFY. Muatan JSON: {"store":"<uuid>","rev":<n>,"kind":"<OutboxKind>"} tanpa PII. */
 export const OUTBOX_CHANNEL = "ng_outbox";

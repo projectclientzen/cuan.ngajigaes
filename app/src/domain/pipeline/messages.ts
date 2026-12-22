@@ -47,7 +47,14 @@ export interface MessageTemplate {
   variables: Record<string, readonly VariableBinding[]>;
 }
 
+const info = (key: string, title: string, body: string): MessageTemplate => ({ key, version: 1, purpose: "info", title, body, variables: { nama: ["contact.first_name"] } });
+
 export const MESSAGE_TEMPLATES: readonly MessageTemplate[] = [
+  info("aftersales_akses", "Sambutan akses aktif", "Halo {nama}, akses Anda sudah aktif. Silakan mulai belajar dari akun Anda, dan balas pesan ini kalau ada kendala."),
+  info("aftersales_progres", "Cek progres belajar", "Halo {nama}, sudah sampai mana belajarnya? Balas pesan ini kalau ada yang mau ditanyakan."),
+  info("aftersales_testimoni", "Minta testimoni", "Halo {nama}, boleh ceritakan pengalaman Anda setelah mempelajari materinya? Balas pesan ini, ya."),
+  info("webinar_pengingat", "Pengingat webinar", "Halo {nama}, webinar yang Anda daftari segera dimulai. Cek jadwal dan tautan masuk di akun Anda."),
+  info("webinar_rekaman", "Rekaman webinar", "Halo {nama}, rekaman webinar sudah bisa ditonton di akun Anda."),
   {
     key: "pengingat_bayar",
     version: 1,

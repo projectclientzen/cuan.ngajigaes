@@ -385,6 +385,8 @@ export class PgWoowaStore implements WoowaStore {
       const pl = await maybeOne<{ status: string }>(c, "select p.status from flow_tokens ft join runs r on r.id = ft.run_id join pipelines p on p.id = r.pipeline_id where ft.id = $1::uuid", [m.sourceRef]);
       paused = pl?.status === "paused";
     }
+    // Pelanggan membalas: pesan Peta Produk dan after-sales menunggu sampai tugas "Balas pelanggan" selesai.
+    if (!paused && m.context.pausable) paused = (await maybeOne(c, "select 1 as x from tasks where store_id = $1 and contact_id = $2 and kind = 'reply' and status = 'open'", [this.storeId, m.contactId])) !== null;
     const sender = await this.getSenderOn(c);
     const count = async (extra: string, since: Date, args: unknown[] = []): Promise<number> =>
       toSafeInt((await maybeOne<{ n: string }>(c, `select count(*)::text as n from messages where store_id = $1 and id <> $2 and status in ${SENT_SQL} and claimed_at >= $3 ${extra}`, [this.storeId, m.id, since, ...args]))?.n ?? "0");

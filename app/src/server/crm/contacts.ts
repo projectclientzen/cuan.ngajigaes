@@ -6,6 +6,8 @@ import * as demo from "./demo";
 import { z } from "zod";
 import { LINK_REASON_TEXT, type LinkReason } from "@/domain/pipeline/offer-link";
 import { reasonText } from "@/domain/pipeline/types";
+import { DEAL_KIND_LABEL, TAG_PATTERN } from "@/domain/pipeline/config";
+import { parseTagCsv, TAG_CSV_MAX_BYTES, tagImportResult } from "@/domain/tag-import";
 import { audit } from "@/server/audit";
 import type { AuthContext } from "@/server/auth";
 import { appendOutbox } from "@/server/db/outbox";
@@ -170,7 +172,7 @@ export async function getContact(ctx: AuthContext, rawId: string) {
   ]);
 
   const paid = orders.filter((o) => o.paid_at);
-  const dealLabel = (d: (typeof deals)[number]) => (d.kind === "acquisition" ? "Akuisisi" : d.kind === "upsell" ? "Upsell" : "Cross-sell");
+  const dealLabel = (d: (typeof deals)[number]) => DEAL_KIND_LABEL[d.kind] ?? d.kind;
   const timeline: { at: string; type: string; text: string }[] = [];
   for (const o of orders) {
     timeline.push({ at: o.ordered_at.toISOString(), type: "order", text: `Order ${o.external_id} dibuat` });
@@ -266,7 +268,41 @@ export async function optOutContact(ctx: AuthContext, rawId: string, input: z.ou
   });
 }
 
-export const tagSchema = z.object({ name: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "tag memakai huruf kecil, angka, - atau _ (maks 40)") });
+export const tagSchema = z.object({ name: z.string().trim().toLowerCase().regex(TAG_PATTERN, "tag memakai huruf kecil, angka, -, _ atau : (maks 40)") });
+
+export const tagImportSchema = z.object({ csv: z.string().min(1, "berkas kosong").max(TAG_CSV_MAX_BYTES, "berkas terlalu besar"), apply: z.boolean().default(false) });
+
+/** Impor tag dari CSV (mis. kehadiran webinar). Tanpa `apply` hanya pratinjau; baris yang tidak cocok dilaporkan. */
+export async function importTags(ctx: AuthContext, input: z.output<typeof tagImportSchema>) {
+  if (!ctx.storeUuid) return demo.importTags(ctx, input);
+  const storeUuid = requireStoreUuid(ctx);
+  const { assignedOnly } = requireContactScope(ctx);
+  const parsed = parseTagCsv(input.csv);
+  if (!parsed.ok) throw new CrmError(422, "VALIDATION", parsed.error);
+  return withTx(async (tx) => {
+    const found = await rows<{ id: string; external_id: string | null; tags: string[] }>(
+      tx,
+      `select c.id, c.external_id, coalesce((select array_agg(t.name) from contact_tags t where t.contact_id = c.id), '{}') as tags
+         from contacts c where c.store_id = $1 and (c.id::text = any($2::text[]) or c.external_id = any($2::text[])) and ($3::uuid is null or c.owner_id = $3)`,
+      [storeUuid, parsed.rows.map((r) => r.contact), assignedOnly ? ctx.user.id : null],
+    );
+    const byKey = new Map<string, { id: string; tags: ReadonlySet<string> }>();
+    for (const c of found) {
+      const hit = { id: c.id, tags: new Set(c.tags) };
+      byKey.set(c.id, hit);
+      if (c.external_id) byKey.set(c.external_id, hit);
+    }
+    const result = tagImportResult(parsed.rows, (key) => byKey.get(key) ?? null);
+    if (input.apply && result.add.length) {
+      for (const a of result.add) {
+        await tx.query("insert into contact_tags (store_id, contact_id, name, assigned_by) values ($1, $2, $3, $4) on conflict (contact_id, name) do nothing", [storeUuid, a.contactId, a.tag, ctx.user.id]);
+      }
+      await audit(tx, { action: "contact.tag_import", entity: "contact", entityId: null, storeUuid, actorId: ctx.user.id, after: { added: result.add.length, unmatched: result.summary.unmatched_count } });
+      await appendOutbox(tx, storeUuid, "contact", null);
+    }
+    return { applied: input.apply, ...result.summary };
+  });
+}
 
 export async function setTag(ctx: AuthContext, rawId: string, name: string, op: "add" | "remove") {
   if (!ctx.storeUuid) return demo.setTag(rawId, name, op);
