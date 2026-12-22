@@ -248,7 +248,7 @@ async function applyEffect(tx: Queryable, t: TokenRow, snap: Snapshot, e: Effect
       // dengan broadcast, dalam transaksi yang sama dengan perpindahan token. Transport hanya perekam; tidak ada panggilan keluar.
       await enqueueFlowMessage(tx, {
         storeUuid: t.store_id, tokenId: t.id, stepKey: e.stepKey, contactId: t.contact_id, dealId: t.deal_id, orderId: snap.orderId, intentId: snap.intentId,
-        purpose: e.purpose as OutboundPurpose, templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, mode: "simulation", now, afterSales,
+        purpose: e.purpose as OutboundPurpose, templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, mode: "simulation", now, afterSales, expiresAt: e.expiresAt ?? null,
       });
       return;
     case "task": {

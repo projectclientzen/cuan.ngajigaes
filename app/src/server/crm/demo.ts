@@ -301,7 +301,7 @@ function effect(s: State, p: DPipeline, t: DToken, deal: DDeal, e: Effect, now: 
     // P6: pesan alur diantrekan ke pengendali kirim (tiruan) oleh jembatan WooWa; di sini hanya dicatat.
     flowMessages.push({
       tokenId: t.id, pipelineId: p.id, stepKey: e.stepKey, contactId: c.id, dealId: deal.id, orderId: deal.resultOrder ?? deal.originOrder, purpose: e.purpose,
-      templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, at: now, defer: isAfterSalesDefinition(versionOf(p, t.workflowId).def),
+      templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, at: now, expiresAt: e.expiresAt, defer: isAfterSalesDefinition(versionOf(p, t.workflowId).def),
     });
   } else if (e.type === "offer") {
     const origin = deal.resultOrder ?? deal.originOrder;

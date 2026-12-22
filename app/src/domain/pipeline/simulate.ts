@@ -214,6 +214,8 @@ function describeVisit(step: StepDef | undefined, v: Visit): string {
       return `${name}: pesan dicatat sebagai pratinjau (tidak dikirim).`;
     case "message_blocked":
       return `${name}: pesan dibatalkan. ${reasonText(v.reason)}`;
+    case "message_skipped":
+      return `${name}: ${reasonText(v.reason)}.`;
     case "task_created":
       return `${name}: tugas CS dibuat (pratinjau).`;
     case "tag_set":

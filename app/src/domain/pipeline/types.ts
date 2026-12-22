@@ -144,7 +144,7 @@ export interface TokenState {
 }
 
 export type Effect =
-  | { type: "message"; stepKey: string; at: Date; purpose: string; template: { key: string; version: number }; variables: Record<string, string>; offerProductId?: string }
+  | { type: "message"; stepKey: string; at: Date; purpose: string; template: { key: string; version: number }; variables: Record<string, string>; offerProductId?: string; expiresAt?: Date }
   | { type: "task"; stepKey: string; at: Date; title: string; kind: string; assignee: string; dueAt: Date }
   | { type: "tag"; stepKey: string; at: Date; tag: string; op: "add" | "remove" }
   | { type: "stage"; stepKey: string; at: Date; stage: string; reason: string | null; lossReason: string | null }
@@ -155,7 +155,7 @@ export interface Visit {
   stepKey: string;
   enteredAt: Date;
   leftAt: Date;
-  /** passed | branch_yes | branch_no | branch_unknown | waited | woken | timeout | event | message_recorded | message_blocked | task_created | tag_set | stage_set | offer_created | offer_skipped | done | cancelled | held */
+  /** passed | branch_yes | branch_no | branch_unknown | waited | woken | timeout | event | message_recorded | message_blocked | message_skipped | task_created | tag_set | stage_set | offer_created | offer_skipped | done | cancelled | held */
   result: string;
   /** Port keluaran yang dipakai (menentukan edge), null untuk blok akhir. */
   port: Port | null;
@@ -191,6 +191,7 @@ export const REASON_LABEL: Record<string, string> = {
   UNCERTAIN_EXHAUSTED: "Status tetap belum pasti setelah pemeriksaan ulang; diserahkan ke CS.",
   PIPELINE_PAUSED: "Alur sedang dijeda; menunggu dilanjutkan.",
   PIPELINE_CANCELLED: "Sisa pekerjaan alur dibatalkan oleh pemilik.",
+  PAST_TIME: "Dilewati: lewat waktu",
   TIMER: "Menunggu jeda selesai.",
   EVENT: "Menunggu kejadian sebelum tenggat.",
   WOKEN_PAID: "Jeda diakhiri lebih awal karena pembayaran terdeteksi.",

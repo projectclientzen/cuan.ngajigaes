@@ -181,7 +181,7 @@ export function ConfigForm({ step, options, disabled, onChange }: { step: StepDe
               value={mode}
               onChange={(e) => {
                 const m = e.target.value;
-                onChange(m === "duration" ? { mode: "duration", amount: 60, unit: "minute", reference: "enter" } : m === "clock" ? { mode: "clock", at: "09:00" } : m === "datetime" ? { mode: "datetime", at: "" } : { mode: "event", event: "order.paid", timeout: { amount: 1, unit: "day" } });
+                onChange(m === "duration" ? { mode: "duration", amount: 60, unit: "minute", reference: "enter" } : m === "clock" ? { mode: "clock", at: "09:00" } : m === "datetime" ? { mode: "datetime", at: "", late_minutes: 60 } : { mode: "event", event: "order.paid", timeout: { amount: 1, unit: "day" } });
               }}
             >
               <option value="duration">Durasi</option>
@@ -213,9 +213,14 @@ export function ConfigForm({ step, options, disabled, onChange }: { step: StepDe
             </F>
           ) : null}
           {mode === "datetime" ? (
-            <F label="Tanggal dan jam (WIB)" hint="Untuk jadwal webinar. Jika waktunya sudah lewat, alur langsung lanjut.">
-              <input disabled={disabled} type="datetime-local" value={String(c.at ?? "")} onChange={(e) => set({ at: e.target.value.slice(0, 16) })} />
-            </F>
+            <>
+              <F label="Tanggal dan jam (WIB)" hint="Untuk jadwal webinar. Jika waktunya sudah lewat, alur langsung lanjut.">
+                <input disabled={disabled} type="datetime-local" value={String(c.at ?? "")} onChange={(e) => set({ at: e.target.value.slice(0, 16) })} />
+              </F>
+              <F label="Batas terlambat (menit)" hint="Untuk pengingat: pesan setelah jeda ini dilewati bila jadwal sudah lewat, atau tertunda lebih dari batas ini. Kosongkan untuk pesan sesudah acara, mis. rekaman.">
+                <input disabled={disabled} type="number" min={1} max={10080} value={c.late_minutes === undefined ? "" : String(c.late_minutes)} onChange={(e) => set({ late_minutes: e.target.value === "" ? undefined : Math.trunc(Number(e.target.value)) })} />
+              </F>
+            </>
           ) : null}
           {mode === "event" ? (
             <>

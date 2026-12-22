@@ -305,7 +305,30 @@ describe("perjalanan after-sales", () => {
     expect((await q1<{ n: string }>("select count(*)::text as n from contact_tags where contact_id = any($1::uuid[])", [[hadir, absen]])).n).toBe("0");
     expect(await importTags(owner, { csv, apply: true })).toMatchObject({ applied: true, to_add: 2 });
 
-    await runAt(new Date("2027-03-23T16:05:00+07:00"));
+    // Pengingat menurut waktu masuk: tepat waktu (hadir), masuk setelah jam H-1 (W3), masuk setelah acara selesai (W4).
+    const wib = (v: string) => new Date(`2027-03-${v}:00+07:00`);
+    await runAt(wib("22T10:01"));
+    const telat = await contact("W3");
+    await paidOrder(telat, P.webinar, wib("22T20:00"));
+    await runAt(wib("22T20:01"));
+    await runAt(wib("23T13:01"));
+    await runAt(wib("23T16:05"));
+    const usai = await contact("W4");
+    await paidOrder(usai, P.webinar, wib("23T16:30"));
+    await runAt(wib("23T16:31"));
+
+    const queued = async (id: string) => (await rowsOf<{ step: string }>("select context->>'stepKey' as step from messages where contact_id = $1 and context->>'stepKey' in ('ingat_h1', 'ingat_1jam', 'rekaman') order by not_before", [id])).map((r) => r.step);
+    expect(await queued(hadir)).toEqual(["ingat_h1", "ingat_1jam", "rekaman"]);
+    expect(await queued(telat)).toEqual(["ingat_1jam", "rekaman"]);
+    expect(await queued(usai)).toEqual(["rekaman"]);
+    const skipped = async (id: string) =>
+      (await rowsOf<{ step_key: string; reason: string }>("select s.step_key, h.reason from flow_history h join flow_tokens t on t.id = h.token_id join steps s on s.id = h.step_id where t.contact_id = $1 and h.result = 'message_skipped' order by h.left_at, s.step_key desc", [id])).map((r) => [r.step_key, r.reason]);
+    expect(await skipped(hadir)).toEqual([]);
+    expect(await skipped(telat)).toEqual([["ingat_h1", "PAST_TIME"]]);
+    expect(await skipped(usai)).toEqual([["ingat_h1", "PAST_TIME"], ["ingat_1jam", "PAST_TIME"]]);
+    const deadline = await q1<{ expires_at: Date }>("select expires_at from messages where contact_id = $1 and context->>'stepKey' = 'ingat_1jam'", [telat]);
+    expect(deadline.expires_at.getTime()).toBe(wib("23T13:45").getTime());
+
     const stages = async (id: string) => (await rowsOf<{ next_stage: string }>("select h.next_stage from stage_history h join deals d on d.id = h.deal_id where d.contact_id = $1 and d.kind = 'after_sales' order by h.changed_at", [id])).map((r) => r.next_stage);
     expect(await stages(hadir)).toContain("minta_testimoni");
     expect(await stages(hadir)).not.toContain("follow_up");
