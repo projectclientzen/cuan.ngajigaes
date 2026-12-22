@@ -35,13 +35,28 @@ Rekonsiliasi ulang setelah data stabil. Sumber: API Meta re-sync `2026-12-13..19
 
 **Status: LULUS (6/7 identik, 1 hari selisih pembulatan Rp7) — bukan bug.**
 
-## T3 · Uji beban jam sepi — BELUM DIKERJAKAN
+## T3 · Uji beban jam sepi — SELESAI (GAGAL p95)
 
-Jendela 00.00–05.00 WIB. Saat dikerjakan (≈20.15 WIB) di luar jendela → tidak dijalankan.
+Dijalankan 23 Des 2026 ≈00.40 WIB (dalam jendela sepi). Hash commit diuji: `67f43db43d1cbaf3893570653b900c04b5352d56` (main-g5fjx8).
 
-**Tambahan prosedur (dari pemilik) sebelum T3 jalan:**
-1. `git pull origin main-g5fjx8` **lagi** tepat sebelum uji beban, lalu catat hash commit yang diuji di laporan.
-2. **Jangan ubah kode di `app/`.** Uji beban hanya pakai `deploy/docker-compose.vps-override.yml` + `docker-compose.staging.yml`; bila p95 > 3 dtk, hanya ambil `EXPLAIN (ANALYZE, BUFFERS)` untuk 3 kueri terlama, tanpa menyentuh kode aplikasi.
+Tuning diterapkan: `shared_buffers=768MB`, `work_mem=8MB`, batas CPU/RAM via `deploy/docker-compose.vps-override.yml`. Seed `PERF_ORDERS=100000` → 100.040 order, 100.040 item, 61.392 kredit (87 dtk). `perf:run` 3 skenario:
+
+| Skenario | Pengguna | p50 | p95 | p99 | maks | galat | Lulus |
+|---|---|---|---|---|---|---|---|
+| ringkasan, 1 pengguna (dasar) | 1 | 1189 | 1377 | 1402 | 1402 | 0 | Ya |
+| ringkasan | 10 | 8319 | 10217 | 10784 | 12227 | 0 | Tidak |
+| campuran | 10 | 5709 | 8026 | 8831 | 9419 | 0 | Tidak |
+
+Sasaran p95 ≤ 3000 ms → **GAGAL** (ringkasan 10 p95=10217; campuran p95=8026). Lebih buruk dari uji sebelumnya (4618/3808) walau sudah tuning PG — bottleneck bukan konfigurasi DB.
+
+CPU/RAM maks saat uji: db CPU 429,4% RAM 796 MiB · app CPU 140,1% RAM 178,9 MiB · perf-run CPU 86,9% RAM 95,5 MiB · host RAM 4,23 GiB (dari 11,7 GB). 5 situs produksi tetap HTTP 307 sebelum & sesudah uji. App otomatis di-restore ke DB staging (trap EXIT).
+
+**EXPLAIN (ANALYZE, BUFFERS)** pada 3 kueri terlama (data sintetis, tanpa data pribadi):
+- Akar masalah: subquery korelasi `(select i0.product_id from order_items i0 where i0.order_id = o.id order by i0.external_line limit 1)` dijalankan **per baris order** — SubPlan 1 dengan 41.773–100.000 loop per kueri (N+1 lookup index).
+- Daftar order: 100.000 loop subplan, execution 1163 ms.
+- Gross per produk: 41.773 loop, execution 660 ms.
+- COGS (`with ord`): 41.773 loop, execution 671 ms.
+- Satu kueri isolasi hanya ~0,7–1,2 dtk; p95 8–10 dtk muncul dari 10 pengguna bersamaan + app satu proses (CPU dibatasi). Tidak ada kode yang diubah.
 
 ## Konfirmasi
 
