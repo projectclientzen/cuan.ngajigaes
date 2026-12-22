@@ -92,7 +92,7 @@ Diuji di worktree terpisah: typecheck, lint, unit 766, integrasi 410, build lulu
 | ID | Status |
 |---|---|
 | R-21 | **Diperbaiki.** Kunci = `hash(nomor, id, teks)` + tanggal. Ulangan hanya dicatat sesudah diproses, jadi STOP kedua yang sama persis di hari yang sama aman (nomor sudah diblokir, blokir tidak bisa dihapus). |
-| R-22 | **Diperbaiki untuk nginx** (`deploy/nginx/`): `location /api/webhooks/woowa/` dengan `access_log off` dan `error_log … crit`, juga di server port 80. Diuji dengan `nginx:stable`: baris log bertoken dari 204 menjadi 0 (normal, isi besar, banjir `limit_req`, upstream mati, port 80). **Profil Caddy masih bocor** saat upstream mati (log `http.log.error` memuat URI). |
+| R-22 | **Diperbaiki untuk nginx** (`deploy/nginx/`): `location /api/webhooks/woowa/` dengan `access_log off` dan `error_log … crit`, juga di server port 80. Diuji dengan `nginx:stable`: baris log bertoken dari 204 menjadi 0 (normal, isi besar, banjir `limit_req`, upstream mati, port 80). Caddy (`deploy/caddy/Caddyfile`): URI disamarkan di log galat; dengan `caddy:2`, baris bertoken dari 5 menjadi 0. **`Caddyfile.berkas` belum diubah** (dipakai bila `CADDYFILE=Caddyfile.berkas`). |
 | R-23 | Diterima sebagai risiko (keputusan orchestrator). |
 | R-24 | Tidak diubah. Bisa diterima **selama hanya satu toko aktif** (syarat di bagian 6). |
 | R-25, R-26 | **Diperbaiki.** |
@@ -118,6 +118,8 @@ Diperiksa setelah `deploy/` (Agen L) digabung. Sumber tiap header:
 |---|---|---|
 | CSP bernonce (halaman, 404, API), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, COOP, CORP | **Aplikasi saja** (`src/proxy.ts`, `next.config.ts`) | Proksi tidak menambah satu pun. CSP berubah per permintaan (nonce): proksi dilarang menambah atau menimpanya. |
 | Strict-Transport-Security | **Proksi saja** (nginx dan Caddy di `deploy/`, nilai `max-age=31536000`) | Aplikasi tetap mengirimnya di `APP_MODE=live`, tetapi proksi membuangnya: `proxy_hide_header Strict-Transport-Security;` di server 443 nginx, `header_down -Strict-Transport-Security` di setiap `reverse_proxy` Caddy. |
+
+Batas ukuran isi di proksi: 512k, kecuali `/api/v1/ads/imports` dan `/api/v1/ads/reconciliations` (CSV sampai 1 MB) yang 2m. Impor tag (maks 200 KB) muat di 512k. `Caddyfile.berkas` masih 512KB di semua rute.
 
 HSTS ganda sudah dihapus. Diuji lokal dengan upstream tiruan yang mengirim HSTS sendiri (`nginx:stable`, `caddy:2`): satu header di halaman, SSE dan webhook; tanpa direktif buang jadi dua. `deploy/latihan/bukti-proksi.sh port` menghitung header HSTS (harus 1, selain itu keluar gagal). Belum diulang di VPS. Alasan proksi jadi sumber: staging berjalan `APP_MODE=test` sehingga aplikasi tidak mengirim HSTS sama sekali.
 
@@ -162,7 +164,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] R-27 diperbaiki dan diuji (bagian 3c).
 - [ ] Tepat satu toko berstatus aktif di database live. Sebelum toko kedua aktif: ikat token webhook dan kunci WooWa ke satu toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
-- [ ] Token webhook tidak tercatat di access log **dan** error log proksi (R-22). Cek di server nyata sesudah uji pertama: `grep -c <token> /var/log/nginx/*.log` harus 0. Jangan pakai profil Caddy untuk WooWa sebelum log galatnya disaring.
+- [ ] Token webhook tidak tercatat di access log **dan** error log proksi (R-22). Cek di server nyata sesudah uji pertama: `grep -c <token> /var/log/nginx/*.log` harus 0. Jangan pakai `Caddyfile.berkas` untuk WooWa: log galatnya belum disaring.
 - [ ] Contoh galat nyata (401, 403, 404, 429) diketahui: status mana yang soal akun dan mana yang soal satu nomor (R-28).
 - [ ] Webhook tanpa tanda tangan: token acak panjang di path, bisa dirotasi, tidak tercatat di log proksi; isi divalidasi ketat, ukuran dan laju dibatasi, hanya nomor kontak yang dikenal.
 - [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).
