@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { konfigurasiAlarm, periksaBerkas, retensiDari, SEMUA_BUTIR, urutkanPeran } from "../../scripts/aktivasi/skema";
+import { konfigurasiAlarm, peranDiToko, periksaBerkas, retensiDari, semuaPeran, SEMUA_BUTIR, urutkanPeran } from "../../scripts/aktivasi/skema";
 import { PROPOSED_RETENTION } from "../../src/domain/retention";
 
 const berkas = (n: string) => readFileSync(resolve(__dirname, "../../../eksekusi/keputusan", n), "utf8");
@@ -72,5 +72,13 @@ describe("berkas keputusan B1–B5", () => {
     expect(retensiDari(k).webhook_payload).toBe(PROPOSED_RETENTION.webhook_payload);
     expect(konfigurasiAlarm(k)).toMatchObject({ channel: "recorder", recipient_ref: null, token_ref: null });
     expect(urutkanPeran(["marketing", "pemilik"])).toEqual(["pemilik", "marketing"]);
+  });
+
+  it("peran_toko mengganti peran di satu toko; akun memegang gabungannya", () => {
+    const k = periksaBerkas(ubah("peran: [keuangan], toko: [toko-contoh]", "peran: [keuangan], toko: [toko-contoh], peran_toko: { toko-contoh: [cs, keuangan] }")).data!;
+    const o = k["B2.1"][1]!;
+    expect(peranDiToko(o, "toko-contoh")).toEqual(["cs", "keuangan"]);
+    expect(semuaPeran(o)).toEqual(["cs", "keuangan"]);
+    expect(galat(ubah("peran: [cs], toko: [toko-contoh]", "peran: [cs], toko: [toko-contoh], peran_toko: { toko-lain: [cs] }"))).toMatch(/peran_toko "toko-lain"/);
   });
 });

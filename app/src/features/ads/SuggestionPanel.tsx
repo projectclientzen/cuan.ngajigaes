@@ -53,6 +53,7 @@ function PeriodCol({ title, p }: { title: string; p: SuggestionPeriod | null }) 
 /** Panel "Saran mesin" (PRD 17, FE07). Angka dan ambang berasal dari server; layar tidak menghitung aturan kedua. */
 export function SuggestionPanel({ s }: { s: AdSuggestion }) {
   const tone = s.action === "increase" ? "info" : s.action === "maintain" ? "info" : s.action === "fatigue" || s.action === "data_hold" ? "amber" : "red";
+  const decided = s.reasons.filter((r) => r.code.startsWith("KEPUTUSAN_"));
   return (
     <Panel pad title="Saran mesin" aria-label="Saran mesin" action={<SuggestionBadge action={s.action} />}>
       <p className={styles.title}>{s.title}</p>
@@ -75,6 +76,16 @@ export function SuggestionPanel({ s }: { s: AdSuggestion }) {
             <li key={c}>{c}</li>
           ))}
         </ul>
+      ) : null}
+      {decided.length > 0 ? (
+        <>
+          <h3 className={styles.sub}>Batas yang dipakai</h3>
+          <ul className={styles.list}>
+            {decided.map((r) => (
+              <li key={r.code}>{r.text}</li>
+            ))}
+          </ul>
+        </>
       ) : null}
       {s.needed_evidence.length > 0 ? (
         <>

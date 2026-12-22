@@ -18,7 +18,7 @@ B1.6: 2                           # tes bersamaan
 B1.7: { kali_target_cpa: 2 }      # atau { rupiah: 100000 }
 B1.8: { EBOOK-CONTOH: 40000, KELAS-CONTOH: hitung_dari_margin }
 
-# B2 pengguna dan peran. Peran PERTAMA menentukan izin (pemilik selalu didahulukan).
+# B2 pengguna dan peran. Izin = gabungan semua peran. peran_toko: {kode: [peran]} mengganti peran di satu toko.
 B2.1:
   - { login: pemilik-contoh, nama: Pemilik (contoh), inisial: PC, peran: [pemilik, marketing], toko: [toko-contoh] }
   - { login: keuangan-contoh, nama: Keuangan (contoh), inisial: KC, peran: [keuangan], toko: [toko-contoh] }

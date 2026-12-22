@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CSV_BOM, toCsv, type CsvCell } from "@/domain/csv";
 import { auditBestEffort } from "./audit";
+import { exportPermissions } from "@/domain/permissions";
 import { ctxCan, errorJson, guardStoreInput, type AuthContext } from "./auth";
 import { buildAdsInsights } from "./ads";
 import { buildEnvelope, loadContext } from "./dataset";
@@ -36,7 +37,8 @@ const statusLabel = { paid: "Lunas", pending: "Menunggu", refunded: "Refund", ca
 const num = (s: string | null): CsvCell => (s === null ? null : Number(s));
 
 /** Ekspor CSV. Cakupan dan penyamaran identik dengan endpoint daftar karena memakai builder yang sama. */
-export async function exportCsv(ctx: AuthContext, req: Request): Promise<Response> {
+export async function exportCsv(session: AuthContext, req: Request): Promise<Response> {
+  const ctx: AuthContext = { ...session, permissions: exportPermissions(session.user.roles, session.permissions) };
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
   const { kind, filters } = body.value;

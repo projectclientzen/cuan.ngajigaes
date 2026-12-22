@@ -2,7 +2,7 @@ import { demoUserById, simStoreFor, type DemoUser } from "@/demo/users";
 import { effectivePermissions, permissionsOf, sensitivePolicy, type Permission, type Role } from "@/domain/permissions";
 import type { ApiError } from "@/types/api";
 import { auditBestEffort } from "./audit";
-import { buildStoreGrants, isRestricted, UNRESTRICTED, type StoreGrants } from "./auth-grants";
+import { buildStoreGrants, isRestricted, storeRoles, UNRESTRICTED, type StoreGrants } from "./auth-grants";
 import { mfaStatus } from "./auth-mfa";
 import { loadAccess, resolveSession, revokeSession, setSessionStore } from "./auth-session";
 import { getPool } from "./db/pool";
@@ -27,8 +27,9 @@ export interface AuthUser {
   login: string;
   name: string;
   initials: string;
-  /** Peran utama = roles[0]. */
+  /** Peran utama = roles[0]; hanya label. Keputusan akses memakai AuthContext.permissions. */
   role: Role;
+  /** Semua peran pengguna di toko sesi. */
   roles: Role[];
 }
 
@@ -105,14 +106,15 @@ export async function currentContext(): Promise<AuthContext | null> {
     await setSessionStore(pool, r.sessionId, storeUuid);
   }
   const store = access.find((a) => a.storeUuid === storeUuid)!;
-  const role = r.user.roles[0]!;
+  const roles = storeRoles(access, storeUuid);
+  const role = roles[0]!;
   return {
-    user: { id: r.user.id, login: r.user.login, name: r.user.name, initials: r.user.initials, role, roles: r.user.roles },
+    user: { id: r.user.id, login: r.user.login, name: r.user.name, initials: r.user.initials, role, roles },
     role,
     storeId: store.code,
     storeUuid,
     grants: grants!,
-    permissions: effectivePermissions(role, isRestricted(grants!)),
+    permissions: effectivePermissions(roles, isRestricted(grants!)),
     simulation: getEnv().simulation,
     sessionId: r.sessionId,
     mfaVerifiedAt: r.mfaVerifiedAt,
@@ -182,7 +184,7 @@ export async function requirePermission(perm: Permission, req?: Request): Promis
       storeUuid: ctx.storeUuid,
       actorId: ctx.storeUuid ? ctx.user.id : null,
       reason: "Izin peran tidak mencukupi",
-      after: { role: ctx.role, path: req ? new URL(req.url).pathname : null },
+      after: { role: ctx.user.roles.join("+"), path: req ? new URL(req.url).pathname : null },
     });
     return { ok: false, response: forbidden() };
   }

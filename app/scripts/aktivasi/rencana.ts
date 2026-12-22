@@ -5,6 +5,7 @@ import { z } from "zod";
 import { alertConfigSchema, PROPOSED_ALERT_CONFIG } from "../../src/domain/alerts";
 import { permissionsOf } from "../../src/domain/permissions";
 import { PROPOSED_RETENTION, retentionPolicySchema, RETENTION_KINDS } from "../../src/domain/retention";
+import { KEPUTUSAN_KEY } from "../../src/domain/saran";
 import { ALERT_SETTING_KEY } from "../../src/server/alerts/service";
 import { audit } from "../../src/server/audit";
 import type { AuthContext } from "../../src/server/auth";
@@ -15,12 +16,12 @@ import { pgSettings } from "../../src/server/ops/settings";
 import { getPlanStore, type PlanBasis } from "../../src/server/plans";
 import { RETENTION_SETTING_KEY } from "../../src/server/privacy/retention";
 import { createPgStore } from "../../src/server/produk/store-pg";
-import { konfigurasiAlarm, PERAN, retensiDari, urutkanPeran, type Keputusan } from "./skema";
+import { konfigurasiAlarm, PERAN, peranDiToko, retensiDari, semuaPeran, type Keputusan } from "./skema";
 
-export const CATATAN_KEY = "aktivasi.keputusan";
 const ALASAN = "Impor keputusan aktivasi B1–B5";
-/** Butir yang disimpan sebagai catatan keputusan; aplikasi belum punya tempat yang memakainya. */
-export const HANYA_DICATAT = ["B1.6", "B1.7", "B1.8", "B2.2", "B2.3", "B3.4", "B3.5", "B3.6", "B3.7", "B5.2", "B5.6"] as const;
+/** Butir yang disimpan di ops_settings; hanya DIPAKAI (mesin saran iklan) yang mengubah perilaku aplikasi. */
+const DIPAKAI = ["B1.6", "B1.7", "B1.8"] as const;
+const HANYA_DICATAT = ["B2.2", "B2.3", "B3.4", "B3.5", "B3.6", "B3.7", "B5.2", "B5.6"] as const;
 
 export interface Perubahan {
   butir: string;
@@ -70,10 +71,13 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
   // Pemilik utama dibuat lebih dulu karena menjadi pelaku audit.
   const orang = [...k["B2.1"]].sort((a, b) => Number(b.login === k.pemilik_utama) - Number(a.login === k.pemilik_utama));
   for (const o of orang) {
-    const urut = urutkanPeran(o.peran);
+    const urut = semuaPeran(o);
     const roles = urut.map((p) => PERAN[p]);
     const mfa = roles.includes("owner") || roles.includes("finance");
-    if (roles.length > 1 && roles[0] !== "owner") catatan.push(`B2.1: ${o.login} punya ${roles.length} peran, tetapi aplikasi hanya memakai izin peran pertama (${urut[0]}).`);
+    for (const t of o.toko) {
+      const di = peranDiToko(o, t);
+      if (di.includes("cs") && !di.includes("pemilik") && di.length > 1) catatan.push(`B2.1: ${o.login} di ${t} memegang CS bersama peran lain: larangan CS tetap berlaku (tidak bisa tandai lunas, ekspor tanpa identitas penuh).`);
+    }
     const u = await maybeOne<{ id: string; display_name: string; initials: string; roles: string[]; active: boolean; mfa_required: boolean; password_hash: string | null }>(
       tx, "select id, display_name, initials, roles, active, mfa_required, password_hash from users where login = $1", [o.login]);
     if (!u) {
@@ -155,29 +159,42 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
           else for (const s of x.sku!) mau.add(`product:${s}`);
         }
       }
-      const kini = await rows<{ id: string; scope: string; sku: string | null }>(
+      const kini = await rows<{ id: string; scope: string; sku: string | null; roles: string[] }>(
         tx,
-        `select g.id, g.scope, p.sku from access_grants g join stores s on s.id = g.store_id join users u on u.id = g.user_id
+        `select g.id, g.scope, p.sku, g.roles from access_grants g join stores s on s.id = g.store_id join users u on u.id = g.user_id
            left join products p on p.id = g.product_id where u.login = $1 and s.code = $2`,
         [o.login, code]);
+      const roles = peranDiToko(o, code).map((p) => PERAN[p]);
       const ada = new Set(kini.map((g) => `${g.scope}:${g.sku ?? ""}`));
       const baru = [...mau].filter((x) => !ada.has(x));
       const cabut = kini.filter((g) => !mau.has(`${g.scope}:${g.sku ?? ""}`));
-      if (baru.length === 0 && cabut.length === 0) continue;
+      const gantiPeran = mau.size > 0 && kini.some((g) => g.roles.join() !== roles.join());
+      if (baru.length === 0 && cabut.length === 0 && !gantiPeran) continue;
       const butir = batas.some((x) => x.login === o.login && x.toko === code) ? "B2.4" : "B2.1";
       const sebut = (x: string) => (x === "store:" ? "seluruh toko" : x === "assigned:" ? "yang ditugaskan" : `produk ${x.slice(8)}`);
-      const teks = [baru.length ? `beri ${baru.map(sebut).join(", ")}` : "", cabut.length ? `cabut ${cabut.map((g) => sebut(`${g.scope}:${g.sku ?? ""}`)).join(", ")}` : ""].filter(Boolean).join("; ");
+      const teks = [
+        baru.length ? `beri ${baru.map(sebut).join(", ")}` : "",
+        cabut.length ? `cabut ${cabut.map((g) => sebut(`${g.scope}:${g.sku ?? ""}`)).join(", ")}` : "",
+        mau.size > 0 ? `peran ${peranDiToko(o, code).join(" + ")}` : "",
+      ].filter(Boolean).join("; ");
       tambah(butir, `akses ${o.login} di ${code}: ${teks}`, async () => {
         const uid = (await idUser(o.login))!;
         const store = (await idToko(code))!;
         for (const g of cabut) await tx.query("delete from access_grants where id = $1", [g.id]);
+        if (mau.size > 0) await tx.query("update access_grants set roles = $3 where user_id = $1 and store_id = $2", [uid, store, roles]);
         for (const x of baru) {
           const [scope, s] = x.split(":") as [string, string];
-          await tx.query("insert into access_grants (user_id, store_id, product_id, scope, granted_by) values ($1, $2, $3, $4, $5)", [uid, store, s ? await idProduk(s) : null, scope, await pelaku()]);
+          await tx.query("insert into access_grants (user_id, store_id, product_id, scope, granted_by, roles) values ($1, $2, $3, $4, $5, $6)", [uid, store, s ? await idProduk(s) : null, scope, await pelaku(), roles]);
         }
-        await catat("permission", uid, "aktivasi.access", { grants: [...ada] }, { grants: [...mau] }, store);
+        await catat("permission", uid, "aktivasi.access", { grants: [...ada], roles: [...new Set(kini.flatMap((g) => g.roles))] }, { grants: [...mau], roles: mau.size > 0 ? roles : [] }, store);
       });
     }
+  }
+
+  // Empat mata rekonsiliasi Meta berlaku per toko: peringatkan toko yang hanya punya satu orang keuangan/pemilik.
+  for (const code of kodeToko) {
+    const peninjau = orang.filter((o) => o.toko.includes(code) && peranDiToko(o, code).some((p) => p === "pemilik" || p === "keuangan"));
+    if (peninjau.length < 2) catatan.push(`B2.2: toko ${code} hanya punya ${peninjau.length} pengguna keuangan/pemilik; rekonsiliasi Meta toko itu tidak bisa ditinjau orang kedua.`);
   }
 
   // ---------- B3.2 bundel (layanan produk) ----------
@@ -272,12 +289,12 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
   // ---------- butir yang hanya dicatat ----------
   // "usulan" disimpan sebagai angka usulan di formulir, supaya catatan tidak bergantung pada dokumen.
   const usulan: Record<string, unknown> = { "B1.6": 2, "B1.7": { kali_target_cpa: 2 } };
-  const dicatat = Object.fromEntries(HANYA_DICATAT.map((b) => [b, k[b] === "usulan" ? usulan[b] : k[b]]));
-  const lama = await setelan.get(CATATAN_KEY, z.record(z.string(), z.unknown()), {});
+  const dicatat = Object.fromEntries([...DIPAKAI, ...HANYA_DICATAT].map((b) => [b, k[b] === "usulan" ? usulan[b] : k[b]]));
+  const lama = await setelan.get(KEPUTUSAN_KEY, z.record(z.string(), z.unknown()), {});
   if (lama.decision !== "decided" || stabil(lama.value) !== stabil(dicatat)) {
-    tambah("catatan", `simpan keputusan ${HANYA_DICATAT.join(", ")}`, async () => {
-      await setelan.put(CATATAN_KEY, dicatat, await pelaku(), new Date());
-      await catat("ops_settings", CATATAN_KEY, "aktivasi.catatan", lama.decision === "decided" ? lama.value : null, dicatat);
+    tambah("catatan", `simpan keputusan ${[...DIPAKAI, ...HANYA_DICATAT].join(", ")}`, async () => {
+      await setelan.put(KEPUTUSAN_KEY, dicatat, await pelaku(), new Date());
+      await catat("ops_settings", KEPUTUSAN_KEY, "aktivasi.catatan", lama.decision === "decided" ? lama.value : null, dicatat);
     });
   }
   catatan.push(`Hanya dicatat, belum mengubah perilaku aplikasi: ${HANYA_DICATAT.join(", ")}.`);

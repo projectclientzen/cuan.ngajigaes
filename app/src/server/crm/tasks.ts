@@ -25,7 +25,7 @@ export async function listTasks(ctx: AuthContext, input: z.output<typeof taskLis
   const args: unknown[] = [storeUuid];
   const where = ["t.store_id = $1"];
   // CS (dan PIC terbatas) hanya melihat tugas penugasannya; pemilik memilih saya/semua.
-  const mine = assignedOnly || (input.scope ?? (ctx.role === "owner" ? "all" : "mine")) === "mine";
+  const mine = assignedOnly || (input.scope ?? (ctx.user.roles.includes("owner") ? "all" : "mine")) === "mine";
   if (assignedOnly) {
     args.push(ctx.user.id);
     where.push(`(t.assignee_id = $${args.length} or c.owner_id = $${args.length})`);

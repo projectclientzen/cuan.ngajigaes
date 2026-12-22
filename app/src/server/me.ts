@@ -8,7 +8,7 @@ import { getRepository } from "./repo";
 
 export async function buildMe(ctx: AuthContext): Promise<MeResponse> {
   return {
-    user: { id: ctx.user.id, name: ctx.user.name, initials: ctx.user.initials, role: ctx.role, role_label: ROLE_LABEL[ctx.role] },
+    user: { id: ctx.user.id, name: ctx.user.name, initials: ctx.user.initials, role: ctx.role, role_label: ctx.user.roles.map((r) => ROLE_LABEL[r]).join(" + ") },
     role: ctx.role,
     permissions: ctx.permissions,
     stores: await listUserStores(ctx),

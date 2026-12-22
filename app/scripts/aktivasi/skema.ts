@@ -17,6 +17,8 @@ const bulat = (min: number, max: number) => z.number("isi angka").int("harus bil
 const atauUsulan = <T extends z.ZodType>(s: T) => z.union([z.literal("usulan"), s]);
 const perToko = <T extends z.ZodType>(s: T) => z.record(kode, s);
 
+const daftarPeran = z.array(z.enum(Object.keys(PERAN) as [Peran, ...Peran[]], "peran: pemilik, marketing, cs, keuangan atau pengamat")).min(1);
+
 const retensi = Object.fromEntries(
   RETENTION_KINDS.map((k, i) => [`B4.${i + 1}`, atauUsulan(bulat(RETENTION_SPECS[k].min_days, 3650))]),
 );
@@ -35,8 +37,10 @@ export const BUTIR = {
       login,
       nama: z.string().trim().min(1).max(80),
       inisial: z.string().trim().min(1).max(4),
-      peran: z.array(z.enum(Object.keys(PERAN) as [Peran, ...Peran[]], "peran: pemilik, marketing, cs, keuangan atau pengamat")).min(1),
+      peran: daftarPeran,
       toko: z.array(kode).min(1),
+      /** Peran khusus di satu toko; toko yang tidak disebut memakai `peran`. */
+      peran_toko: z.record(kode, daftarPeran).optional(),
     }),
   ).min(1),
   "B2.2": login,
@@ -183,20 +187,24 @@ function silang(k: Keputusan): string[] {
   const orang = k["B2.1"];
   const logins = orang.map((o) => o.login);
   for (const d of ganda(logins)) g.push(`B2.1: login "${d}" ganda.`);
-  for (const o of orang) for (const t of o.toko) if (!toko.includes(t)) g.push(`B2.1: toko "${t}" untuk ${o.login} tidak ada di B1.1.`);
+  for (const o of orang) {
+    for (const t of o.toko) if (!toko.includes(t)) g.push(`B2.1: toko "${t}" untuk ${o.login} tidak ada di B1.1.`);
+    for (const t of Object.keys(o.peran_toko ?? {})) if (!o.toko.includes(t)) g.push(`B2.1: peran_toko "${t}" untuk ${o.login} tidak ada di daftar tokonya.`);
+  }
   const cari = (l: string) => orang.find((o) => o.login === l);
   const utama = cari(k.pemilik_utama);
-  if (!utama || !utama.peran.includes("pemilik")) g.push("pemilik_utama: harus salah satu login di B2.1 dengan peran pemilik.");
-  else for (const t of toko) if (!utama.toko.includes(t)) g.push(`B2.1: pemilik utama harus punya akses ke toko "${t}".`);
+  if (!utama || !utama.toko.some((t) => peranDiToko(utama, t).includes("pemilik"))) g.push("pemilik_utama: harus salah satu login di B2.1 dengan peran pemilik.");
+  else for (const t of toko) if (!utama.toko.includes(t) || !peranDiToko(utama, t).includes("pemilik")) g.push(`B2.1: pemilik utama harus punya akses ke toko "${t}" sebagai pemilik.`);
+  const pegangUang = (o: Orang) => semuaPeran(o).some((p) => p === "pemilik" || p === "keuangan");
   const uang = cari(k["B2.2"]);
-  if (!uang || !["pemilik", "keuangan"].includes(peranUtama(uang.peran))) g.push("B2.2: harus login di B2.1 yang peran pertamanya keuangan atau pemilik.");
-  if (orang.filter((o) => ["pemilik", "keuangan"].includes(peranUtama(o.peran))).length < 2) g.push("B2.2: rekonsiliasi Meta butuh dua orang berbeda (empat mata). Minimal dua pengguna berperan keuangan atau pemilik di B2.1.");
+  if (!uang || !pegangUang(uang)) g.push("B2.2: harus login di B2.1 yang berperan keuangan atau pemilik.");
+  if (orang.filter(pegangUang).length < 2) g.push("B2.2: rekonsiliasi Meta butuh dua orang berbeda (empat mata). Minimal dua pengguna berperan keuangan atau pemilik di B2.1.");
   if (!cari(k["B2.3"]) || k["B2.3"] === k.pemilik_utama) g.push("B2.3: cadangan harus login di B2.1 yang berbeda dari pemilik_utama.");
   if (k["B2.4"] !== "tidak_ada") {
     for (const p of k["B2.4"]) {
       const o = cari(p.login);
       if (!o || !o.toko.includes(p.toko)) g.push(`B2.4: ${p.login} tidak terdaftar pada toko "${p.toko}" di B2.1.`);
-      else if (o.peran.includes("pemilik")) g.push(`B2.4: pemilik (${p.login}) tidak bisa dibatasi.`);
+      else if (peranDiToko(o, p.toko).includes("pemilik")) g.push(`B2.4: pemilik (${p.login}) tidak bisa dibatasi.`);
       if (p.cakupan === "produk" && !p.sku) g.push(`B2.4: cakupan produk untuk ${p.login} butuh daftar sku.`);
       if (p.cakupan === "ditugaskan" && p.sku) g.push(`B2.4: cakupan ditugaskan untuk ${p.login} tidak memakai sku.`);
       for (const s of p.sku ?? []) if (!k["B3.1"].find((x) => x.sku === s)?.varian_scalev[p.toko]) g.push(`B2.4: SKU "${s}" tidak terpetakan di toko "${p.toko}".`);
@@ -230,12 +238,16 @@ function silang(k: Keputusan): string[] {
   return g;
 }
 
-/** Izin aplikasi mengikuti peran PERTAMA. Pemilik selalu ditaruh paling depan. */
+type Orang = Isi["B2.1"][number];
+export const peranDiToko = (o: Orang, toko: string): Peran[] => urutkanPeran(o.peran_toko?.[toko] ?? o.peran);
+/** Semua peran akun (gabungan seluruh tokonya). */
+export const semuaPeran = (o: Orang): Peran[] => urutkanPeran(o.toko.flatMap((t) => peranDiToko(o, t)));
+
+/** Izin = gabungan semua peran; urutan hanya menentukan label peran utama. Pemilik selalu ditaruh paling depan. */
 export function urutkanPeran(peran: readonly Peran[]): Peran[] {
   const unik = [...new Set(peran)];
   return unik.includes("pemilik") ? ["pemilik", ...unik.filter((p) => p !== "pemilik")] : unik;
 }
-const peranUtama = (p: readonly Peran[]): Peran => urutkanPeran(p)[0]!;
 
 export function retensiDari(k: Keputusan): RetentionDays {
   return Object.fromEntries(
