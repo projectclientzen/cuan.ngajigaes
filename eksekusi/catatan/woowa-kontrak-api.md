@@ -45,19 +45,28 @@ Endpoint grup (`*_group_id`, `get_group_id`, `getGroupMember`) tidak dibutuhkan 
 5. Batas laju, jeda antar pesan yang aman, dan panduan anti-blokir.
 6. Mode uji/sandbox: tidak ada.
 
-## 5. Akibat untuk desain aplikasi
+## 5. Akibat untuk desain dan yang sudah dibangun (agen W)
 
-| Temuan | Keputusan usulan |
+Semua di bawah teruji hanya terhadap server tiruan 127.0.0.1. Belum ada satu pun panggilan ke notifapi.com.
+
+| Temuan | Yang dibangun (`app/src/server/woowa/`) |
 |---|---|
-| Kunci di body JSON | Jangan pernah mencatat body permintaan/respons mentah ke log; samarkan field `key`. Kunci tetap lewat `secret_ref` di env server |
-| Webhook tanpa tanda tangan | URL webhook memakai token acak panjang di path (mis. `/api/webhooks/woowa/<token>`), token disimpan sebagai secret dan bisa dirotasi. Payload divalidasi ketat (zod), nomor harus cocok kontak yang dikenal, ukuran dibatasi, rate limit per IP. Event yang memicu aksi besar (STOP, balasan) tetap tercatat dengan sumber "webhook tanpa tanda tangan" |
-| Tidak ada callback status | Worker menarik `status_msg_id` untuk pesan terkirim (berkala, terbatas), plus `report_json` harian untuk rekonsiliasi |
-| Otomasi tidak resmi | Risiko nomor diblokir WhatsApp. Pertahankan batas frekuensi yang ada (1 otomatis/24 jam, 2 promosi/7 hari, jam 09.00–18.00), jeda acak antar kiriman, `check_number` sebelum kirim, dan tombol henti. Pertimbangkan nomor khusus otomasi, bukan nomor CS utama |
-| Tidak ada sandbox | Uji nyata pertama hanya ke nomor internal berizin (PRD 11), satu per satu |
+| Kunci di body JSON | `notifapi.ts` membaca `WOOWA_API_KEY` dari env server. Body permintaan dan respons mentah tidak pernah dicatat, nomor disamarkan, pengalihan (redirect) ditolak agar kunci tidak terbawa ke host lain |
+| Adaptor harus mati di luar produksi | Dipilih hanya bila `APP_MODE=live`, `WOOWA_SEND_ENABLED=true`, `CONNECTORS_ENABLED=true` dan kunci ada. Flag menyala tanpa kunci = adaptor terkunci (semua ditahan). Selain itu perekam. Demo tidak bisa membuatnya; test hanya ke 127.0.0.1 |
+| Bentuk respons tidak diketahui | `parse.ts`: berhasil hanya bila ada `msg_id`/`message_id` tanpa tanda gagal. Selain itu pesan `unknown`, ditahan, tidak dikirim ulang |
+| Ulang percobaan | Kirim: diulang hanya bila permintaan pasti belum sampai (koneksi ditolak, DNS). 5xx atau timeout saat kirim = `unknown`, TIDAK diulang (bisa ganda). 4xx gagal tanpa ulang. Endpoint baca (`check_number`, `status_msg_id`, `report_json`, `qr_status`) diulang maks. 2 kali pada 5xx/timeout |
+| Risiko blokir | `check_number` sebelum kirim (hanya "tidak terdaftar" yang jelas yang menghentikan), jeda acak 3-8 detik antar kiriman di live, batas frekuensi dan jam kirim yang sudah ada |
+| Pesan mode `simulation` | Ditahan dengan kode `SIMULATION_ONLY` oleh adaptor nyata. Semua pesan alur, pascapembelian dan after-sales saat ini dibuat bermode `simulation`, jadi TIDAK terkirim sampai pemilik memutuskan mengubahnya. Yang bisa terkirim: broadcast `internal_test` dan `production` |
+| Webhook tanpa tanda tangan | `POST /api/webhooks/woowa/<token>`: token aktif + sebelumnya (waktu-konstan), maks. 64 KB, 120/menit per alamat, demo 404. Balasan kontak dikenal memicu `message.replied`; STOP memblokir nomor di semua toko (juga nomor tak dikenal); kontak tidak pernah dibuat. Yang disimpan hanya bentuk payload (`woowa_inbound`, migrasi 1030) |
+| Tidak ada callback status | `reconcile.ts`: `status_msg_id` untuk pesan `accepted` (20 per putaran, ulang 30 menit, maks. 48 jam) dan `report_json` kemarin sekali sehari. Hanya kata persis `delivered`/`sampai`/`read`/`dibaca` yang mengubah status |
+| Gambar/berkas | Belum dibangun: antarmuka kirim saat ini teks saja |
 
 ## 6. Bukti yang masih dibutuhkan (pemilik atau Hermes, setelah subdomain ada)
 
-1. Satu respons nyata `send_message`/`async_send_message` ke nomor internal (tanpa kunci) untuk memastikan bentuk respons dan `msg_id`.
-2. Satu payload webhook pesan masuk nyata dari nomor internal, disamarkan, untuk kontrak zod.
-3. Konfirmasi layanan yang dipakai (Server/Extension/Android) dan batas kirim paket Eco.
-4. Host `notifapi.com` perlu diizinkan di jaringan VPS (dan di environment cloud bila agen menguji kontrak).
+Tempel contoh (tanpa kunci) ke `app/fase0-mentah/woowa/` (di-gitignore) dengan nama `send*.json`, `check*.json`, `status*.json`, `report*.json`, `webhook*.json`, lalu jalankan `npm run woowa:cek-kontrak` di `app/`. Hasil "TIDAK" berarti pengurai di `parse.ts` harus disesuaikan.
+
+1. Respons `async_send_message` ke nomor internal (bentuk dan letak `msg_id`). Bila tidak memuat `msg_id`, semua kiriman akan berstatus `unknown`.
+2. Payload webhook pesan masuk nyata (nama field pengirim, teks, ID; apakah JSON).
+3. Respons `check_number` untuk nomor terdaftar dan tidak terdaftar, `status_msg_id` pesan dibaca, `report_json`, `qr_status` saat perangkat terputus (cek sesi saat ini hanya melihat panggilan berhasil).
+4. Konfirmasi layanan yang dipakai (Server/Extension/Android) dan batas kirim paket Eco.
+5. Host `notifapi.com` diizinkan di jaringan VPS.
