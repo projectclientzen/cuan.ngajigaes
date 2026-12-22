@@ -20,6 +20,7 @@
   handle @sse {
     reverse_proxy app:3100 {
       flush_interval -1
+      header_down -Strict-Transport-Security
       transport http {
         read_timeout 1h
       }
@@ -27,6 +28,9 @@
   }
 
   handle {
-    reverse_proxy app:3100
+    reverse_proxy app:3100 {
+      # Proksi satu-satunya sumber HSTS: buang kiriman aplikasi (APP_MODE=live).
+      header_down -Strict-Transport-Security
+    }
   }
 }

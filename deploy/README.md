@@ -115,6 +115,13 @@ curl -sI https://staging.<domain>/masuk | grep -i strict-transport      # max-ag
 # d. dari komputer lain: port 3100 dan 5432 tertutup; hanya 22/80/443 terbuka
 ```
 
+**Satu sumber per header** (rincian di [KEAMANAN.md](../eksekusi/KEAMANAN.md) 4a):
+
+| Header | Sumber tunggal | Catatan proksi |
+|---|---|---|
+| CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, COOP, CORP | Aplikasi | Proksi tidak menambah atau menimpa |
+| Strict-Transport-Security | Proksi | nginx `proxy_hide_header`, Caddy `header_down -`; jumlahnya harus 1 |
+
 ### 6. Backup terenkripsi ke luar VPS
 
 **Kunci backup (dilakukan pemilik, di komputer pemilik, bukan di VPS):**
@@ -174,4 +181,4 @@ Ulangi uji beban di staging VPS (100.000 order, 10 pengguna, p95 API ≤ 3 dtk) 
 - Karena port 80/443 milik nginx host yang melayani situs produksi lain, proksi staging **tidak** boleh naik di kedua port itu. Server block nginx host ada di `nginx/host-staging.conf.example` (meneruskan 443 → `127.0.0.1:3120`; SSE tanpa buffering, XFF ditimpa `$remote_addr`, HSTS satu sumber) — **jangan diaktifkan** sampai pemilik memberi subdomain dan menyetujui `nginx -t` + reload.
 - Satu proses web Node melayani semua permintaan (catatan [bukti-perf](../eksekusi/bukti-perf/README.md)).
 - Aplikasi mendengarkan `0.0.0.0:3100` **di dalam jaringan kontainer** (agar proksi di kontainer lain bisa menjangkau); pagar pengaman adalah tidak adanya `ports:` dan firewall. Pada pemasangan tanpa Docker aplikasi tetap hanya di `127.0.0.1:3100`.
-- Nginx: `add_header` dan `proxy_set_header` tidak diwarisi ke `location` yang mendefinisikan sendiri. Itulah sebabnya header proksi ada di `nginx/proxy-headers.conf` yang di-include di setiap location, dan HSTS diulang di location SSE (snippet awal di OPERASI.md kehilangan keduanya pada `/api/v1/events`).
+- Nginx: `add_header` dan `proxy_set_header` tidak diwarisi ke `location` yang mendefinisikan sendiri. Itulah sebabnya header proksi ada di `nginx/proxy-headers.conf` yang di-include di setiap location, dan `add_header` HSTS diulang di location SSE (`proxy_hide_header` di level server tetap diwarisi karena tidak ada location yang menulisnya sendiri) (snippet awal di OPERASI.md kehilangan keduanya pada `/api/v1/events`).
