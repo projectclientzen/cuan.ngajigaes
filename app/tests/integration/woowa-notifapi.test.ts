@@ -1,0 +1,252 @@
+// Adaptor notifapi terhadap server HTTP tiruan di 127.0.0.1 dengan penyimpanan PostgreSQL, dan webhook masuk WooWa.
+// Tidak ada permintaan ke host luar: konstruktor mode test hanya menerima loopback.
+import { createHmac, randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { closePool } from "@/server/db/pool";
+import { dispatchDue, dispatchMessage } from "@/server/woowa/controller";
+import { encryptValue, phoneDestKey } from "@/server/woowa/identity";
+import { NotifapiTransport } from "@/server/woowa/notifapi";
+import { PgWoowaStore } from "@/server/woowa/pg";
+import { enqueuePostpurchase } from "@/server/woowa/pg-outbound";
+import { reconcileReport, reconcileSent } from "@/server/woowa/reconcile";
+import { useTestMode } from "./auth-helpers";
+import { cloneSeeded, type ScalevCtx } from "./scalev-helpers";
+
+const KEY = "KUNCI-TIRUAN-TIDAK-NYATA";
+const TOKEN = "t".repeat(40);
+const OLD_TOKEN = "u".repeat(40);
+const T0 = new Date("2027-03-01T10:00:00+07:00");
+
+type Mock = { status: number; body?: unknown; delayMs?: number };
+let server: Server;
+let baseUrl: string;
+let calls: { path: string; body: Record<string, string> }[] = [];
+let replies: Record<string, Mock[]> = {};
+const on = (path: string, ...m: Mock[]) => (replies[path] = m);
+const sent = (path: string) => calls.filter((c) => c.path === path);
+
+let sc: ScalevCtx;
+let pool: Pool;
+let storeA: string;
+let contacts: string[];
+let logs: string[] = [];
+
+const api = () => new NotifapiTransport({ key: KEY, mode: "test", baseUrl, timeoutMs: 300, retryDelayMs: 1 });
+const store = () => new PgWoowaStore(pool, storeA, () => T0);
+const deps = () => ({ store: store(), transport: api(), sendEnabled: true });
+const phoneAt = (i: number) => `+62813770000${String(i).padStart(2, "0")}`;
+
+/** Pesan pascapembelian produksi untuk kontak ke-i. */
+async function message(i: number, mode = "production"): Promise<string> {
+  const o = await pool.query<{ id: string }>(
+    `insert into orders (store_id, contact_id, external_id, ordered_at, order_status, payment_status, paid_at, goods_net, invoice_total)
+     values ($1, $2, $3, $4, 'pending', 'paid', $4, 50000, 50000) returning id`,
+    [storeA, contacts[i], `NA-${randomUUID()}`, new Date(T0.getTime() - 3_600_000)],
+  );
+  await enqueuePostpurchase(pool, storeA, o.rows[0]!.id, T0);
+  const m = await pool.query<{ id: string }>("update messages set mode = $2 where dedup_key = $1 returning id", [`postpurchase:${o.rows[0]!.id}`, mode]);
+  return m.rows[0]!.id;
+}
+const state = async (id: string) => (await pool.query("select status, hold_code, block_code, provider_ref, attempts from messages where id = $1", [id])).rows[0];
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      const path = req.url!.slice(1);
+      calls.push({ path, body: JSON.parse(raw) });
+      const queue = replies[path] ?? [{ status: 200, body: {} }];
+      const m = queue.length > 1 ? queue.shift()! : queue[0]!;
+      setTimeout(() => {
+        res.writeHead(m.status, { "content-type": "application/json" });
+        res.end(typeof m.body === "string" ? m.body : JSON.stringify(m.body ?? {}));
+      }, m.delayMs ?? 0);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  sc = await cloneSeeded();
+  pool = sc.pool;
+  useTestMode(sc.url);
+  storeA = sc.demo.storeUuid;
+  contacts = (await pool.query<{ id: string }>("select id from contacts where store_id = $1 order by id limit 12", [storeA])).rows.map((r) => r.id);
+  for (const [i, id] of contacts.entries()) {
+    await pool.query("update identities set verified_at = null where contact_id = $1 and kind = 'phone'", [id]);
+    await pool.query("insert into identities (contact_id, kind, namespace, lookup_hash, value_enc, verified_at) values ($1, 'phone', 'wa', $2, $3, $4)", [id, createHmac("sha256", "na").update(phoneAt(i)).digest("hex"), encryptValue(phoneAt(i)), T0]);
+  }
+});
+
+beforeEach(async () => {
+  calls = [];
+  replies = {};
+  logs = [];
+  vi.restoreAllMocks();
+  for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void logs.push(a.map(String).join(" ")));
+  await pool.query("truncate message_attempts, message_events, messages, broadcast_recipients, broadcasts, message_blocks, woowa_sender, woowa_inbound cascade");
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  server.close();
+  await closePool();
+  await sc.drop();
+});
+
+describe("kirim lewat server tiruan", () => {
+  it("diterima: kunci di body, nomor 62 tanpa plus, msg_id tersimpan", async () => {
+    on("async_send_message", { status: 200, body: { data: { msg_id: "WW-1" } } });
+    const id = await message(0);
+    expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "sent" });
+    expect(await state(id)).toMatchObject({ status: "accepted", provider_ref: "WW-1" });
+    expect(sent("async_send_message")[0]!.body).toMatchObject({ key: KEY, phone_no: phoneAt(0).slice(1) });
+    expect(sent("check_number")).toHaveLength(1);
+  });
+
+  it("pesan bermode simulasi tidak pernah keluar", async () => {
+    const id = await message(1, "simulation");
+    expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "held", code: "SIMULATION_ONLY" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["respons tak dikenal", { status: 200, body: { status: "success" } }],
+    ["teks biasa", { status: 200, body: "OK" }],
+    ["5xx", { status: 502 }],
+    ["timeout", { status: 200, body: { msg_id: "terlambat" }, delayMs: 600 }],
+  ] as const)("%s: unknown ditahan, satu permintaan kirim saja", async (_n, mock) => {
+    on("async_send_message", mock);
+    const id = await message(2);
+    expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "unknown" });
+    await dispatchDue(deps());
+    expect(await state(id)).toMatchObject({ status: "unknown", attempts: 1, provider_ref: null });
+    expect(sent("async_send_message")).toHaveLength(1);
+  });
+
+  it("4xx: gagal tanpa pengulangan", async () => {
+    on("async_send_message", { status: 401, body: { error: "key" } });
+    const id = await message(3);
+    expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "failed" });
+    expect(sent("async_send_message")).toHaveLength(1);
+  });
+
+  it("nomor jelas tidak terdaftar: tidak dikirim", async () => {
+    on("check_number", { status: 200, body: { exists: false } });
+    const id = await message(4);
+    expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "failed" });
+    expect(sent("async_send_message")).toHaveLength(0);
+  });
+
+  it("server tidak bisa dihubungi: pasti belum terkirim, dijadwalkan ulang", async () => {
+    const id = await message(5);
+    const tmp = createServer();
+    await new Promise<void>((r) => tmp.listen(0, "127.0.0.1", r));
+    const closed = `http://127.0.0.1:${(tmp.address() as AddressInfo).port}`;
+    await new Promise((r) => tmp.close(r));
+    const down = new NotifapiTransport({ key: KEY, mode: "test", baseUrl: closed, retryDelayMs: 1 });
+    expect(await dispatchMessage({ store: store(), transport: down, sendEnabled: true }, id)).toMatchObject({ result: "retry", code: "NETWORK" });
+    expect(await state(id)).toMatchObject({ status: "queued" });
+  });
+
+  it("endpoint baca diulang saat 5xx (terbatas), tidak saat 4xx", async () => {
+    on("status_msg_id", { status: 500 }, { status: 503 }, { status: 200, body: { status: "read" } });
+    expect(await api().status("x")).toBe("read");
+    expect(sent("status_msg_id")).toHaveLength(3);
+    calls = [];
+    on("status_msg_id", { status: 500 });
+    expect(await api().status("x")).toBeNull();
+    expect(sent("status_msg_id")).toHaveLength(3);
+    calls = [];
+    on("qr_status", { status: 403 });
+    expect(await api().health()).toBe("gagal");
+    expect(sent("qr_status")).toHaveLength(1);
+  });
+
+  it("log tidak memuat kunci, nomor penuh atau isi respons", async () => {
+    on("async_send_message", { status: 200, body: { rahasia: phoneAt(6) } });
+    await dispatchMessage(deps(), await message(6));
+    on("check_number", { status: 400, body: { key: KEY } });
+    await api().checkNumber(phoneAt(6));
+    const all = logs.join("\n");
+    expect(all).toContain("check_number client 400");
+    expect(all).not.toContain(KEY);
+    expect(all).not.toContain(phoneAt(6).slice(1));
+    expect(all).not.toContain("rahasia");
+  });
+});
+
+describe("rekonsiliasi status", () => {
+  it("status_msg_id menaikkan pesan diterima menjadi dibaca, tidak ditanya lagi sebelum jeda; report_json hanya untuk pesan kita", async () => {
+    on("async_send_message", { status: 200, body: { msg_id: "WW-7" } }, { status: 200, body: { msg_id: "WW-8" } });
+    const a = await message(7);
+    const b = await message(8);
+    await dispatchMessage(deps(), a);
+    await dispatchMessage(deps(), b);
+    on("status_msg_id", { status: 200, body: { status: "read" } }, { status: 200, body: { apa: 1 } });
+    expect(await reconcileSent(pool, store(), api(), T0)).toEqual({ checked: 2, updated: 1 });
+    expect(await reconcileSent(pool, store(), api(), T0)).toEqual({ checked: 0, updated: 0 });
+    expect([(await state(a)).status, (await state(b)).status].sort()).toEqual(["accepted", "read"]);
+    on("report_json", { status: 200, body: { data: [{ msg_id: "WW-8", status: "delivered" }, { msg_id: "MANUAL", status: "read" }] } });
+    expect(await reconcileReport(pool, store(), api(), T0)).toEqual({ items: 2, matched: 1 });
+    expect((await pool.query("select 1 from message_events where provider_ref = 'MANUAL'")).rowCount).toBe(0);
+  });
+});
+
+describe("webhook masuk", () => {
+  const post = async (body: unknown, token = TOKEN) => {
+    const { POST } = await import("@/app/api/webhooks/woowa/[token]/route");
+    const r = await POST(new Request("http://localhost/api/webhooks/woowa/x", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }), { params: Promise.resolve({ token }) });
+    return { status: r.status, body: (await r.json()) as { status: string } };
+  };
+  const count = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rowCount;
+  const contactCount = () => count("select 1 from contacts");
+
+  beforeAll(() => {
+    process.env.WOOWA_WEBHOOK_TOKEN = TOKEN;
+    process.env.WOOWA_WEBHOOK_TOKEN_PREVIOUS = OLD_TOKEN;
+  });
+  afterAll(() => {
+    delete process.env.WOOWA_WEBHOOK_TOKEN;
+    delete process.env.WOOWA_WEBHOOK_TOKEN_PREVIOUS;
+  });
+
+  it("balasan kontak dikenal: contact_replies dan tugas sekali, payload ganda idempoten, isi tidak disimpan", async () => {
+    const before = (await count("select 1 from contact_replies"))!;
+    const body = { from: phoneAt(9).slice(1), message: "kak mau tanya rahasia", id: "IN-1" };
+    expect(await post(body)).toEqual({ status: 200, body: { status: "diterima" } });
+    expect(await post(body)).toEqual({ status: 200, body: { status: "duplikat" } });
+    expect(await count("select 1 from contact_replies")).toBe(before + 1);
+    expect(await count("select 1 from tasks where contact_id = $1 and kind = 'reply' and status = 'open'", [contacts[9]])).toBe(1);
+    const saved = JSON.stringify((await pool.query("select outcome, shape from woowa_inbound")).rows);
+    expect(saved).toContain('"reply"');
+    expect(saved).not.toMatch(/rahasia|6281377/);
+  });
+
+  it("STOP memblokir tujuan dan membatalkan antrean; token lama diterima saat rotasi", async () => {
+    const id = await message(10);
+    expect((await post({ data: { phone_no: phoneAt(10).slice(1), message: "Stop." } }, OLD_TOKEN)).status).toBe(200);
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(10))])).toBe(1);
+    expect(await state(id)).toMatchObject({ status: "blocked", block_code: "OPT_OUT" });
+    expect((await pool.query("select ng_contact_consent($1, 'marketing') as s", [contacts[10]])).rows[0].s).toBe("revoked");
+  });
+
+  it("nomor tak dikenal: disimpan tanpa membuat kontak; STOP tetap memblokir nomornya", async () => {
+    const before = await contactCount();
+    await post({ from: "628999000111", message: "halo" });
+    expect((await pool.query("select outcome from woowa_inbound")).rows).toEqual([{ outcome: "unknown_number" }]);
+    await post({ from: "628999000111", message: "BERHENTI" });
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey("+628999000111")])).toBe(1);
+    expect(await contactCount()).toBe(before);
+  });
+
+  it("bentuk tak dikenal disimpan 200; bukan JSON 400; token salah 404 tanpa jejak", async () => {
+    expect((await post({ aneh: true })).status).toBe(200);
+    expect((await post("bukan json")).status).toBe(400);
+    expect((await post({ from: phoneAt(11), message: "STOP" }, "z".repeat(40))).status).toBe(404);
+    expect((await pool.query("select outcome from woowa_inbound")).rows).toEqual([{ outcome: "unrecognized" }]);
+    expect(await count("select 1 from message_blocks")).toBe(0);
+  });
+});

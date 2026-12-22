@@ -1,14 +1,18 @@
 // Satu putaran pengiriman untuk satu toko (PostgreSQL): pesan jatuh tempo lewat pengendali, lalu pemeriksaan pesan unknown.
+import { enqueue } from "@/server/db/jobs";
 import { getPool } from "@/server/db/pool";
 import { getEnv } from "@/server/env";
+import { wibDayStart } from "@/domain/woowa/dispatch";
 import { dispatchDue, reconcileUnknown, type DispatchDeps } from "./controller";
 import { selectTransport, woowaSendUnlocked } from "./index";
+import { NotifapiTransport } from "./notifapi";
 import { PgWoowaStore } from "./pg";
+import { reconcileSent } from "./reconcile";
 
 /** Masa tunggu sebelum pesan unknown diperiksa otomatis. */
 export const RECONCILE_GRACE_MIN = 2;
 
-export function depsFor(storeUuid: string, now: Date): DispatchDeps {
+export function depsFor(storeUuid: string, now: Date): DispatchDeps & { store: PgWoowaStore } {
   const env = getEnv();
   return { store: new PgWoowaStore(getPool(), storeUuid, () => now), transport: selectTransport(env), sendEnabled: woowaSendUnlocked(env) };
 }
@@ -17,5 +21,10 @@ export async function woowaTick(storeUuid: string, now: Date) {
   const deps = depsFor(storeUuid, now);
   const sent = await dispatchDue(deps, { limit: 200 });
   const checked = await reconcileUnknown(deps, { minAgeMinutes: RECONCILE_GRACE_MIN });
+  if (deps.transport instanceof NotifapiTransport) {
+    await reconcileSent(getPool(), deps.store, deps.transport, now);
+    // Rekap harian dan cek sesi: satu pekerjaan per toko per hari WIB (handler di workers/woowa.ts).
+    await enqueue(getPool(), { queue: "outbox", kind: "woowa.report", storeId: storeUuid, dedupeKey: `woowa.report:${storeUuid}:${wibDayStart(now).toISOString()}` });
+  }
   return { ...sent, ...checked };
 }

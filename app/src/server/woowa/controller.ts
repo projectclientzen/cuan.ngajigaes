@@ -37,7 +37,7 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   const a = await store.withDestination<A>(m0.destKey, async (d) => {
     const m = await d.getMessage(id);
     if (!m || m.status !== "queued" || m.notBefore.getTime() > now.getTime()) return { kind: "skip" };
-    const facts = { ...(await d.loadSendFacts(m, now)), transportReady: transport.ready(), sendEnabled: deps.sendEnabled };
+    const facts = { ...(await d.loadSendFacts(m, now)), transportReady: transport.ready(), realTransport: transport.real === true, sendEnabled: deps.sendEnabled };
     const dec = decideSend(metaOf(m), facts, limits);
     if (dec.action === "cancel") {
       await d.markBlocked(m.id, dec.code, now);

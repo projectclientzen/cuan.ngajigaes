@@ -102,6 +102,7 @@ export const CODE_LABEL: Record<string, string> = {
   OUTSIDE_WINDOW: "Di luar jam kirim 09.00–18.00 WIB",
   DAILY_QUOTA: "Kuota harian pengirim habis",
   SEND_DISABLED: "Pengiriman produksi dimatikan",
+  SIMULATION_ONLY: "Pesan simulasi, tidak dikirim sungguhan",
   EMERGENCY_STOP: "Henti darurat aktif",
   PAUSED: "Dijeda",
   TRANSPORT_DOWN: "Sesi pengirim tidak siap",

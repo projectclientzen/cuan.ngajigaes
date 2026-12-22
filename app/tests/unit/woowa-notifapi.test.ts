@@ -1,0 +1,144 @@
+// Adaptor nyata WooWa tanpa jaringan: pengurai respons/payload, pemilihan transport, penjaga alamat, token webhook,
+// batas laju, gerbang pesan simulasi dan alat cek kontrak.
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { decideSend, type MessageMeta, type SendFacts } from "@/domain/woowa/dispatch";
+import { loadEnv } from "@/server/env";
+import { selectTransport } from "@/server/woowa";
+import { rateLimited, tokenMatches } from "@/server/woowa/inbound";
+import { LockedWoowaTransport } from "@/server/woowa/locked";
+import { NotifapiTransport } from "@/server/woowa/notifapi";
+import { isNotRegistered, maskShape, parseInbound, parseReport, parseSendResponse, parseStatusResponse } from "@/server/woowa/parse";
+import { RecordingTransport } from "@/server/woowa/recording";
+import { periksa } from "../../scripts/woowa-cek-kontrak";
+import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
+
+afterEach(() => vi.restoreAllMocks());
+
+const KEY = { WOOWA_API_KEY: "kunci-uji-bukan-asli-123" };
+const live = { SESSION_SECRET: LIVE_SESSION_SECRET, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY };
+const unlocked = { ...live, WOOWA_SEND_ENABLED: "true", CONNECTORS_ENABLED: "true" };
+
+describe("pemilihan transport nyata", () => {
+  it("hanya live + kedua flag + kunci yang memilih notifapi", () => {
+    expect(selectTransport(loadEnv(unlocked), KEY)).toBeInstanceOf(NotifapiTransport);
+    expect(selectTransport(loadEnv(unlocked), {})).toBeInstanceOf(LockedWoowaTransport);
+    for (const env of [live, { ...live, WOOWA_SEND_ENABLED: "true" }, { ...live, CONNECTORS_ENABLED: "true" }]) expect(selectTransport(loadEnv(env), KEY)).toBeInstanceOf(RecordingTransport);
+  });
+  it("demo dan test tidak bisa memilih notifapi walau flag dan kunci ada", () => {
+    for (const APP_MODE of ["demo", "test"]) {
+      const env = loadEnv({ ...unlocked, APP_MODE });
+      expect(selectTransport(env, KEY)).toBeInstanceOf(RecordingTransport);
+      expect(selectTransport({ ...env, woowaSendEnabled: true, connectorsEnabled: true }, KEY)).toBeInstanceOf(RecordingTransport);
+    }
+  });
+  it("konstruktor menolak demo, host luar di test, dan penggantian alamat di live", () => {
+    const make = (o: object) => () => new NotifapiTransport({ key: "k", mode: "test", ...o });
+    expect(make({ mode: "demo" })).toThrow();
+    expect(make({})).toThrow(/127\.0\.0\.1/);
+    expect(make({ baseUrl: "https://notifapi.com" })).toThrow();
+    expect(make({ baseUrl: "http://127.0.0.1.evil.test:80" })).toThrow();
+    expect(make({ mode: "live", baseUrl: "http://127.0.0.1:1" })).toThrow();
+    expect(make({ baseUrl: "http://127.0.0.1:4444" })).not.toThrow();
+  });
+  it("kunci tidak ikut tercetak saat objek diserialisasi", () => {
+    const t = new NotifapiTransport({ key: "RAHASIA-SEKALI", mode: "live" });
+    expect(JSON.stringify(t)).not.toContain("RAHASIA-SEKALI");
+  });
+});
+
+describe("gerbang pesan simulasi pada adaptor nyata", () => {
+  const meta: MessageMeta = { source: "flow", purpose: "info", mode: "simulation", attempts: 0, holds: 0, expiresAt: null };
+  const facts: SendFacts = {
+    now: new Date("2027-03-01T10:00:00+07:00"), sendEnabled: true, senderHalted: false, transportReady: true, paused: false, cancelled: false, destinationBlocked: false, consent: "granted",
+    payment: "na", intent: "na", owns: "na", link: "na", versionOk: true, templateApproved: true, internalAllowed: "na", sentAuto24h: 0, sentPromo7d: 0, sentToday: 0,
+  };
+  it("simulasi ditahan bila transport nyata, dikirim bila perekam; produksi tetap jalan", () => {
+    expect(decideSend(meta, { ...facts, realTransport: true })).toMatchObject({ action: "hold", code: "SIMULATION_ONLY" });
+    expect(decideSend(meta, facts)).toEqual({ action: "send" });
+    expect(decideSend({ ...meta, mode: "production" }, { ...facts, realTransport: true })).toEqual({ action: "send" });
+  });
+});
+
+describe("pengurai respons yang toleran tetapi tidak menebak", () => {
+  it("kirim: msg_id dari kandidat field; tak dikenal atau gagal = null", () => {
+    expect(parseSendResponse({ msg_id: "A1" })).toEqual({ msgId: "A1" });
+    expect(parseSendResponse({ status: "success", data: { message_id: 77 } })).toEqual({ msgId: "77" });
+    for (const bad of ["success", "", null, [], {}, { status: "success" }, { id: "perangkat-1" }, { success: false, msg_id: "x" }, { status: "error", msg_id: "x" }, { error: "invalid key", msg_id: "x" }]) {
+      expect(parseSendResponse(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+  it("status: hanya kata bukti persis; 'success', 'sent', 'received' dan 'failed' tidak mengubah apa pun", () => {
+    expect(parseStatusResponse({ data: { status: "READ" } })).toBe("read");
+    expect(parseStatusResponse({ msg_status: "delivered", status: "success" })).toBe("delivered");
+    for (const s of ["success", "sent", "received", "failed", "unread", "not delivered"]) expect(parseStatusResponse({ status: s }), s).toBeNull();
+    expect(parseReport({ data: [{ msg_id: "a", status: "read" }, { msg_id: "b", status: "sent" }, { status: "read" }] })).toEqual([{ msgId: "a", kind: "read" }]);
+  });
+  it("nomor tidak terdaftar hanya bila jawabannya jelas", () => {
+    for (const v of [{ exists: false }, { data: { registered: false } }, { status: "not_exist" }, "not registered"]) expect(isNotRegistered(v), JSON.stringify(v)).toBe(true);
+    for (const v of [{}, { status: false }, { status: "success" }, "error", { exists: true }]) expect(isNotRegistered(v), JSON.stringify(v)).toBe(false);
+  });
+  it("masuk: nomor dinormalisasi; grup dan gema keluar diabaikan", () => {
+    expect(parseInbound({ data: { from: "6281233000001@c.us", text: "STOP", id: "m1" } })).toEqual({ phone: "+6281233000001", text: "STOP", msgId: "m1", ignore: false });
+    expect(parseInbound({ phone_no: "0812-3300-0001", message: "halo" })).toMatchObject({ phone: "+6281233000001", text: "halo", msgId: null });
+    expect(parseInbound({ from: "12036@g.us", message: "STOP" })).toMatchObject({ phone: null, ignore: true });
+    expect(parseInbound({ from: "6281233000001", message: "x", from_me: true }).ignore).toBe(true);
+    expect(parseInbound({ apa: "saja" }).phone).toBeNull();
+  });
+  it("bentuk tersamar tidak memuat nomor atau isi", () => {
+    const s = JSON.stringify(maskShape({ from: "6281233000001@c.us", message: "rahasia keluarga", n: 6281233000001, "6281233000001": { a: ["Budi"] } }));
+    expect(s).not.toMatch(/6281233|rahasia|Budi/);
+    expect(s).toContain("message");
+  });
+});
+
+describe("token webhook dan batas laju", () => {
+  const a = "a".repeat(32);
+  const b = "b".repeat(32);
+  it("menerima token aktif dan sebelumnya; menolak salah, kosong dan yang terlalu pendek", () => {
+    const env = { WOOWA_WEBHOOK_TOKEN: a, WOOWA_WEBHOOK_TOKEN_PREVIOUS: b };
+    expect(tokenMatches(a, env)).toBe(true);
+    expect(tokenMatches(b, env)).toBe(true);
+    expect(tokenMatches("c".repeat(32), env)).toBe(false);
+    expect(tokenMatches("", {})).toBe(false);
+    expect(tokenMatches("pendek", { WOOWA_WEBHOOK_TOKEN: "pendek" })).toBe(false);
+  });
+  it("membatasi 120 per menit per alamat", () => {
+    for (let i = 0; i < 120; i++) expect(rateLimited("x", 60_000)).toBe(false);
+    expect(rateLimited("x", 60_000)).toBe(true);
+    expect(rateLimited("y", 60_000)).toBe(false);
+    expect(rateLimited("x", 120_000)).toBe(false);
+  });
+});
+
+describe("rute webhook (tanpa database)", () => {
+  const call = async (env: Record<string, string>, token: string, body = "{}") => {
+    vi.resetModules();
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    const { POST } = await import("@/app/api/webhooks/woowa/[token]/route");
+    const r = await POST(new Request("http://localhost/api/webhooks/woowa/x", { method: "POST", body }), { params: Promise.resolve({ token }) });
+    vi.unstubAllEnvs();
+    return r.status;
+  };
+  const t = "t".repeat(40);
+  it("demo 404, token salah 404, isi besar 413", async () => {
+    expect(await call({ APP_MODE: "demo", WOOWA_WEBHOOK_TOKEN: t }, t)).toBe(404);
+    expect(await call({ APP_MODE: "test", WOOWA_WEBHOOK_TOKEN: t }, "s".repeat(40))).toBe(404);
+    expect(await call({ APP_MODE: "test", WOOWA_WEBHOOK_TOKEN: t }, t, "x".repeat(65 * 1024))).toBe(413);
+  });
+});
+
+describe("woowa:cek-kontrak", () => {
+  it("mengenali sampel yang cocok, menandai yang tidak, dan tidak mencetak isi", () => {
+    const dir = mkdtempSync(join(tmpdir(), "woowa-"));
+    writeFileSync(join(dir, "send-1.json"), JSON.stringify({ msg_id: "A" }));
+    writeFileSync(join(dir, "webhook-1.json"), JSON.stringify({ from: "6281233000001", message: "isi pribadi" }));
+    writeFileSync(join(dir, "status-1.json"), JSON.stringify({ aneh: 1 }));
+    const r = periksa(dir);
+    expect(r.gagal).toBe(1);
+    expect(r.lines.join("\n")).not.toMatch(/6281233|isi pribadi/);
+    expect(periksa(join(dir, "kosong")).gagal).toBe(1);
+  });
+});
