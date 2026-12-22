@@ -94,10 +94,12 @@ Diuji di worktree terpisah: typecheck, lint, unit 766, integrasi 410, build lulu
 | R-21 | **Diperbaiki.** Kunci = `hash(nomor, id, teks)` + tanggal. Ulangan hanya dicatat sesudah diproses, jadi STOP kedua yang sama persis di hari yang sama aman (nomor sudah diblokir, blokir tidak bisa dihapus). |
 | R-22 | **Diperbaiki untuk nginx** (`deploy/nginx/`): `location /api/webhooks/woowa/` dengan `access_log off` dan `error_log … crit`, juga di server port 80. Diuji dengan `nginx:stable`: baris log bertoken dari 204 menjadi 0 (normal, isi besar, banjir `limit_req`, upstream mati, port 80). Caddy (`deploy/caddy/Caddyfile`): URI disamarkan di log galat; dengan `caddy:2`, baris bertoken dari 5 menjadi 0. `Caddyfile.berkas` disamakan dan diuji terpisah (juga 5 menjadi 0). |
 | R-23 | Diterima sebagai risiko (keputusan orchestrator). |
-| R-24 | Tidak diubah. Bisa diterima **selama hanya satu toko aktif** (syarat di bagian 6). |
+| R-24 | **Diperbaiki** (`b7108dc`): token webhook terikat satu toko lewat `WOOWA_WEBHOOK_STORE`; balasan hanya dicatat di toko itu, STOP tetap berlaku di semua toko. Kunci kirim WooWa (`WOOWA_API_KEY`) tetap global. |
 | R-25, R-26 | **Diperbaiki.** |
-| R-27 (Sedang, baru) | `parse.ts` berhenti pada field pengirim pertama yang panjangnya cocok, belum tentu nomor. `{phone_no: nomor, sender: "Budi Santoso", message: "STOP"}` (juga `from` berisi `…@lid` atau `chat_id` buram) menghasilkan pengirim kosong: STOP dibalas 200 dan nomor tidak diblokir. Dibuktikan dengan 3 kasus sementara; di `c5ec18a` `phone_no` masih menang. Bentuk payload nyata belum diketahui. Saran: ambil kandidat pertama yang lolos `normalizePhoneId`, dan tandai grup bila kandidat mana pun berakhiran `@g.us`. |
-| R-28 (Rendah, baru) | Dari baca kode: pesan yang ditolak pemutus tetap menambah `attempts` (komentar menyebut sebaliknya) dan kembali paling depan antrean. Bila 403/404 ternyata berlaku per nomor, satu pesan menahan seluruh antrean terus-menerus. Saran: kembalikan `attempts`, atau gagalkan pesan sesudah N kali ditolak pemutus. |
+| R-27 (Sedang) | **Diperbaiki** (`87d8a07`): pengirim diambil dari kandidat pertama yang benar-benar nomor. Sisa (Rendah): bila `from` berisi `…@lid` dan satu-satunya nomor lain adalah nomor perangkat, STOP tercatat ke nomor perangkat (dibuktikan dengan tes sementara). Ditutup dengan contoh payload nyata (bagian 6). |
+| R-28 (Rendah) | **Diperbaiki** (`87d8a07`): penolakan pemutus tidak menambah `attempts`; yang ke-5 pada pesan yang sama gagal `GATE_EXHAUSTED`. Sisa (dari baca kode): 429/404 yang berlangsung berjam-jam menggagalkan pesan satu per satu walau penyebabnya akun; pantau kode itu. |
+
+Status R-24, R-27 dan R-28 diperbarui pada `f38072a`: lint, typecheck, unit 795, integrasi 429, build lulus. E2E tidak dijalankan. Henti darurat otomatis (`b7108dc`: kunci ditolak 3 kali beruntun atau perangkat terputus) memakai pemulihan yang sama dengan henti manual, jadi terkena batasan `unknown` di bagian 6.
 
 Pemutus sudah cukup untuk hal lain: tidak ada kirim ganda (4xx berarti belum diterima, klaim pesan atomik di database), tidak ada putaran panas (pesan ditahan 15 menit). Keadaannya per proses, jadi worker utama dan `worker:woowa` masing-masing bisa mencoba sekali (atau 3 hasil tidak diketahui) sebelum berhenti.
 
@@ -161,8 +163,10 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] Tidak ada jalur tulis ke akun iklan.
 
 **WooWa (nyata, lewat `agen/woowa-adaptor`)**
-- [ ] R-27 diperbaiki dan diuji (bagian 3c).
-- [ ] Tepat satu toko berstatus aktif di database live. Sebelum toko kedua aktif: ikat token webhook dan kunci WooWa ke satu toko (R-24).
+- [x] R-27 diperbaiki dan diuji (bagian 3c, `f38072a`).
+- [ ] **Pesan `unknown` bisa diselesaikan.** Kini tidak bisa: adaptor nyata tidak dapat mencari pesan (`lookup` selalu galat), sedangkan `recover()` menolak selama ada `unknown`/`sending`. Satu timeout lalu satu henti darurat (manual atau otomatis) mengunci pengiriman sampai database diubah manual. Wajib dibereskan sebelum kirim nyata.
+- [ ] **Respons WooWa nyata untuk kunci salah direkam.** Bila jawabannya 200 berisi teks galat, pemutus kunci tidak bekerja: tiap kiriman jadi `unknown`, hanya jeda 15 menit sesudah 3 beruntun.
+- [ ] `WOOWA_WEBHOOK_STORE` berisi kode toko yang benar (kosong: balasan diabaikan dengan peringatan; salah ketik: diabaikan tanpa peringatan). Kunci kirim WooWa masih global: sebelum toko kedua mengirim, ikat kunci ke toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
 - [ ] Token webhook tidak tercatat di access log **dan** error log proksi (R-22). Cek di server nyata sesudah uji pertama: `grep -c <token> /var/log/nginx/*.log` harus 0.
 - [ ] Contoh galat nyata (401, 403, 404, 429) diketahui: status mana yang soal akun dan mana yang soal satu nomor (R-28).
