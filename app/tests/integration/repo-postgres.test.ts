@@ -19,7 +19,7 @@ afterAll(async () => {
 });
 
 // P4: baris dari PostgreSQL membawa identitas Meta dan klasifikasi atribusi tambahan; bagian bersama tetap harus identik.
-const AD_EXTRAS = ["ext", "adsetExt", "campaignExt", "freqMissing", "attr", "waAssist", "ambiguousAds"];
+const AD_EXTRAS = ["productKey", "ext", "adsetExt", "campaignExt", "freqMissing", "attr", "waAssist", "ambiguousAds"];
 const stripAdExtras = <T extends object>(l: readonly T[]): T[] =>
   l.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !AD_EXTRAS.includes(k))) as T);
 
@@ -27,8 +27,9 @@ describe("repository Postgres == repository demo (toko demo)", () => {
   const repo = pg();
 
   it("produk, kontak, iklan, insight, tugas, parameter, target dan pagu identik", async () => {
-    expect(await repo.getProducts("store-demo")).toEqual(await demo.getProducts("demo"));
-    expect(await repo.getContacts("store-demo")).toEqual(await demo.getContacts("demo"));
+    expect((await repo.getProducts("store-demo")).map((p) => ({ ...p, key: undefined }))).toEqual(await demo.getProducts("demo"));
+    // Kunci kontak Postgres = UUID (R-37), demo = indeks data sintetis: dibandingkan lewat posisinya dalam daftar.
+    expect((await repo.getContacts("store-demo")).map((c, id) => ({ ...c, id }))).toEqual(await demo.getContacts("demo"));
     expect(stripAdExtras(await repo.getAds("store-demo"))).toEqual(await demo.getAds("demo"));
     const ads = await repo.getAds("store-demo");
     expect(ads.map((a) => a.ext)).toEqual(["120000100", "120000101", "120000102", "120000103", "120000104", "120000105"]);
@@ -44,7 +45,8 @@ describe("repository Postgres == repository demo (toko demo)", () => {
 
   it("995 order identik (urutan array bebas), termasuk ID iklan 0 yang valid dan null", async () => {
     const byId = <T extends { id: string }>(l: readonly T[]) => [...l].sort((a, b) => a.id.localeCompare(b.id));
-    const a = byId(stripAdExtras(await repo.getOrders("store-demo")));
+    const position = new Map((await repo.getContacts("store-demo")).map((c, i) => [c.id, i]));
+    const a = byId(stripAdExtras(await repo.getOrders("store-demo"))).map((o) => ({ ...o, contact: position.get(o.contact) ?? -1 }));
     const b = byId(await demo.getOrders("demo"));
     expect(a.length).toBe(995);
     expect(a).toEqual(b);

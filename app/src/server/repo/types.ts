@@ -4,6 +4,7 @@ import type { AdLevel, SourceKey, SourceStatus } from "@/types/api";
 import type { MetaStatus } from "../meta/health";
 
 export interface RawProduct {
+  key?: string;
   id: number;
   name: string;
   short: string;
@@ -35,8 +36,11 @@ export interface PeriodMetric {
   reach: number | null;
   frequency: number | null;
 }
+/** PostgreSQL: UUID kontak (stabil, dipakai pembatasan PIC). Demo: indeks data sintetis. */
+export type ContactKey = number | string;
+/** RawProduct.key dan RawOrder.productKey: UUID produk (PostgreSQL), dipakai pembatasan cakupan. Demo tidak mengisinya. */
 export interface RawContact {
-  id: number;
+  id: ContactKey;
   name: string;
   consent: boolean;
 }
@@ -46,7 +50,8 @@ export interface RawOrder {
   day: number;
   date: string;
   product: number;
-  contact: number;
+  productKey?: string;
+  contact: ContactKey;
   amount: number;
   /** null = tidak teratribusi. 0 adalah ID iklan yang valid. */
   ad: number | null;
