@@ -41,9 +41,9 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 | R-07 | HSTS `max-age` 1 tahun tanpa `includeSubDomains`/preload (disengaja agar subdomain lain tidak ikut terkunci). Aplikasi mengirimnya hanya di `APP_MODE=live`; proksi `deploy/` membuang kiriman itu dan memasang miliknya (bagian 4a). | Info | Pasang aplikasi selalu di belakang proksi `deploy/`; tanpa proksi itu, staging (`test`) tidak punya HSTS. |
 | R-08 | Satu pengecekan `npm audit` pada satu waktu; tidak ada pemindaian berkala, SAST atau pindai rahasia otomatis di CI. | Sedang | Jadwalkan `npm audit --omit=dev` dan pindai rahasia di CI staging. |
 | R-09 | Demo/test mengizinkan rahasia lemah dan akun seed `.test`. Hanya aman bila lingkungan itu tidak terbuka ke internet. | Rendah | Staging (`APP_MODE=test`) tetap di balik TLS dan, sebaiknya, daftar IP atau SSO proksi; jangan isi data pelanggan nyata. |
-| R-10 | **Ditutup 22 Des 2026** (tinjauan kode kedua, bagian 3a). Tersisa: temuan R-11 sampai R-13, dan uji penetrasi eksternal yang belum dilakukan. | Info | Uji penetrasi sebelum produksi tetap disarankan (Fase 2). |
-| R-11 | Monitor alur (`GET /pipelines/[id]/monitor?step=`) tidak menyaring peserta menurut PIC: akun PIC melihat nama, `contact_id` dan tahap semua peserta. Dibuktikan lewat tes sementara. | Sedang | **Perbaiki sebelum akun PIC dipakai.** Saring `c.owner_id` bila `assignedOnly` (`server/crm/pipelines.ts`, area Agen T). |
-| R-12 | `GET /crm/options`, `validate` dan `simulate` alur tidak memanggil `requireContactScope`: akun terbatas produk menerima daftar produk seluruh toko dan nama pengguna. | Rendah | Area Agen T. |
+| R-10 | **Ditutup 22 Des 2026** (tinjauan kode kedua, bagian 3a). R-11 dan R-12 kemudian diperbaiki; R-13 terbuka. Uji penetrasi eksternal belum dilakukan. | Info | Uji penetrasi sebelum produksi tetap disarankan (Fase 2). |
+| R-11 | **Diperbaiki** (Agen T, `a1a61cc`). Monitor alur tidak menyaring peserta menurut PIC: akun PIC melihat nama, `contact_id` dan tahap semua peserta. | Sedang | Peserta disaring menurut `owner_id`. Tes: `otorisasi-rute.test.ts`. |
+| R-12 | **Diperbaiki** (Agen T, `a1a61cc`). `GET /crm/options`, `validate` dan `simulate` alur memberi akun terbatas produk daftar produk seluruh toko dan nama pengguna. | Rendah | Ketiga rute kini memeriksa cakupan kontak. Tes: `otorisasi-rute.test.ts`. |
 | R-13 | Kebijakan retensi, jalankan retensi dan konfigurasi peringatan berlaku global, tetapi hanya butuh peran pemilik di toko sesi. | Rendah | Keputusan pemilik: wajibkan pemilik di semua toko sebelum ada pemilik kedua. |
 
 ## 3a. Tinjauan kode kedua: SQL dinamis dan otorisasi per rute (Agen U, 22 Des 2026)
@@ -54,7 +54,36 @@ Tabel inventaris lengkap: [catatan/agen-U-keamanan-2.md](catatan/agen-U-keamanan
 - **SQL dinamis:** 647 pemanggilan kueri disaring dengan pindaian AST dan dibaca manual. Tidak ada injeksi: nilai lewat parameter, kolom dari daftar tetap, `LIKE` di-escape, tidak ada `ORDER BY` atau identifier dari input permintaan.
 - **Otorisasi:** `otorisasi-rute.test.ts` menguji tiap rute `/api/v1` tanpa sesi (401), dengan peran tanpa izin (403), dengan `?store_id` toko lain (403) dan dengan ID toko lain (404, data tidak berubah). Rute baru tanpa entri izin menggagalkan tes.
 - **Diperbaiki (Rendah):** pesan `FUNDS` eksperimen memuat sisa dana tes seluruh toko ke akun terbatas produk tanpa `ads.read`; `held.conclude_pass` membocorkan status bukti minimum. Perbaikan di `server/produk/experiments.ts`, tes regresi di berkas tes yang sama.
-- **Belum diperbaiki:** R-11 (Sedang), R-12 dan R-13 (Rendah).
+- **Saat itu belum diperbaiki:** R-11 (Sedang), R-12 dan R-13 (Rendah). Status terkini ada di tabel bagian 3.
+
+## 3b. Tinjauan ketiga: after-sales, Peta Produk dan permukaan menyeluruh (Agen V, 22 Des 2026)
+
+Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan kode dan tes lokal, bukan uji penetrasi. Tidak ada temuan Tinggi atau Sedang. Cabang `agen/woowa-adaptor` ditinjau terpisah di bagian 3c.
+
+| ID | Temuan | Tingkat | Status dan bukti |
+|---|---|---|---|
+| R-14 | Matcher `proxy.ts` melewati jalur yang memuat titik: segmen dinamis API lolos dari penjaga CSRF dan CSP, halaman seperti `/kontak/a.b` tanpa CSP. Eksploit nyata hampir tidak ada (ID berupa UUID, rute CRM punya `checkMutation`, cookie `SameSite=Lax`). | Rendah | **Diperbaiki.** `keamanan.test.ts`. |
+| R-15 | Pemeriksaan ulang SSE memperbarui `last_seen_at`, jadi tab yang dibiarkan terbuka tidak pernah kena batas menganggur 60 menit. | Rendah | **Diperbaiki.** Perilaku berubah: tab terbuka tanpa aktivitas kini keluar setelah 60 menit. Muat ulang data akibat perubahan masih dihitung aktivitas. `otorisasi-rute.test.ts`. |
+| R-16 | Daftar dan detail alur menampilkan jumlah peserta seluruh toko ke akun PIC (angka saja). | Rendah | **Diperbaiki.** `otorisasi-rute.test.ts`. |
+| R-17 | Peran dengan `maps.edit` (tanpa `maps.activate`) bisa mengganti nama dan deskripsi tema yang sedang aktif tanpa aktivasi. | Rendah | **Diperbaiki** (403, hanya pemilik). `otorisasi-rute.test.ts`. |
+| R-18 | Rentang tanggal tidak sah di simulasi/ringkasan peta dan CSV tag berisi byte NUL membalas 500. | Rendah | **Diperbaiki** (422 / pesan jelas). `otorisasi-rute.test.ts`, `peta-produk.test.ts`. |
+| R-19 | Hapus data pelanggan tidak membersihkan `contact_tags` (teks bebas) dan `contact_replies` (ID pesan dari penyedia). | Rendah | **Diperbaiki.** `retensi-pg.test.ts`. |
+| R-20 | `contact_replies` tidak masuk kebijakan retensi: jejak dan waktu balasan disimpan tanpa batas. Adaptor di `agen/woowa-adaptor` menyimpan `external_id` sebagai hash, jadi nomor tidak ikut tersimpan. | Rendah | Terbuka (retensi). |
+
+## 3c. Tinjauan adaptor WooWa nyata dan webhook masuk (Agen V, 22 Des 2026, `c5ec18a`)
+
+Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Commit sesudah `c5ec18a` (termasuk pemutus 4xx) **belum** ditinjau.
+
+| ID | Temuan | Tingkat | Saran perbaikan |
+|---|---|---|---|
+| R-21 | Kunci duplikat webhook memakai `msg_id` atau field `id` apa pun (`hash(nomor:id)`), dan diperiksa sebelum kata STOP. Bila `id` pada payload nyata tetap per percakapan atau perangkat, STOP sesudah pesan pertama dijawab `duplikat` dan nomor tidak diblokir. Dibuktikan dengan tes sementara (`id` = `<nomor>@c.us`, "halo" lalu "STOP": 0 blokir). Bentuk payload nyata belum diketahui. | Sedang | Masukkan teks ke kunci, atau proses STOP sebelum cek duplikat (`stopDestination` sudah aman diulang, kunci bukti perlu memuat teks). Tambah tes regresi. |
+| R-22 | Token webhook ada di path dan ikut tercatat di access log nginx (`deploy/nginx/staging.conf.template`, `location /api/webhooks/`). | Rendah | `location /api/webhooks/woowa/` dengan `access_log off` (tetap dengan `limit_req`); periksa error log dan log proksi lain. |
+| R-23 | Token bocor berarti pemegangnya bisa memblokir nomor apa pun di semua toko (`message_blocks` tidak bisa dihapus, tidak ada jalur buka blokir) dan memalsukan balasan yang memicu tugas/alur. | Rendah | Rotasi bila dicurigai; pemilik menerima risiko ini atau dibuat jalur buka blokir khusus pemilik. |
+| R-24 | Balasan dicatat di semua toko tempat nomor terdaftar dan bisa memicu alur `message.replied` toko lain. | Rendah | Ikat token ke toko sebelum ada toko dengan nomor WooWa sendiri. |
+| R-25 | Token webhook hanya diperiksa panjangnya (≥ 32); `xxxx…` diterima di live. | Rendah | Pakai `weakSecretReason` di live. |
+| R-26 | Pembatas 120/menit per IP berlaku sebelum cek token, padahal semua webhook sah datang dari satu IP. Lonjakan balasan dijawab 429 dan perilaku ulang WooWa tidak diketahui, jadi STOP bisa hilang. | Rendah | Batasi hanya permintaan bertoken salah; biarkan proksi membatasi laju total. |
+
+Sudah cukup di `c5ec18a`: perbandingan token waktu-konstan dengan rotasi (`_PREVIOUS`); token salah dijawab 404 seperti rute tak ada; isi dibatasi 64 KB; galat tidak dikembalikan dan isi pesan tidak disimpan (hanya bentuk payload); kontak tidak pernah dibuat dari webhook; `key` hanya di body permintaan, tidak pernah ke log atau galat, `redirect: "error"`, alamat terkunci ke `notifapi.com` di live; adaptor nyata hanya bila live, `WOOWA_SEND_ENABLED`, `CONNECTORS_ENABLED` dan `WOOWA_API_KEY`; pesan bermode simulasi ditahan (`SIMULATION_ONLY`); rekonsiliasi status dibatasi toko; skrip `woowa:cek-kontrak` hanya mencetak bentuk.
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
@@ -90,3 +119,38 @@ npx vitest run --config vitest.integration.config.mts tests/integration/retensi-
 npx next build && npx playwright test tests/e2e/seguranca.spec.ts   # butuh Chromium (di cloud: executablePath /opt/pw-browsers/chromium)
 npm audit --omit=dev
 ```
+
+## 6. Gerbang sebelum konektor nyata aktif
+
+Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yang belum terpenuhi.
+
+**Semua konektor**
+- [ ] Bagian 4 terpenuhi, terutama peran database terpisah dan aplikasi bukan superuser (R-01). Paket staging sekarang masih memakai superuser (bagian 4a).
+- [ ] Proksi membatasi ukuran isi dan laju, termasuk di `/api/webhooks/` dan impor CSV (R-06). Aplikasi tidak punya pembatas laju di sana.
+- [ ] Rahasia hanya lewat `secret_ref` (`env:` atau berkas rahasia), berbeda antara staging dan produksi, tidak pernah masuk log, Git atau jawaban API. Periksa log sesudah uji pertama.
+- [ ] `npm audit --omit=dev`, unit, integrasi dan e2e lulus.
+- [ ] Uji penetrasi eksternal terjadwal (belum pernah dilakukan).
+
+**Scalev webhook**
+- [ ] Skema tanda tangan cocok dengan satu event nyata (header, algoritma, encoding); tanda tangan salah dibalas 401.
+- [ ] Rahasia webhook minimal 16 karakter; tepat satu koneksi Scalev mode live.
+- [ ] Kirim ulang event yang sama: balasan `duplikat`, angka order tidak berubah. Periksa juga replay sesudah masa simpan inbox lewat.
+- [ ] Pantau karantina (dibatasi 500 per jam per koneksi).
+
+**Meta**
+- [ ] Token hanya baca (`ads_read`), lewat `secret_ref`, punya tanggal kedaluwarsa yang dipantau.
+- [ ] Galat API tidak mencatat URL atau header yang memuat token.
+- [ ] Tidak ada jalur tulis ke akun iklan.
+
+**WooWa (nyata, lewat `agen/woowa-adaptor`)**
+- [ ] R-21 diperbaiki dan diuji; commit sesudah `c5ec18a` ditinjau (bagian 3c).
+- [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
+- [ ] Token webhook tidak tercatat di access log proksi (R-22).
+- [ ] Kunci salah atau 429 tidak menggagalkan permanen seluruh antrean (pemutus 4xx bekerja).
+- [ ] Webhook tanpa tanda tangan: token acak panjang di path, bisa dirotasi, tidak tercatat di log proksi; isi divalidasi ketat, ukuran dan laju dibatasi, hanya nomor kontak yang dikenal.
+- [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).
+- [ ] Balasan STOP mencabut izin dan memblokir nomor, bukan hanya dicatat sebagai balasan. Uji dengan nomor internal.
+- [ ] Kirim ulang webhook yang sama tidak memicu alur atau tugas dua kali.
+- [ ] `contact_replies` dan `woowa_inbound` masuk retensi (R-20).
+- [ ] Batas frekuensi, jam kirim, opt-out dan tombol henti diuji lagi pada jalur kirim nyata; di luar mode live transport tetap perekam.
+- [ ] Pemilik menerima risiko nomor diblokir WhatsApp (otomasi tidak resmi).

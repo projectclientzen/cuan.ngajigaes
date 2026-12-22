@@ -123,6 +123,17 @@ Usulan orchestrator (pilih satu):
 
 Jawaban pemilik: …
 
+## B9 · Kapan alur otomatis boleh mengirim pesan nyata (ditambahkan 22 Des 2026)
+
+Adaptor WooWa nyata (Agen W) hanya mengirim pesan berlabel `internal_test` atau `production`. Semua alur otomatis (after-sales, pascapembelian, tawaran Peta Produk) saat ini berlabel `simulation`, jadi **tidak terkirim walau mode live dan WooWa menyala**. Ini sengaja aman, tetapi berarti otomasi belum jalan.
+
+Usulan orchestrator (pilih satu):
+1. **(Disarankan)** Saklar per alur/tema "Kirim nyata", hanya pemilik + MFA segar, tersedia hanya di live. Urutan: uji ke nomor internal (`internal_test`) dulu, lalu nyalakan per alur. Bisa dimatikan kapan saja; tombol henti darurat tetap berlaku.
+2. Satu saklar global untuk semua alur (lebih sederhana, risiko lebih besar bila satu alur salah).
+3. Tetap simulasi sampai semua konektor lolos validasi nyata, lalu dinyalakan sekaligus.
+
+Jawaban pemilik: …
+
 ## Setelah semua terisi
 
 1. Orchestrator menyalin keputusan ke STATUS.md dan konfigurasi seed staging (tanpa data pribadi).

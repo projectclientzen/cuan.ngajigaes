@@ -12,7 +12,7 @@ import { CrmError, isUuid, parseId } from "./common";
 import { closeDealWork, demoState, detUuid, ownedSet, queueDemoMessage, userUuid, type DDeal, type DOrder, type State } from "./demo";
 import { simulate } from "./product-map";
 import {
-  buildList, rungsFromInput, wibRange,
+  assertCanRename, buildList, rungsFromInput, wibRange,
   type activateMapSchema, type DraftInput, type rangeSchema, type simulateMapSchema, type ThemeData, type themeSchema,
 } from "./product-map-shared";
 
@@ -247,9 +247,10 @@ export function createTheme(input: z.output<typeof themeSchema>) {
   return { id };
 }
 
-export function saveMapDraft(rawId: string, input: DraftInput) {
+export function saveMapDraft(ctx: AuthContext, rawId: string, input: DraftInput) {
   const s = demoState();
   const theme = themeOf(s, rawId);
+  assertCanRename(ctx, theme, input);
   let draft = theme.versions.find((v) => v.status === "draft");
   if ((draft?.revision ?? 0) !== input.revision) throw new CrmError(409, "REVISION_CONFLICT", "Draf sudah diubah di tempat lain. Muat versi terbaru.", { current_revision: draft?.revision ?? 0 });
   const born = new Map(theme.versions.flatMap((v) => v.rungs.map((r) => [r.key, r.createdAt] as const)));

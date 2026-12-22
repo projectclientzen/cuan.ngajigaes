@@ -48,7 +48,7 @@ export async function GET(req: Request): Promise<Response> {
     heartbeatMs: knob("NG_LIVE_HEARTBEAT_MS", HEARTBEAT_MS),
     recheckMs: knob("NG_LIVE_RECHECK_MS", RECHECK_MS),
     recheck: async (): Promise<Recheck> => {
-      const r = await requirePermission("overview.read", req);
+      const r = await requirePermission("overview.read", req, { touch: false });
       if (!r.ok) return r.response.status === 403 ? "scope" : "revoked";
       const same = r.ctx.storeId === ctx.storeId && r.ctx.user.id === ctx.user.id && r.ctx.permissions.join() === ctx.permissions.join();
       return same ? "ok" : "scope"; // toko atau izin berubah: klien menyambung ulang dengan cakupan baru

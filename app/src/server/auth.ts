@@ -4,7 +4,7 @@ import type { ApiError } from "@/types/api";
 import { auditBestEffort } from "./audit";
 import { buildStoreGrants, isRestricted, storeRoles, UNRESTRICTED, type StoreGrants } from "./auth-grants";
 import { mfaStatus } from "./auth-mfa";
-import { loadAccess, resolveSession, revokeSession, setSessionStore } from "./auth-session";
+import { loadAccess, resolveSession, revokeSession, setSessionStore, type AuthOpts } from "./auth-session";
 import { getPool } from "./db/pool";
 import { getEnv } from "./env";
 import { getSession } from "./session";
@@ -82,13 +82,13 @@ function demoContext(s: { userId?: string; role?: Role; storeId?: string; simula
  * Demo: cookie berisi akun simulasi tanpa DB. Test/live: cookie hanya membawa id sesi; keabsahan,
  * peran dan grant dibaca dari PostgreSQL pada setiap permintaan sehingga pencabutan berlaku seketika.
  */
-export async function currentContext(): Promise<AuthContext | null> {
+export async function currentContext(opts: AuthOpts = {}): Promise<AuthContext | null> {
   const s = await getSession();
   if (getEnv().mode === "demo") return demoContext(s);
   if (!s.sid) return null;
 
   const pool = getPool();
-  const r = await resolveSession(pool, s.sid);
+  const r = await resolveSession(pool, s.sid, new Date(), opts);
   if (!r) return null;
   const access = await loadAccess(pool, r.user.id);
 
@@ -158,8 +158,8 @@ export async function guardStoreInput(ctx: AuthContext, input: Record<string, un
   return errorJson(403, "FORBIDDEN_STORE", "Anda tidak memiliki akses ke toko ini.");
 }
 
-export async function requireSession(req?: Request): Promise<Auth> {
-  const ctx = await currentContext();
+export async function requireSession(req?: Request, opts: AuthOpts = {}): Promise<Auth> {
+  const ctx = await currentContext(opts);
   if (!ctx) return { ok: false, response: errorJson(401, "UNAUTHENTICATED", "Sesi tidak ditemukan atau sudah berakhir.") };
   if (req) {
     const bad = await guardRequestedStore(ctx, req);
@@ -172,8 +172,8 @@ export async function requireSession(req?: Request): Promise<Auth> {
  * 403 tanpa membocorkan data atau alasan rinci; penolakan dicatat. Izin sensitif (SENSITIVE_PERMISSIONS)
  * otomatis menuntut MFA segar di test/live, sehingga tidak ada rute sensitif yang lupa memeriksanya.
  */
-export async function requirePermission(perm: Permission, req?: Request): Promise<Auth> {
-  const a = await requireSession(req);
+export async function requirePermission(perm: Permission, req?: Request, opts: AuthOpts = {}): Promise<Auth> {
+  const a = await requireSession(req, opts);
   if (!a.ok) return a;
   const { ctx } = a;
   if (!ctxCan(ctx, perm)) {

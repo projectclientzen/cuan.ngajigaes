@@ -1,5 +1,7 @@
 // KEAMANAN M2: header, CSP, CSRF lintas asal, atribut cookie sesi live, rahasia lemah dan akun simulasi di live.
+import { unstable_doesMiddlewareMatch } from "next/dist/experimental/testing/server";
 import { describe, expect, it } from "vitest";
+import { config } from "@/proxy";
 import { RESERVED_LOGIN_RE } from "@/server/auth-login";
 import { loadEnv, weakSecretReason } from "@/server/env";
 import { API_CSP, baseSecurityHeaders, buildCsp, crossOriginReason, hstsEnabled, makeNonce, PERMISSIONS_POLICY } from "@/server/security-headers";
@@ -134,5 +136,19 @@ describe("akun simulasi di live", () => {
   it("domain cadangan (.test, .example, .invalid, .localhost) dikenali sebagai akun simulasi", () => {
     for (const l of ["owner@ngajigaes.test", "a@b.example", "x@y.invalid", "demo-owner.test", "u@host.localhost"]) expect(RESERVED_LOGIN_RE.test(l), l).toBe(true);
     for (const l of ["zen@ngajigaes.id", "cs@labbaika.co.id", "testing@gmail.com", "latest@ngajigaes.id"]) expect(RESERVED_LOGIN_RE.test(l), l).toBe(false);
+  });
+});
+
+describe("cakupan proxy (CSRF dan CSP)", () => {
+  const kena = (url: string) => unstable_doesMiddlewareMatch({ config, url });
+
+  it("semua jalur API, juga yang memuat titik di segmen dinamis", () => {
+    for (const url of ["/api/v1/tasks", "/api/v1/tasks/a.b", "/api/v1/pipelines/x/monitor.json", "/api/v1/products/x.css"]) expect(kena(url), url).toBe(true);
+  });
+  it("halaman dengan titik di segmen dinamis tetap mendapat CSP", () => {
+    for (const url of ["/kontak/a.b", "/pipeline/x.y/editor", "/order/NG1.5"]) expect(kena(url), url).toBe(true);
+  });
+  it("aset statis dilewati", () => {
+    for (const url of ["/_next/static/chunk.js", "/fonts/dm.woff2", "/favicon.ico"]) expect(kena(url), url).toBe(false);
   });
 });

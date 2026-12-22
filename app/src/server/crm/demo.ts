@@ -959,6 +959,7 @@ export function dataRequest(ctx: AuthContext, input: ErasureRequest): DataReques
   }
   c.name = ERASED_NAME;
   c.erasedAt = now;
+  c.tags.clear();
   const summary = { identities: 1, consent_revoked: revoked, tokens_cancelled: cancelled, messages_cancelled: 0, numbers_blocked: 0, tasks_cleaned: tasks, messages_cleaned: 0, payloads_redacted: 0, payloads_pending: 0 };
   push(summary);
   return { ok: true, kind: "erase", contact_id: c.id, already: false, summary };

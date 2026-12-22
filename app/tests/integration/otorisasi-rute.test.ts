@@ -259,17 +259,15 @@ describe("R-10: inventaris rute", () => {
   });
 });
 
-/** Webhook di luar /api/v1 tanpa sesi: tiap rute wajib punya pengaman asal sendiri, dicatat di sini. */
-const WEBHOOK: Record<string, "tanda tangan" | "token di path"> = {
-  orderscalev: "tanda tangan",
-  "scalev/[connection]": "tanda tangan",
-  "woowa/[token]": "token di path",
-};
-
-describe("R-10: inventaris webhook", () => {
-  it("setiap rute webhook tercantum beserta pengamannya, tanpa sisa", () => {
-    const nyata = Object.keys(import.meta.glob("../../src/app/api/webhooks/**/route.ts")).map((f) => f.replace("../../src/app/api/webhooks/", "").replace("/route.ts", ""));
-    expect(nyata.sort()).toEqual(Object.keys(WEBHOOK).sort());
+describe("R-10: rute di luar /api/v1", () => {
+  // Rute tanpa sesi harus disebut satu per satu; rute publik baru (mis. webhook lain) menggagalkan tes ini sampai ditinjau.
+  it("hanya webhook Scalev (bertanda tangan) dan WooWa (token di path)", () => {
+    const semuaRute = Object.keys(import.meta.glob("../../src/app/**/route.ts"));
+    expect(semuaRute.filter((f) => !f.startsWith("../../src/app/api/v1/")).sort()).toEqual([
+      "../../src/app/api/webhooks/orderscalev/route.ts",
+      "../../src/app/api/webhooks/scalev/[connection]/route.ts",
+      "../../src/app/api/webhooks/woowa/[token]/route.ts",
+    ]);
   });
 });
 
@@ -358,6 +356,8 @@ describe("R-10: ID milik toko lain (pemilik toko B, semua izin dan MFA segar)", 
       ["POST product-maps/[id]/activate", { id: ids.theme }, { revision: 1, reason: "uji otorisasi" }],
       ["POST product-maps/[id]/archive", { id: ids.theme }, { reason: "uji otorisasi" }],
       ["POST privacy/requests", {}, { contact_id: ids.contact, kind: "erase", reason: "uji otorisasi lintas toko" }],
+      // Simulasi balasan WA: kontak toko lain tidak boleh bisa "membalas" (tugas CS dan jeda alur).
+      ["POST demo/crm", {}, { action: "reply", contact_id: ids.contact }],
     ];
     for (const [key, params, body] of kasus) {
       await ditolak(await call(key, { params, body }), `${key} ${params.action ?? ""}`, [404]);
@@ -467,6 +467,17 @@ describe("R-11 regresi: Pantau alur hanya memuat peserta milik PIC", () => {
     expect(pemilik.text).toContain(nama);
 
     await as("pic@ngajigaes.test");
+    // Daftar dan detail alur: hitungan peserta juga menurut PIC, bukan se-toko.
+    type Hitung = { running: number; done: number; cancelled: number };
+    const daftar = async () => ((await (await call("GET pipelines")).json()) as { pipelines: { id: string; participants: Hitung }[] }).pipelines.find((p) => p.id === id)!.participants;
+    const detail = async () => ((await (await call("GET pipelines/[id]", { params: { id } })).json()) as { versions: { participants: Hitung }[] }).versions[0]!.participants;
+    expect(await daftar()).toEqual({ running: 0, done: 0, cancelled: 0 });
+    expect(await detail()).toEqual({ running: 0, done: 0, cancelled: 0 });
+    await as("owner@ngajigaes.test");
+    expect(await daftar()).toEqual({ running: 1, done: 1, cancelled: 0 });
+    expect(await detail()).toEqual({ running: 1, done: 1, cancelled: 0 });
+    await as("pic@ngajigaes.test");
+
     const kosong = await monitor();
     expect(kosong.angka).toEqual([0, 0, 0, 0, 0, 0, 0]);
     expect(kosong.text).not.toContain(nama);
@@ -510,5 +521,73 @@ describe("R-10 regresi: sisa dana tes tidak bocor ke akun tanpa ads.read", () =>
     await as("marketing@ngajigaes.test");
     const penuh = (await (await call("GET experiments/[id]", { params: { id } })).json()) as { held: Record<string, string> };
     expect(penuh.held.start).toMatch(/Tersedia -?\d+/);
+  });
+});
+
+describe("Agen V: Peta Produk, rentang dan sesi", () => {
+  let tema: string;
+  let rung: Record<string, unknown>;
+
+  beforeAll(async () => {
+    const [a, b] = (await pool.query<{ id: string }>(
+      "select p.id from products p join product_map m on m.product_id = p.id join stores s on s.id = m.store_id where s.code = 'store-demo' and p.sales_status in ('active','testing') group by p.id order by p.id limit 2",
+    )).rows;
+    rung = { source: a!.id, target: b!.id, kind: "upsell", delay_hours: 0, valid_hours: 24, priority: 1 };
+    await as("owner@ngajigaes.test");
+    tema = ((await (await call("POST product-maps", { body: { name: "Tema aktif uji" } })).json()) as { id: string }).id;
+    const draf = await call("PUT product-maps/[id]/draft", { params: { id: tema }, body: { name: "Tema aktif uji", description: "", revision: 1, rungs: [rung] } });
+    expect(draf.status, await draf.clone().text()).toBe(200);
+  });
+
+  it("aktivasi dan arsip menuntut MFA segar, walau pemilik", async () => {
+    await as("owner@ngajigaes.test");
+    const sid = sessions.get("owner@ngajigaes.test")!.sid;
+    await pool.query("update auth_sessions set mfa_verified_at = null where id = $1", [sid]);
+    try {
+      for (const key of ["POST product-maps/[id]/activate", "POST product-maps/[id]/archive"]) {
+        await ditolak(await call(key, { params: { id: tema }, body: { revision: 2, reason: "uji MFA" } }), key, [403], /^MFA_/);
+      }
+    } finally {
+      await pool.query("update auth_sessions set mfa_verified_at = now() + interval '1 hour' where id = $1", [sid]);
+    }
+  });
+
+  it("nama tema aktif tidak berubah lewat draf oleh akun tanpa izin aktivasi", async () => {
+    await as("owner@ngajigaes.test");
+    const aktif = await call("POST product-maps/[id]/activate", { params: { id: tema }, body: { revision: 2, reason: "uji" } });
+    expect(aktif.status, await aktif.clone().text()).toBe(200);
+    await as("marketing@ngajigaes.test");
+    const ganti = await call("PUT product-maps/[id]/draft", { params: { id: tema }, body: { name: "Diganti marketing", description: "", revision: 0, rungs: [rung] } });
+    await ditolak(ganti, "ganti nama tema aktif", [403], /^FORBIDDEN$/);
+    expect((await pool.query("select name from product_themes where id = $1", [tema])).rows[0]).toEqual({ name: "Tema aktif uji" });
+    // Draf anak tangga tanpa mengganti nama tetap boleh.
+    const draf = await call("PUT product-maps/[id]/draft", { params: { id: tema }, body: { name: "Tema aktif uji", description: "", revision: 0, rungs: [rung] } });
+    expect(draf.status, await draf.clone().text()).toBe(200);
+  });
+
+  it("rentang tanggal tidak sah dijawab 422, bukan 500", async () => {
+    await as("owner@ngajigaes.test");
+    for (const query of ["?to=2026-99-99", "?from=2026-99-99", "?from=2026-12-20&to=2026-12-01"]) {
+      await ditolak(await call("GET product-maps", { query }), query, [422], /^VALIDATION$/);
+    }
+  });
+
+  it("pemeriksaan ulang SSE tidak memperpanjang sesi menganggur", async () => {
+    await as("owner@ngajigaes.test");
+    const sid = sessions.get("owner@ngajigaes.test")!.sid;
+    process.env.NG_LIVE_RECHECK_MS = "200";
+    const ctl = new AbortController();
+    try {
+      const events = (await MODULES["../../src/app/api/v1/events/route.ts"]!()).GET!;
+      const res = await events(new Request("http://localhost/api/v1/events", { signal: ctl.signal }), { params: Promise.resolve({}) });
+      expect(res.status).toBe(200);
+      const lama = new Date(Date.now() - 30 * 60_000);
+      await pool.query("update auth_sessions set last_seen_at = $2 where id = $1", [sid, lama]);
+      await new Promise((r) => setTimeout(r, 900));
+      expect((await pool.query<{ last_seen_at: Date }>("select last_seen_at from auth_sessions where id = $1", [sid])).rows[0]!.last_seen_at).toEqual(lama);
+    } finally {
+      ctl.abort();
+      delete process.env.NG_LIVE_RECHECK_MS;
+    }
   });
 });
