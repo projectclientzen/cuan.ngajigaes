@@ -261,3 +261,30 @@ Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor int
 **Rotasi token webhook:** token lama pindah ke `WOOWA_WEBHOOK_TOKEN_PREVIOUS`, isi token baru, mulai ulang web, set ulang URL (langkah 5), uji, kosongkan `*_PREVIOUS`, mulai ulang.
 
 **Mematikan:** `WOOWA_SEND_ENABLED=false` lalu mulai ulang, atau henti darurat di UI. Webhook masuk (STOP) tetap diproses; untuk menutupnya kosongkan token. **Kunci bocor:** buat ulang di dashboard WooWa, ganti `WOOWA_API_KEY`.
+
+## 13. Katalog produk dari Scalev (teruji lokal dengan data sintetis; belum dengan akun nyata)
+
+Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk internal; varian yang sama di toko lain memakai produk yang sama.
+
+**Cara menjalankan**
+
+| Cara | Perintah atau tempat | Catatan |
+|---|---|---|
+| Tombol | Produk & tes, "Sinkron dari Scalev" | izin `settings.write` (pemilik, MFA segar), kelas batas impor 10/jam |
+| Harian | worker utama, job `reconcile:catalog.sync` 03.00 WIB | hanya bila `CONNECTORS_ENABLED=true` |
+| Server | `npm run katalog:scalev [-- --toko <kode>] [--terapkan]` | tanpa `--terapkan` hanya menghitung |
+| Cek akses | `npm run katalog:scalev -- --bentuk` | tanpa database; butuh `APP_MODE=live`, `CONNECTORS_ENABLED=true`, `SCALEV_API_KEY` (opsional `SCALEV_STORE_ID`) |
+
+**Syarat live:** koneksi Scalev toko bermode `live` dengan `secret_ref` (token baca: scope `product:list`, `product:read`), dan ID toko Scalev (`capabilities.store_id`, atau `id_scalev` toko di YAML keputusan).
+
+**Di mode test/staging** (`APP_MODE=test`) sumbernya katalog sintetis, jadi tombol dan `--terapkan` ditolak ("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip"). Database staging yang berisi data Scalev nyata tidak tercampur produk contoh. Dry-run skrip tetap boleh, tetapi yang dihitung katalog sintetis, bukan data Scalev; untuk membaca Scalev nyata pakai `--bentuk`. Katalog nyata baru bisa diterapkan di `APP_MODE=live`. `NG_KATALOG_FIXTURE=1` hanya untuk tes dan seed; jangan dipasang di server.
+
+**Yang diubah sinkron**
+
+- Produk baru: SKU `SCV-<id varian>`, `readiness=draft`, `sales_status=inactive`. Order lama dengan varian itu dan belum berproduk ikut terhubung.
+- Nama dan harga mengikuti Scalev. Varian tanpa harga: harga lokal tetap.
+- HPP, checklist, atribut, PIC dan status jual tidak disentuh.
+- Varian yang hilang ditandai "Hilang di Scalev" dan tidak ditawarkan di Peta Produk. Tidak ada yang dihapus. Pemetaan manual yang tidak ada di Scalev hanya dihitung "tidak cocok".
+- Katalog kosong, respons tak dikenal atau galat jaringan: tidak ada yang diubah; `sync_runs` mencatat `failed`.
+
+**Dengan impor keputusan (B3.1):** impor mencocokkan lewat ID varian, lalu mengganti SKU `SCV-…` dengan SKU dari YAML, mengaktifkan produk dan memasukkan HPP. Untuk produk hasil Scalev, nama dan harga YAML diabaikan (dicatat di keluaran impor). Urutan sinkron dulu atau impor dulu sama-sama aman.

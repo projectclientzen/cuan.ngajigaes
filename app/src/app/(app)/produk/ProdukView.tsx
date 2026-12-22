@@ -1,14 +1,16 @@
 "use client";
 
-import { FlaskConical, PackageSearch } from "lucide-react";
+import { FlaskConical, PackageSearch, RefreshCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
-import { DataTable, EmptyState, Notice, Panel, PanelSkeleton, ProductCover, Row, StatusBadge, Tabs, type Column, type TabItem } from "@/components/ui";
-import { fmtDate, num, rp } from "@/domain/format";
+import { Button, DataTable, EmptyState, Notice, Panel, PanelSkeleton, ProductCover, Row, StatusBadge, Tabs, type Column, type TabItem } from "@/components/ui";
+import { fmtDate, fmtDateTime, num, rp } from "@/domain/format";
 import { badgeFor, EXPERIMENT_STATUS_LABEL } from "@/domain/produk";
 import type { Permission } from "@/domain/permissions";
-import { PRODUCT_TABS, type ExperimentListResponse, type ProductListResponse, type ProductRow, type ProductTab } from "@/types/produk";
+import { PRODUCT_TABS, type ExperimentListResponse, type ProductListResponse, type ProductRow, type ProductTab, type RingkasanKatalog } from "@/types/produk";
 import { useApi } from "@/features/api";
+import { mutate } from "@/features/crm/mutate";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
 import { MetricValue } from "@/features/produk/metric";
@@ -33,6 +35,7 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
   const canExperiments = permissions.includes("experiments.read");
   const exps = useApi<ExperimentListResponse>(canExperiments ? "/api/v1/experiments" : null, { revalidateOn: kinds });
   const canExport = permissions.includes("export.create");
+  const [syncNotice, setSyncNotice] = useState<SyncNotice | null>(null);
 
   const tabs: TabItem[] = PRODUCT_TABS.filter((t) => CORE.includes(t) || (data?.counts[t] ?? 0) > 0 || t === tab).map((t) => ({
     value: t,
@@ -68,6 +71,7 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
           <span className={styles.status}>
             <StatusBadge tone={b.tone}>{b.label}</StatusBadge>
             {p.testing && p.stage === "active" ? <small>Tes berjalan</small> : null}
+            {p.missing_in_scalev ? <StatusBadge tone="amber">Hilang di Scalev</StatusBadge> : null}
           </span>
         );
       },
@@ -89,10 +93,21 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
         actions={
           <>
             <PeriodFilter />
+            {permissions.includes("settings.write") ? <SinkronScalev onDone={reload} onNotice={setSyncNotice} /> : null}
             {canExport ? <ProdukExportButton path="/api/v1/products/export" filters={{ from, to, tab }} disabled={!data} /> : null}
           </>
         }
       />
+      {syncNotice ? (
+        <Notice tone={syncNotice.tone} live className={styles.panel}>
+          {syncNotice.text}
+        </Notice>
+      ) : null}
+      {data?.catalog_synced_at ? (
+        <div className={styles.panel}>
+          <Notice>{`Katalog dari Scalev, sinkron terakhir ${fmtDateTime(data.catalog_synced_at)}.`}</Notice>
+        </div>
+      ) : null}
       <div className={styles.tabs}>
         <Tabs label="Filter produk" items={tabs} value={tab} />
       </div>
@@ -172,5 +187,46 @@ function UnmappedPanel({ summary }: { summary: NonNullable<ProductListResponse["
         ))}
       </div>
     </>
+  );
+}
+
+interface SyncNotice {
+  tone: "info" | "red";
+  text: string;
+}
+
+function ringkas(r: RingkasanKatalog): string {
+  const lain = [
+    r.tidak_cocok ? `${r.tidak_cocok} pemetaan manual tidak ada di Scalev` : "",
+    r.bentrok ? `${r.bentrok} varian dilewati karena produknya sudah dipetakan` : "",
+    r.tanpa_harga ? `${r.tanpa_harga} tanpa harga` : "",
+    r.fisik ? `${r.fisik} bertipe fisik` : "",
+  ].filter(Boolean);
+  const sumber = r.simulasi ? " Sumber: katalog contoh (simulasi)." : "";
+  const simpan = r.disimpan ? "" : " Mode demo: tidak ada yang disimpan.";
+  return `${r.varian} varian diperiksa: ${r.baru} baru, ${r.berubah} berubah, ${r.hilang} hilang.${lain.length ? ` ${lain.join(", ")}.` : ""}${sumber}${simpan}`;
+}
+
+function SinkronScalev({ onDone, onNotice }: { onDone: () => void; onNotice: (n: SyncNotice | null) => void }) {
+  const [busy, setBusy] = useState(false);
+
+  async function sinkron() {
+    setBusy(true);
+    onNotice(null);
+    try {
+      const r = await mutate<RingkasanKatalog>("/api/v1/products/sync", "POST", {});
+      onNotice({ tone: "info", text: ringkas(r) });
+      if (r.disimpan) onDone();
+    } catch (e) {
+      onNotice({ tone: "red", text: e instanceof Error ? e.message : "Sinkron gagal. Coba lagi." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button icon={<RefreshCw size={15} aria-hidden="true" />} onClick={sinkron} disabled={busy}>
+      {busy ? "Menyinkron…" : "Sinkron dari Scalev"}
+    </Button>
   );
 }
