@@ -30,6 +30,8 @@ Branch `agen/keamanan-2`, dasar `main-g5fjx8` @ ca233e6. Tanggal 22 Des 2026. Ti
 
 Saran perbaikan T-1 untuk Agen T: ambil `assignedOnly` dari `requireContactScope(ctx)`, lalu tambah `and c.owner_id = <ctx.user.id>` pada kueri peserta bila `assignedOnly`. Tambah kasus PIC di `otorisasi-rute.test.ts`.
 
+Batas perbaikan T-3: angkanya tidak lagi dikirim, tetapi akun yang boleh membuat eksperimen masih bisa memperkirakan sisa dana dengan mencoba pagu yang berbeda. Itu melekat pada aturan pagu (Rendah).
+
 Tidak ditemukan akses lintas toko: semua rute ber-ID menolak ID toko demo dari pemilik toko B (404) tanpa mengubah baris.
 
 ## 4. Tes baru
@@ -42,7 +44,19 @@ Tidak ditemukan akses lintas toko: semua rute ber-ID menolak ID toko demo dari p
 
 Tidak diuji di berkas ini: monitor alur untuk PIC (T-1, gagal sampai diperbaiki) dan dua webhook (publik, HMAC; diuji di tes webhook yang ada). Penolakan 403 diuji di lapisan izin, jadi tidak membuktikan penyaringan isi respons untuk akun yang berizin.
 
-## 5. Inventaris rute
+## 5. Hasil uji (22 Des 2026)
+
+| Pemeriksaan | Hasil | Basis |
+|---|---|---|
+| lint, typecheck, build | lulus | - |
+| unit | 734 lulus | 734 |
+| integrasi | 369 lulus | 352 (+17 baru) |
+| e2e demo | 161 lulus, 7 dilewati | sama |
+| e2e P4 | 10 lulus | sama |
+
+Skill `security-review` atas diff cabang ini (dikerjakan tanpa sub-agen): tidak ada temuan Tinggi atau Sedang yang baru.
+
+## 6. Inventaris rute
 
 CSRF: "ya" = `src/proxy.ts` menolak mutasi lintas asal (Origin/Sec-Fetch-Site). Tes rute memanggil handler langsung, jadi proxy diuji terpisah. Toko: setiap rute berizin juga menolak `?store_id`/`x-store-id` yang tidak cocok dengan sesi.
 
