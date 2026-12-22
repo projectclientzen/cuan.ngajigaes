@@ -1,0 +1,45 @@
+# TEMPLAT KOSONG. Salin menjadi keputusan.yaml (tidak masuk git), isi setiap baris, lalu:
+#   npm run aktivasi:cek -- --berkas ../eksekusi/keputusan/keputusan.yaml
+# Contoh isian: keputusan.contoh.yaml. Dilarang menulis sandi, token, nomor HP atau email.
+versi: 1
+contoh: false
+bulan_target:           # "YYYY-MM"
+pemilik_utama:          # login Anda, mis. mz
+hpp_berlaku_sejak:      # "YYYY-MM-DD"
+
+B1.1:   # daftar toko: - { kode: ..., nama: ... }
+B1.2:   # { kode-toko: rupiah }
+B1.3:   # omzet_paid | penjualan_bersih
+B1.4:   # { kode-toko: rupiah }
+B1.5:   # { kode-toko: rupiah }
+B1.6:   # angka | usulan
+B1.7:   # { kali_target_cpa: 2 } | { rupiah: N } | usulan
+B1.8:   # { SKU: rupiah | hitung_dari_margin }
+B2.1:   # - { login, nama, inisial, peran: [..], toko: [..] }
+B2.2:   # login pemegang keuangan
+B2.3:   # login cadangan
+B2.4:   # tidak_ada | daftar pembatasan
+B2.5:   # setuju
+B3.1:   # - { sku, nama, harga, varian_scalev: { kode-toko: "id" } }
+B3.2:   # tidak_ada | { SKU: [ {sku, jumlah} ] }
+B3.3:   # { SKU: rupiah | "0, dikonfirmasi" }
+B3.4:   # teks biaya variabel
+B3.5:   # scalev | manual
+B3.6:   # teks sumber pencairan
+B3.7:   # teks biaya operasional
+B4.1:   # event webhook mentah, hari (min 7) | usulan
+B4.2:   # baris inbox selesai (min 90)
+B4.3:   # data live (min 3)
+B4.4:   # riwayat pesan (min 30)
+B4.5:   # nomor tidak aktif (min 180)
+B4.6:   # log audit (min 365)
+B4.7:   # berkas ekspor (min 1)
+B4.8:   # riwayat pekerjaan (min 7)
+B4.9:   # riwayat alarm (min 30)
+B5.1:   # { kanal: telegram|email|perekam, penerima_ref: "env:NAMA", token_ref: "env:NAMA" }
+B5.2:   # [ login, ... ]
+B5.3:   # kritis | kritis_dan_peringatan | usulan
+B5.4:   # menit | usulan
+B5.5:   # true | false | usulan
+B5.6:   # tidak_ada | jam tenang yang diinginkan
+B5.7:   # jam | usulan

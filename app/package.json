@@ -33,7 +33,10 @@
     "ops:snapshot": "tsx scripts/ops-snapshot.ts snapshot",
     "ops:verify": "tsx scripts/ops-snapshot.ts verify",
     "ops:drill": "bash scripts/ops-drill.sh",
-    "ops:drill-fixture": "tsx scripts/ops-drill-fixture.ts"
+    "ops:drill-fixture": "tsx scripts/ops-drill-fixture.ts",
+    "aktivasi:cek": "tsx scripts/aktivasi/cli.ts cek",
+    "aktivasi:impor": "tsx scripts/aktivasi/cli.ts impor",
+    "aktivasi:atur-sandi": "tsx scripts/aktivasi/cli.ts atur-sandi"
   },
   "dependencies": {
     "iron-session": "^9.1.1",
@@ -42,6 +45,7 @@
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

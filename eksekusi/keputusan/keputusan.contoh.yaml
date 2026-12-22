@@ -1,0 +1,66 @@
+# CONTOH. SEMUA NILAI DI SINI SINTETIS, bukan keputusan pemilik dan bukan data bisnis.
+# Salin keputusan.kosong.yaml menjadi keputusan.yaml lalu isi. Panduan butir: ../KEPUTUSAN-B1-B5.md
+# Dilarang menulis sandi, token, nomor HP atau email. Rahasia hanya sebagai referensi env:NAMA.
+versi: 1
+contoh: true                      # hapus atau ubah ke false pada berkas asli
+bulan_target: "2027-01"
+pemilik_utama: pemilik-contoh
+hpp_berlaku_sejak: "2027-01-01"
+
+# B1 target, pagu, dana tes
+B1.1:                             # toko tahap awal
+  - { kode: toko-contoh, nama: Toko Contoh }      # id_scalev: "..." bila sudah ada
+B1.2: { toko-contoh: 50000000 }   # target omzet per bulan
+B1.3: omzet_paid                  # atau penjualan_bersih
+B1.4: { toko-contoh: 10000000 }   # pagu iklan per bulan
+B1.5: { toko-contoh: 1500000 }    # dana tes (bagian dari pagu)
+B1.6: 2                           # tes bersamaan
+B1.7: { kali_target_cpa: 2 }      # atau { rupiah: 100000 }
+B1.8: { EBOOK-CONTOH: 40000, KELAS-CONTOH: hitung_dari_margin }
+
+# B2 pengguna dan peran. Peran PERTAMA menentukan izin (pemilik selalu didahulukan).
+B2.1:
+  - { login: pemilik-contoh, nama: Pemilik (contoh), inisial: PC, peran: [pemilik, marketing], toko: [toko-contoh] }
+  - { login: keuangan-contoh, nama: Keuangan (contoh), inisial: KC, peran: [keuangan], toko: [toko-contoh] }
+  - { login: cs-contoh, nama: CS (contoh), inisial: CC, peran: [cs], toko: [toko-contoh] }
+B2.2: keuangan-contoh             # pemegang keuangan (beda orang dari peninjau)
+B2.3: keuangan-contoh             # cadangan bila pemilik tidak bisa akses
+B2.4:                             # atau: tidak_ada
+  - { login: cs-contoh, toko: toko-contoh, cakupan: ditugaskan }
+B2.5: setuju                      # MFA authenticator
+
+# B3 katalog, HPP, refund, pencairan
+B3.1:
+  - { sku: EBOOK-CONTOH, nama: Ebook Contoh, harga: 99000, varian_scalev: { toko-contoh: "900001" } }
+  - { sku: KELAS-CONTOH, nama: Kelas Contoh, harga: 199000, varian_scalev: { toko-contoh: "900002" } }
+  - { sku: PAKET-CONTOH, nama: Paket Contoh, harga: 249000, varian_scalev: { toko-contoh: "900003" } }
+B3.2:                             # atau: tidak_ada
+  PAKET-CONTOH: [ { sku: EBOOK-CONTOH, jumlah: 1 }, { sku: KELAS-CONTOH, jumlah: 1 } ]
+B3.3:                             # angka, atau "0, dikonfirmasi"
+  EBOOK-CONTOH: "0, dikonfirmasi"
+  KELAS-CONTOH: 25000
+  PAKET-CONTOH: 25000
+B3.4: Fee payment gateway dan Scalev diambil dari laporan pencairan (contoh)
+B3.5: scalev                      # atau manual
+B3.6: Rekening usaha, mingguan (contoh)
+B3.7: Input manual bulanan oleh keuangan (contoh)
+
+# B4 masa simpan data pribadi, dalam hari. Boleh tulis: usulan
+B4.1: 30
+B4.2: 365
+B4.3: 7
+B4.4: 365
+B4.5: 730
+B4.6: 730
+B4.7: 7
+B4.8: 30
+B4.9: 180
+
+# B5 alarm
+B5.1: { kanal: telegram, penerima_ref: "env:ALERT_CHAT_ID", token_ref: "env:ALERT_BOT_TOKEN" }  # atau { kanal: perekam }
+B5.2: [ pemilik-contoh, keuangan-contoh ]
+B5.3: kritis                      # atau kritis_dan_peringatan
+B5.4: 360                         # menit
+B5.5: true                        # kirim tanda pulih
+B5.6: tidak_ada                   # jam tenang (belum didukung aplikasi)
+B5.7: 26                          # jam
