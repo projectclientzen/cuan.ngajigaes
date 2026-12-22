@@ -72,7 +72,7 @@ Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan 
 
 ## 3c. Tinjauan adaptor WooWa nyata dan webhook masuk (Agen V, 22 Des 2026, `c5ec18a`)
 
-Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Commit sesudah `c5ec18a` (termasuk pemutus 4xx) **belum** ditinjau.
+Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Tabel pertama adalah temuan pada `c5ec18a`; status sesudah perbaikan ada di tinjauan ulang di bawahnya.
 
 | ID | Temuan | Tingkat | Saran perbaikan |
 |---|---|---|---|
@@ -84,6 +84,22 @@ Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Commit sesudah `c
 | R-26 | Pembatas 120/menit per IP berlaku sebelum cek token, padahal semua webhook sah datang dari satu IP. Lonjakan balasan dijawab 429 dan perilaku ulang WooWa tidak diketahui, jadi STOP bisa hilang. | Rendah | Batasi hanya permintaan bertoken salah; biarkan proksi membatasi laju total. |
 
 Sudah cukup di `c5ec18a`: perbandingan token waktu-konstan dengan rotasi (`_PREVIOUS`); token salah dijawab 404 seperti rute tak ada; isi dibatasi 64 KB; galat tidak dikembalikan dan isi pesan tidak disimpan (hanya bentuk payload); kontak tidak pernah dibuat dari webhook; `key` hanya di body permintaan, tidak pernah ke log atau galat, `redirect: "error"`, alamat terkunci ke `notifapi.com` di live; adaptor nyata hanya bila live, `WOOWA_SEND_ENABLED`, `CONNECTORS_ENABLED` dan `WOOWA_API_KEY`; pesan bermode simulasi ditahan (`SIMULATION_ONLY`); rekonsiliasi status dibatasi toko; skrip `woowa:cek-kontrak` hanya mencetak bentuk.
+
+### Tinjauan ulang `9b9b117` (perbaikan di `a705562`)
+
+Diuji di worktree terpisah: typecheck, lint, unit 766, integrasi 410, build lulus. E2E tidak dijalankan.
+
+| ID | Status |
+|---|---|
+| R-21 | **Diperbaiki.** Kunci = `hash(nomor, id, teks)` + tanggal. Ulangan hanya dicatat sesudah diproses, jadi STOP kedua yang sama persis di hari yang sama aman (nomor sudah diblokir, blokir tidak bisa dihapus). |
+| R-22 | Jadi langkah operasi di `OPERASI.md`; templat `deploy/` belum memuat `access_log off`. |
+| R-23 | Diterima sebagai risiko (keputusan orchestrator). |
+| R-24 | Tidak diubah. Bisa diterima **selama hanya satu toko aktif** (syarat di bagian 6). |
+| R-25, R-26 | **Diperbaiki.** |
+| R-27 (Sedang, baru) | `parse.ts` berhenti pada field pengirim pertama yang panjangnya cocok, belum tentu nomor. `{phone_no: nomor, sender: "Budi Santoso", message: "STOP"}` (juga `from` berisi `…@lid` atau `chat_id` buram) menghasilkan pengirim kosong: STOP dibalas 200 dan nomor tidak diblokir. Dibuktikan dengan 3 kasus sementara; di `c5ec18a` `phone_no` masih menang. Bentuk payload nyata belum diketahui. Saran: ambil kandidat pertama yang lolos `normalizePhoneId`, dan tandai grup bila kandidat mana pun berakhiran `@g.us`. |
+| R-28 (Rendah, baru) | Dari baca kode: pesan yang ditolak pemutus tetap menambah `attempts` (komentar menyebut sebaliknya) dan kembali paling depan antrean. Bila 403/404 ternyata berlaku per nomor, satu pesan menahan seluruh antrean terus-menerus. Saran: kembalikan `attempts`, atau gagalkan pesan sesudah N kali ditolak pemutus. |
+
+Pemutus sudah cukup untuk hal lain: tidak ada kirim ganda (4xx berarti belum diterima, klaim pesan atomik di database), tidak ada putaran panas (pesan ditahan 15 menit). Keadaannya per proses, jadi worker utama dan `worker:woowa` masing-masing bisa mencoba sekali (atau 3 hasil tidak diketahui) sebelum berhenti.
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
@@ -143,10 +159,11 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] Tidak ada jalur tulis ke akun iklan.
 
 **WooWa (nyata, lewat `agen/woowa-adaptor`)**
-- [ ] R-21 diperbaiki dan diuji; commit sesudah `c5ec18a` ditinjau (bagian 3c).
+- [ ] R-27 diperbaiki dan diuji (bagian 3c).
+- [ ] Tepat satu toko berstatus aktif di database live. Sebelum toko kedua aktif: ikat token webhook dan kunci WooWa ke satu toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
 - [ ] Token webhook tidak tercatat di access log proksi (R-22).
-- [ ] Kunci salah atau 429 tidak menggagalkan permanen seluruh antrean (pemutus 4xx bekerja).
+- [ ] Contoh galat nyata (401, 403, 404, 429) diketahui: status mana yang soal akun dan mana yang soal satu nomor (R-28).
 - [ ] Webhook tanpa tanda tangan: token acak panjang di path, bisa dirotasi, tidak tercatat di log proksi; isi divalidasi ketat, ukuran dan laju dibatasi, hanya nomor kontak yang dikenal.
 - [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).
 - [ ] Balasan STOP mencabut izin dan memblokir nomor, bukan hanya dicatat sebagai balasan. Uji dengan nomor internal.
