@@ -209,7 +209,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [x] R-29 diperbaiki: hapus data mengosongkan catatan putusan (`c0b236b`).
 - [x] R-30 diperbaiki: saklar yang dimatikan juga berlaku untuk pesan yang antre ulang (`c0b236b`).
 - [ ] Nomor uji internal disiapkan: nomor tim yang tidak ada di daftar kontak (kontak ditolak sejak `6f2a4e6`).
-- [ ] Peran basis data aplikasi web memakai `statement_timeout` (mis. `alter role <peran> set statement_timeout = '30s'`, diuji dulu; worker dan migrasi boleh lebih longgar). Tanpa itu, satu kueri yang menggantung menahan semua pemuatan order toko itu.
+- [ ] Peran basis data aplikasi web memakai `statement_timeout` (mis. `alter role <peran> set statement_timeout = '30s'`, diuji dulu; worker dan migrasi boleh lebih longgar). Sejak `a0918e6` antrean pemuatan dilepas sesudah 30 dtk, tetapi permintaan dengan data yang belum berubah masih menunggu kueri yang menggantung, dan koneksinya tetap terpakai.
 - [ ] Prosedur Buka kembali dipahami pemilik (R-35): sebelum menekannya, matikan saklar alur yang antreannya tidak mau dikirim (antreannya kembali ke simulasi) dan batalkan broadcast yang basi.
 - [ ] `msg_id` pada respons nyata tidak memuat nomor; bila memuat, hapus data harus mengosongkannya (R-33).
 - [ ] Kirim ulang webhook WooWa saat dibalas 503 diketahui; bila tidak ada, longgarkan batas nginx untuk rute woowa (R-36).
