@@ -71,6 +71,8 @@ describe("B7 jam kirim per jenis pesan", () => {
     await savePolicy(r.deps, r.owner, { service: input.service });
     expect((await r.store.getPolicy()).internalNumbers).toEqual(["+6281230000001"]);
     expect(await code(savePolicy(r.deps, r.owner, { ...input, internal_numbers: ["123"] }))).toBe("INVALID_NUMBER");
+    const customer = r.world.phoneOf(seedContacts(r.world, 1)[0]!)!;
+    expect(await code(savePolicy(r.deps, r.owner, { ...input, internal_numbers: ["081230000001", customer] }))).toBe("NUMBER_IS_CONTACT");
     expect(policyDto(await r.store.getPolicy()).promotion.end_hour).toBe(18);
   });
 });

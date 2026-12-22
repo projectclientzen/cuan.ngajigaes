@@ -6,7 +6,7 @@ import { maskPhone, normalizePhoneId } from "@/domain/woowa/phone";
 import { CrmError } from "@/server/crm/common";
 import type { Actor, Svc } from "./broadcasts";
 import { phoneDestKey } from "./identity";
-import type { StorePolicy } from "./model";
+import type { StorePolicy, WoowaStore } from "./model";
 
 export const policySchema = z.object({
   service: z
@@ -22,6 +22,13 @@ export const policySchema = z.object({
 
 /** Jejak audit satu nomor: tersamarkan, ditambah potongan kunci HMAC agar bisa dicocokkan dengan kontak bila perlu. */
 export const auditNumber = (e164: string): string => `${maskPhone(e164)}#${phoneDestKey(e164).slice(0, 8)}`;
+
+/** Uji kirim melewati izin pemasaran, jadi nomor pelanggan tidak boleh dipakai sebagai nomor uji. */
+export async function refuseCustomerNumber(store: Pick<WoowaStore, "matchesContact">, e164s: string[]): Promise<void> {
+  if (e164s.length > 0 && (await store.matchesContact(e164s))) {
+    throw new CrmError(422, "NUMBER_IS_CONTACT", "Ada nomor yang tercatat sebagai kontak pelanggan. Pakai nomor tim yang tidak ada di daftar kontak.");
+  }
+}
 
 export function policyDto(p: StorePolicy) {
   return {
@@ -40,6 +47,7 @@ export async function savePolicy(svc: Svc, actor: Actor, input: z.output<typeof 
     const list = input.internal_numbers.map((n) => normalizePhoneId(n));
     if (list.some((n) => n === null)) throw new CrmError(422, "INVALID_NUMBER", "Ada nomor uji internal yang tidak valid.");
     internalNumbers = [...new Set(list as string[])];
+    await refuseCustomerNumber(svc.store, internalNumbers);
   }
   const next: StorePolicy = { service: { endHour: input.service.end_hour, skipDailyLimit: input.service.skip_daily_limit, maxRemindersPerEvent: input.service.max_reminders_per_event }, internalNumbers };
   const now = svc.store.now();

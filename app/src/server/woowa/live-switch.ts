@@ -15,7 +15,7 @@ import { autoStop } from "./controller";
 import { phoneDestKey } from "./identity";
 import { woowaSendUnlocked } from "./locked";
 import { PgWoowaStore } from "./pg";
-import { auditNumber } from "./settings";
+import { auditNumber, refuseCustomerNumber } from "./settings";
 import { WoowaLockedError, type SendResult, type WoowaTransport } from "./transport";
 
 type GateEnv = Pick<Env, "mode" | "woowaSendEnabled" | "connectorsEnabled">;
@@ -89,6 +89,7 @@ export async function testSend(d: SwitchDeps, actorId: string, input: z.output<t
   const store = new PgWoowaStore(d.pool, d.storeUuid, () => d.now);
   const policy = await store.getPolicy();
   if (!e164 || !policy.internalNumbers.includes(e164)) throw new CrmError(422, "NOT_INTERNAL_NUMBER", "Nomor belum tercatat sebagai nomor uji internal.");
+  await refuseCustomerNumber(store, [e164]); // bisa menjadi kontak sesudah disimpan
   const key = (await templatesOf(d.pool, d.storeUuid, input.flow_key))[0];
   const tpl = key ? findWoowaTemplate(key, 1) : undefined;
   if (!tpl) throw new CrmError(422, "NO_MESSAGE", "Alur ini belum punya pesan pada versi aktif.");
