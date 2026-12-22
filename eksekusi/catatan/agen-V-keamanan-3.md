@@ -86,3 +86,7 @@ Susulan `6f2a4e6`: nomor kontak ditolak sebagai nomor uji. Siap digabung.
 ## Lintasan akhir atas `067f08e` (semua saklar menyala)
 
 R-32 diperbaiki (`product-map/plan.ts`, `crm/product-map.ts`, tes di `peta-produk.test.ts`; gagal tanpa perbaikan). R-33 sampai R-36 dicatat di `KEAMANAN.md` bagian 3e dan 6. E2E tidak dijalankan.
+
+## `agen/kontak-id-stabil` (dari `800bd64`)
+
+R-37 (kontak) dan R-38 (produk): pembatasan cakupan memakai UUID, bukan indeks urut. Tes balapan di `app/tests/integration/kontak-id-stabil.test.ts`; keduanya gagal tanpa perbaikan. Tanpa migrasi. Rute `/contacts`, SSE dan ekspor tidak perlu diubah: rute CRM sudah memakai UUID dengan saringan `owner_id`, SSE tidak membawa ID, ekspor memakai `scopeDataset`.

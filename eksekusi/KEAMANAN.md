@@ -135,6 +135,15 @@ Asumsi: live, `CONNECTORS_ENABLED`, `WOOWA_SEND_ENABLED`, katalog Scalev tersink
 
 Diperiksa tanpa temuan: webhook dengan token sah tidak kena pembatas aplikasi; henti darurat, jeda dan batal dikecualikan dari batas laju; pemeriksaan ulang SSE tidak memakan kuota; penerapan katalog hanya di live; hapus data mencabut izin sehingga perencana menutup antrean tawaran kontak itu.
 
+## 3f. ID berbasis urutan pada pembatasan cakupan (Agen V, `agen/kontak-id-stabil`)
+
+| ID | Temuan | Tingkat | Status |
+|---|---|---|---|
+| R-37 | Pembatasan PIC memakai indeks urut kontak: grant menghitungnya saat autentikasi, order saat dimuat. Kontak yang disisipkan di depan urutan (impor, hapus data mengosongkan `external_id`) membuat PIC melihat order kontak lain. Terbukti dengan tes. | Sedang | **Diperbaiki**: cakupan dan data memakai UUID kontak. `contact.id` di detail order berubah dari `contact-<nomor>` menjadi `contact-<uuid>` (PostgreSQL). |
+| R-38 | Sama untuk produk: varian baru dari sinkron katalog menggeser `product-N`, sehingga akun yang dibatasi per produk melihat order produk lain. Terbukti dengan tes. | Sedang | **Diperbaiki**: penyaringan cakupan memakai UUID produk. |
+
+Sisa: `product-N` di URL, filter dan target tetap berbasis urutan. Tautan tersimpan bisa menunjuk produk lain sesudah katalog berubah (bukan kebocoran cakupan), dan selama satu permintaan nama produk pada baris order bisa bergeser.
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
@@ -200,6 +209,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [x] R-29 diperbaiki: hapus data mengosongkan catatan putusan (`c0b236b`).
 - [x] R-30 diperbaiki: saklar yang dimatikan juga berlaku untuk pesan yang antre ulang (`c0b236b`).
 - [ ] Nomor uji internal disiapkan: nomor tim yang tidak ada di daftar kontak (kontak ditolak sejak `6f2a4e6`).
+- [ ] Peran basis data aplikasi web memakai `statement_timeout` (mis. `alter role <peran> set statement_timeout = '30s'`, diuji dulu; worker dan migrasi boleh lebih longgar). Tanpa itu, satu kueri yang menggantung menahan semua pemuatan order toko itu.
 - [ ] Prosedur Buka kembali dipahami pemilik (R-35): sebelum menekannya, matikan saklar alur yang antreannya tidak mau dikirim (antreannya kembali ke simulasi) dan batalkan broadcast yang basi.
 - [ ] `msg_id` pada respons nyata tidak memuat nomor; bila memuat, hapus data harus mengosongkannya (R-33).
 - [ ] Kirim ulang webhook WooWa saat dibalas 503 diketahui; bila tidak ada, longgarkan batas nginx untuk rute woowa (R-36).
