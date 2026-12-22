@@ -35,16 +35,31 @@ const GAP_X = 142;
 const ROW = 112;
 const PAD = 14;
 
-/** Kolom = jalur terpanjang dari produk paling awal. Siklus di draf tidak membuat loop: iterasi dibatasi. */
-export function layout(rungs: RungDto[]): { nodes: { id: string; name: string; x: number; y: number }[]; w: number; h: number } {
+/** Kolom = jalur terpanjang dari produk paling awal. Garis penutup siklus (hanya ada di draf) tidak ikut menentukan kolom. */
+export function layout(rungs: RungDto[]): { nodes: { id: string; name: string; x: number; y: number }[]; back: ReadonlySet<string>; w: number; h: number } {
   const names = new Map<string, string>();
   for (const r of rungs) {
     names.set(r.source, r.source_name);
     names.set(r.target, r.target_name);
   }
+  const back = new Set<string>();
+  const seen = new Set<string>();
+  const path = new Set<string>();
+  const visit = (id: string) => {
+    seen.add(id);
+    path.add(id);
+    for (const r of rungs) {
+      if (r.source !== id) continue;
+      if (path.has(r.target)) back.add(r.key);
+      else if (!seen.has(r.target)) visit(r.target);
+    }
+    path.delete(id);
+  };
+  for (const id of names.keys()) if (!seen.has(id)) visit(id);
+
   const level = new Map([...names.keys()].map((id) => [id, 0]));
   for (let i = 0; i < names.size; i++) {
-    for (const r of rungs) level.set(r.target, Math.min(names.size - 1, Math.max(level.get(r.target)!, level.get(r.source)! + 1)));
+    for (const r of rungs) if (!back.has(r.key)) level.set(r.target, Math.max(level.get(r.target)!, level.get(r.source)! + 1));
   }
   const rows = new Map<number, number>();
   const nodes = [...names].map(([id, name]) => {
@@ -53,7 +68,8 @@ export function layout(rungs: RungDto[]): { nodes: { id: string; name: string; x
     rows.set(l, row + 1);
     return { id, name, x: PAD + l * (NODE_W + GAP_X), y: PAD + row * ROW };
   });
-  return { nodes, w: Math.max(0, ...nodes.map((n) => n.x + NODE_W)) + PAD, h: Math.max(0, ...nodes.map((n) => n.y + NODE_H)) + PAD };
+  // Garis balik lewat di bawah simpul, jadi butuh satu baris tambahan.
+  return { nodes, back, w: Math.max(0, ...nodes.map((n) => n.x + NODE_W)) + PAD, h: Math.max(0, ...nodes.map((n) => n.y + NODE_H)) + PAD + (back.size ? ROW : 0) };
 }
 
 interface Props {
@@ -65,11 +81,13 @@ interface Props {
 
 /** Desktop dan tablet: diagram. Ponsel: daftar bertingkat (CSS menampilkan salah satu). */
 export function MapDiagram({ rungs, bad, onSelect, label }: Props) {
-  const { nodes, w, h } = layout(rungs);
+  const { nodes, back, w, h } = layout(rungs);
   const at = new Map(nodes.map((n) => [n.id, n]));
   const targets = new Set(rungs.map((r) => r.target));
   const roots = nodes.filter((n) => !targets.has(n.id));
   const start = roots.length ? roots : nodes.slice(0, 1);
+  // shortcut: beberapa garis balik bisa berbagi posisi; cukup karena siklus selalu ditolak saat aktivasi.
+  const under = (a: { y: number }, b: { y: number }) => Math.max(a.y, b.y) + NODE_H + 48;
 
   const branch = (id: string, path: ReadonlySet<string>) => (
     <ul className={styles.tree}>
@@ -105,7 +123,11 @@ export function MapDiagram({ rungs, bad, onSelect, label }: Props) {
               const x2 = b.x;
               const y2 = b.y + NODE_H / 2;
               const mx = (x1 + x2) / 2;
-              return <path key={r.key} d={`M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`} fill="none" stroke={bad.has(r.key) ? "#c8553d" : "#5f8d80"} strokeWidth="1.6" strokeDasharray={r.active ? undefined : "5 4"} markerEnd="url(#arah-peta)" />;
+              const low = under(a, b);
+              const d = back.has(r.key)
+                ? `M${a.x + NODE_W / 2} ${a.y + NODE_H} C${a.x + NODE_W / 2} ${low} ${b.x + NODE_W / 2} ${low} ${b.x + NODE_W / 2} ${b.y + NODE_H}`
+                : `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+              return <path key={r.key} d={d} fill="none" stroke={bad.has(r.key) ? "#c8553d" : "#5f8d80"} strokeWidth="1.6" strokeDasharray={r.active ? undefined : "5 4"} markerEnd="url(#arah-peta)" />;
             })}
           </svg>
           {nodes.map((n) => {
@@ -122,7 +144,7 @@ export function MapDiagram({ rungs, bad, onSelect, label }: Props) {
             const b = at.get(r.target)!;
             return (
               // Label diletakkan di kolom antara, sejajar tujuan, agar dua cabang tidak saling menimpa.
-              <button key={r.key} type="button" className={`${styles.edge} ${bad.has(r.key) ? styles.bad : ""}`} style={{ left: b.x - GAP_X / 2, top: (a.y + 3 * b.y) / 4 + NODE_H / 2 }} onClick={() => onSelect(r.key)} aria-label={`${r.source_name} ke ${r.target_name}: ${rungLabel(r)}. ${numbersLabel(r.numbers)}`}>
+              <button key={r.key} type="button" className={`${styles.edge} ${bad.has(r.key) ? styles.bad : ""}`} style={back.has(r.key) ? { left: (a.x + b.x + NODE_W) / 2, top: under(a, b) } : { left: b.x - GAP_X / 2, top: (a.y + 3 * b.y) / 4 + NODE_H / 2 }} onClick={() => onSelect(r.key)} aria-label={`${r.source_name} ke ${r.target_name}: ${rungLabel(r)}. ${numbersLabel(r.numbers)}`}>
                 <span>{OFFER_KIND_LABEL[r.kind]}{r.priority === null ? "" : ` · P${r.priority}`}</span>
                 {r.delay_hours === null ? null : <span>{durationLabel(r.delay_hours)}</span>}
                 <small>{num(r.numbers.offered)} tawar · {num(r.numbers.won)} menang</small>

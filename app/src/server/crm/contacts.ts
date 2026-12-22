@@ -283,8 +283,8 @@ export async function importTags(ctx: AuthContext, input: z.output<typeof tagImp
     const found = await rows<{ id: string; external_id: string | null; tags: string[] }>(
       tx,
       `select c.id, c.external_id, coalesce((select array_agg(t.name) from contact_tags t where t.contact_id = c.id), '{}') as tags
-         from contacts c where c.store_id = $1 and (c.id::text = any($2::text[]) or c.external_id = any($2::text[])) and ($3::uuid is null or c.owner_id = $3)`,
-      [storeUuid, parsed.rows.map((r) => r.contact), assignedOnly ? ctx.user.id : null],
+         from contacts c where c.store_id = $1 and (c.id::text = any($4::text[]) or c.external_id = any($2::text[])) and ($3::uuid is null or c.owner_id = $3)`,
+      [storeUuid, parsed.rows.map((r) => r.contact), assignedOnly ? ctx.user.id : null, parsed.rows.map((r) => r.contact.toLowerCase())],
     );
     const byKey = new Map<string, { id: string; tags: ReadonlySet<string> }>();
     for (const c of found) {

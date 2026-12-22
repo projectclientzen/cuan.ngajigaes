@@ -23,7 +23,7 @@ export function parseTagCsv(text: string): { ok: true; rows: TagImportRow[] } | 
   const body = table.slice(1);
   if (body.length === 0) return { ok: false, error: "Tidak ada baris data." };
   if (body.length > TAG_CSV_MAX_ROWS) return { ok: false, error: `Maksimal ${TAG_CSV_MAX_ROWS} baris per impor.` };
-  return { ok: true, rows: body.map((c, i) => ({ row: i + 2, contact: (c[contactAt] ?? "").trim().toLowerCase(), tag: (c[tagAt] ?? "").trim().toLowerCase() })) };
+  return { ok: true, rows: body.map((c, i) => ({ row: i + 2, contact: (c[contactAt] ?? "").trim(), tag: (c[tagAt] ?? "").trim().toLowerCase() })) };
 }
 
 export interface TagImportSummary {
@@ -36,12 +36,13 @@ export interface TagImportSummary {
   unmatched: (TagImportRow & { reason: string })[];
 }
 
+/** ID pelanggan peka huruf besar; UUID yang ditempel dari spreadsheet boleh huruf besar. */
 export function tagImportResult(rows: readonly TagImportRow[], find: (contact: string) => { id: string; tags: ReadonlySet<string> } | null): { add: { contactId: string; tag: string }[]; summary: TagImportSummary } {
   const add = new Map<string, { contactId: string; tag: string }>();
   const unmatched: (TagImportRow & { reason: string })[] = [];
   let already = 0;
   for (const r of rows) {
-    const c = TAG_PATTERN.test(r.tag) ? find(r.contact) : null;
+    const c = TAG_PATTERN.test(r.tag) ? (find(r.contact) ?? find(r.contact.toLowerCase())) : null;
     if (!c) {
       unmatched.push({ ...r, reason: TAG_PATTERN.test(r.tag) ? "Kontak tidak ditemukan" : "Format tag tidak sah" });
       continue;
