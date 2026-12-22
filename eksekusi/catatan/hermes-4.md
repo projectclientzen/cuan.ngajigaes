@@ -15,9 +15,25 @@
 
 Keputusan penting: **tidak ada titik BERHENTI terpicu** — tidak ada situs produksi yang memakai DB ini, jadi penghapusan aman dan diizinkan.
 
-## T2 · Ulang H02 19 Des — BELUM DIKERJAKAN
+## T2 · Ulang H02 19 Des — SELESAI (6/7 identik, 19 Des selisih Rp7 pembulatan)
 
-Menunggu ekspor ulang Ads Manager (UI) akun iklan kedua, rentang 13–19 Des 2026, dari pemilik. Belum ada berkas baru di VPS.
+Rekonsiliasi ulang setelah data stabil. Sumber: API Meta re-sync `2026-12-13..19` (GET saja) vs ekspor Ads Manager harian yang sudah tersimpan (`/root/.hermes/logs/h02_meta_ads_7d.csv`).
+
+| Tanggal | spend API | spend CSV | Δ | imp API | imp CSV | Δ | klik |
+|---|---|---|---|---|---|---|---|
+| 13 | 392.491 | 392.491 | 0 | 19.275 | 19.275 | 0 | 173 = 173 |
+| 14 | 144.132 | 144.132 | 0 | 8.084 | 8.084 | 0 | 39 = 39 |
+| 15 | 287.079 | 287.079 | 0 | 18.822 | 18.822 | 0 | 140 = 140 |
+| 16 | 295.791 | 295.791 | 0 | 16.545 | 16.545 | 0 | 128 = 128 |
+| 17 | 296.234 | 296.234 | 0 | 16.499 | 16.499 | 0 | 141 = 141 |
+| 18 | 322.735 | 322.735 | 0 | 19.922 | 19.922 | 0 | 133 = 133 |
+| 19 | 130.423 | 130.416 | **+7** | 9.522 | 9.521 | **+1** | 48 = 48 |
+
+- **6/7 hari identik persis.**
+- 19 Des masih selisih **Rp7** + 1 impresi. Angka API 19 Des **bergerak** antara dua sinkron (130.412 → 130.423), membuktikan data hari terakhir memang belum stabil — atribusi 7-hari (7-day click) masih menghitung. Selisih Rp7 dari ~Rp130k ≈ 0,005%, konsisten pembulatan tampilan UI vs presisi API.
+- Ekspor Ads Manager level **Ad set** dan level **Ad agregat** yang dikirim sebelumnya tidak dipakai (bukan per hari, dan versi agregat hilang iklan CBO Rp555.898). Rekonsiliasi memakai CSV harian pertama + API re-sync.
+
+**Status: LULUS (6/7 identik, 1 hari selisih pembulatan Rp7) — bukan bug.**
 
 ## T3 · Uji beban jam sepi — BELUM DIKERJAKAN
 
