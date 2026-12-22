@@ -37,6 +37,13 @@ export const simulateMapSchema = z.object({ source: z.string().refine(isUuid, "p
 
 export const templateVersionOf = (key: string | null): number | null => (key ? (MESSAGE_TEMPLATES.find((t) => t.key === key)?.version ?? 1) : null);
 
+/** Nama dan deskripsi tema aktif langsung tayang (tidak ikut versi), jadi hanya yang boleh mengaktifkan yang boleh menggantinya. */
+export function assertCanRename(ctx: AuthContext, theme: { status: string; name: string; description: string }, input: { name: string; description: string }): void {
+  if (theme.status === "active" && !ctxCan(ctx, "maps.activate") && (theme.name !== input.name || theme.description !== input.description)) {
+    throw new CrmError(403, "FORBIDDEN", "Nama dan deskripsi tema aktif hanya bisa diubah pemilik.");
+  }
+}
+
 export function rungsFromInput(input: DraftInput["rungs"], keyOf: (i: number) => string, createdOf: (key: string) => Date): Rung[] {
   return input.map((r, i) => {
     const key = r.key && isUuid(r.key) ? r.key.toLowerCase() : keyOf(i);
@@ -49,12 +56,14 @@ export function rungsFromInput(input: DraftInput["rungs"], keyOf: (i: number) =>
 
 /** Periode WIB [from, to] inklusif; bawaan 30 hari sampai hari jam CRM. */
 export function wibRange(q: { from?: string; to?: string }, now: Date): { from: Date; to: Date; fromDay: string; toDay: string } {
+  const bad = () => new CrmError(422, "VALIDATION", "Rentang tanggal tidak valid.");
+  if ([q.from, q.to].some((d) => d !== undefined && Number.isNaN(Date.parse(d)))) throw bad();
   const today = new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
   const toDay = q.to ?? today;
   const fromDay = q.from ?? new Date(Date.parse(`${toDay}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
   const from = new Date(`${fromDay}T00:00:00+07:00`);
   const to = new Date(Date.parse(`${toDay}T00:00:00+07:00`) + 86_400_000);
-  if (!(from < to)) throw new CrmError(422, "VALIDATION", "Rentang tanggal tidak valid.");
+  if (!(from < to)) throw bad();
   return { from, to, fromDay, toDay };
 }
 

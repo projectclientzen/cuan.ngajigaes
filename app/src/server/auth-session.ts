@@ -29,6 +29,11 @@ export interface SessionUser {
   mfaRequired: boolean;
 }
 
+export interface AuthOpts {
+  /** false = pemeriksaan latar (mis. SSE): bukan aktivitas pengguna, jadi batas menganggur tidak diperpanjang. */
+  touch?: boolean;
+}
+
 export interface ResolvedSession {
   sessionId: string;
   user: SessionUser;
@@ -86,7 +91,7 @@ export async function loadAccess(q: Queryable, userId: string): Promise<StoreAcc
  * Peran akun dibaca di sini dan peran per toko di loadAccess, keduanya setiap permintaan, sehingga perubahan peran berlaku seketika.
  * Mengembalikan null untuk sesi yang tidak sah (pemanggil menghapus cookie).
  */
-export async function resolveSession(q: Queryable, sid: string, now: Date = new Date()): Promise<ResolvedSession | null> {
+export async function resolveSession(q: Queryable, sid: string, now: Date = new Date(), opts: AuthOpts = {}): Promise<ResolvedSession | null> {
   if (!isUuid(sid)) return null;
   const idleCutoff = new Date(now.getTime() - SESSION_IDLE_SEC * 1000);
   const r = await q.query<{
@@ -107,7 +112,7 @@ export async function resolveSession(q: Queryable, sid: string, now: Date = new 
   }
   const roles = s.roles.filter((x): x is Role => isRole(x));
   if (roles.length === 0 || !(ROLES as readonly string[]).includes(roles[0]!)) return null;
-  if (now.getTime() - s.last_seen_at.getTime() > TOUCH_EVERY_SEC * 1000) {
+  if (opts.touch !== false && now.getTime() - s.last_seen_at.getTime() > TOUCH_EVERY_SEC * 1000) {
     await q.query("update auth_sessions set last_seen_at = $2 where id = $1", [s.id, now]);
   }
   return {

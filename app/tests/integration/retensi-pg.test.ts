@@ -245,6 +245,8 @@ describe("hapus dan koreksi data pelanggan", () => {
     const queued = await mkMessage(c.id, "queued", 0, dest);
     await pool.query("update messages set context = '{\"nama\":\"Budi\"}'::jsonb where id = $1", [queued]);
     await pool.query("insert into event_inbox (store_id, connection_id, source, external_event_id, kind, signature_valid, payload, payload_sha256, state) values ($1, $2, 'scalev', $3, 'order.created', true, $4::jsonb, 'x', 'applied')", [storeA, sc.demo.connectionId, `evt-${ext}`, JSON.stringify({ order_id: ext, customer_name: "Budi" })]);
+    await pool.query("insert into contact_tags (store_id, contact_id, name) values ($1, $2, 'budi_bandung')", [storeA, c.id]);
+    await pool.query("insert into contact_replies (store_id, contact_id, external_id, received_at) values ($1, $2, $3, now())", [storeA, c.id, `wamid-${ext}`]);
     return { ...c, ext, dest, queued, deal };
   }
   const post = (body: unknown) => postDataRequest(owner, new Request("http://x/api", { method: "POST", body: JSON.stringify(body) }));
@@ -271,6 +273,10 @@ describe("hapus dan koreksi data pelanggan", () => {
     expect((await rowsOf<{ reason: string | null }>("select reason from stage_history where deal_id = $1", [c.deal]))[0]!.reason).toBeNull();
     expect((await rowsOf<{ status: string; context: unknown }>("select status, context from messages where id = $1", [c.queued]))[0]).toEqual({ status: "blocked", context: {} });
     expect((await rowsOf<{ payload: unknown }>("select payload from event_inbox where external_event_id = $1", [`evt-${c.ext}`]))[0]!.payload).toEqual({ redacted: true });
+
+    // tag dan jejak balasan ikut hilang
+    expect(await n("select count(*) as n from contact_tags where contact_id = $1", [c.id])).toBe(0);
+    expect(await n("select count(*) as n from contact_replies where contact_id = $1", [c.id])).toBe(0);
 
     // audit dan permintaan: ada alasan, tanpa nilai data pribadi
     const au = (await rowsOf<{ reason: string; after_redacted: unknown }>("select reason, after_redacted from audit_log where action = 'privacy.erase' and entity_id = $1", [c.id]))[0]!;

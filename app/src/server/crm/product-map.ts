@@ -16,7 +16,7 @@ import { destKeyOfContact } from "@/server/woowa/pg-outbound";
 import type { z } from "zod";
 import { CrmError, crmNow, db, parseId, requireStoreUuid } from "./common";
 import * as demo from "./demo-maps";
-import { buildList, rungsFromInput, wibRange, type activateMapSchema, type DraftInput, type MapData, type rangeSchema, type simulateMapSchema, type ThemeData, type themeSchema } from "./product-map-shared";
+import { assertCanRename, buildList, rungsFromInput, wibRange, type activateMapSchema, type DraftInput, type MapData, type rangeSchema, type simulateMapSchema, type ThemeData, type themeSchema } from "./product-map-shared";
 
 export const REPLY_DUE_MS = 2 * 3_600_000;
 const OFFER_TASK_DUE_MS = 24 * 3_600_000;
@@ -316,7 +316,7 @@ export async function listMaps(ctx: AuthContext, range: z.output<typeof rangeSch
 }
 
 async function lockedTheme(tx: Queryable, storeUuid: string, id: string) {
-  const t = await maybeOne<{ id: string; status: ThemeStatus }>(tx, "select id, status from product_themes where id = $1 and store_id = $2 for update", [parseId(id, "Tema"), storeUuid]);
+  const t = await maybeOne<{ id: string; status: ThemeStatus; name: string; description: string }>(tx, "select id, status, name, description from product_themes where id = $1 and store_id = $2 for update", [parseId(id, "Tema"), storeUuid]);
   if (!t) throw new CrmError(404, "NOT_FOUND", "Tema tidak ditemukan.");
   if (t.status === "archived") throw new CrmError(409, "ARCHIVED", "Tema sudah diarsipkan.");
   return t;
@@ -335,10 +335,11 @@ export async function createTheme(ctx: AuthContext, input: z.output<typeof theme
 }
 
 export async function saveMapDraft(ctx: AuthContext, rawId: string, input: DraftInput) {
-  if (!ctx.storeUuid) return demo.saveMapDraft(rawId, input);
+  if (!ctx.storeUuid) return demo.saveMapDraft(ctx, rawId, input);
   const storeUuid = requireStoreUuid(ctx);
   return withTx(async (tx) => {
     const theme = await lockedTheme(tx, storeUuid, rawId);
+    assertCanRename(ctx, theme, input);
     let draft = await maybeOne<{ id: string; revision: number; version: number }>(tx, "select id, revision, version from theme_versions where theme_id = $1 and status = 'draft'", [theme.id]);
     if ((draft?.revision ?? 0) !== input.revision) {
       throw new CrmError(409, "REVISION_CONFLICT", "Draf sudah diubah di tempat lain. Muat versi terbaru.", { current_revision: draft?.revision ?? 0 });
