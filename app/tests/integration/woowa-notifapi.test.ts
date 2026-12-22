@@ -178,6 +178,26 @@ describe("kirim lewat server tiruan", () => {
   });
 });
 
+describe("putaran worker dengan adaptor nyata", () => {
+  it("paling banyak 5 kiriman per putaran dan pesan unknown tidak dihitung sebagai kerja (worker bisa tidur)", async () => {
+    on("async_send_message", { status: 200, body: {} });
+    for (let i = 0; i < 7; i++) await message(i);
+    vi.resetModules();
+    vi.doMock("@/server/woowa/index", async () => {
+      // Kelas dari modul yang baru dimuat, supaya `instanceof` di tick.ts berlaku.
+      const fresh = await import("@/server/woowa/notifapi");
+      return { selectTransport: () => new fresh.NotifapiTransport({ key: KEY, mode: "test", baseUrl }), woowaSendUnlocked: () => true };
+    });
+    const { woowaTick } = await import("@/server/woowa/tick");
+    const rounds = [];
+    for (let i = 0; i < 3; i++) rounds.push(await woowaTick(storeA, new Date(T0.getTime() + i * 5 * 60_000)));
+    vi.doUnmock("@/server/woowa/index");
+    await (await import("@/server/db/pool")).closePool();
+    expect(rounds.map((r) => [r.unknown, r.checked])).toEqual([[5, 0], [2, 0], [0, 0]]);
+    expect((await pool.query("select 1 from jobs where kind = 'woowa.report' and store_id = $1", [storeA])).rowCount).toBe(1);
+  });
+});
+
 describe("rekonsiliasi status", () => {
   it("status_msg_id menaikkan pesan diterima menjadi dibaca, tidak ditanya lagi sebelum jeda; report_json hanya untuk pesan kita", async () => {
     on("async_send_message", { status: 200, body: { msg_id: "WW-7" } }, { status: 200, body: { msg_id: "WW-8" } });

@@ -19,8 +19,10 @@ export function depsFor(storeUuid: string, now: Date): DispatchDeps & { store: P
 
 export async function woowaTick(storeUuid: string, now: Date) {
   const deps = depsFor(storeUuid, now);
-  const sent = await dispatchDue(deps, { limit: 200 });
-  const checked = await reconcileUnknown(deps, { minAgeMinutes: RECONCILE_GRACE_MIN });
+  // Adaptor nyata memberi jeda 3-8 detik per kiriman: putaran pendek agar pekerjaan lain di worker utama tidak tertahan.
+  const sent = await dispatchDue(deps, { limit: deps.transport.real ? 5 : 200 });
+  // Adaptor nyata tidak bisa mencari pesan unknown; memeriksanya hanya membuat worker tidak pernah tidur.
+  const checked = deps.transport.real ? { checked: 0, resolved: 0 } : await reconcileUnknown(deps, { minAgeMinutes: RECONCILE_GRACE_MIN });
   if (deps.transport instanceof NotifapiTransport) {
     await reconcileSent(getPool(), deps.store, deps.transport, now);
     // Rekap harian dan cek sesi: satu pekerjaan per toko per hari WIB (handler di workers/woowa.ts).
