@@ -97,6 +97,7 @@ export const CODE_LABEL: Record<string, string> = {
   UNCERTAIN_EXHAUSTED: "Status tidak pasti terlalu lama",
   RETRIES_EXHAUSTED: "Percobaan ulang habis",
   PERMANENT_REJECT: "Ditolak penyedia",
+  GATE_EXHAUSTED: "Ditolak pengirim berulang kali",
   PAYMENT_UNVERIFIED: "Pembayaran belum terverifikasi",
   UNKNOWN_STATUS: "Status belum pasti",
   OUTSIDE_WINDOW: "Di luar jam kirim 09.00–18.00 WIB",

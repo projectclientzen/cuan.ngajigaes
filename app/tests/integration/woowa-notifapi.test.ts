@@ -168,6 +168,21 @@ describe("kirim lewat server tiruan", () => {
     expect((await statuses(list)).filter((s) => s === "accepted").length).toBeGreaterThan(0);
   });
 
+  it("R-28: penolakan pemutus tidak menambah attempts; yang ke-5 pada pesan yang sama menggagalkannya", async () => {
+    on("async_send_message", { status: 429 });
+    const id = await message(0);
+    const round = async (i: number) => {
+      delete (globalThis as { __ngWoowaGate?: unknown }).__ngWoowaGate; // jeda 15 menit sudah lewat
+      await dispatchDue({ store: new PgWoowaStore(pool, storeA, () => new Date(T0.getTime() + i * 20 * 60_000)), transport: api(), sendEnabled: true });
+    };
+    for (let i = 0; i < 4; i++) await round(i);
+    expect(await state(id)).toMatchObject({ status: "queued", attempts: 0 });
+    await round(4);
+    expect(await state(id)).toMatchObject({ status: "failed", block_code: "GATE_EXHAUSTED", attempts: 0 });
+    await round(5);
+    expect(sent("async_send_message")).toHaveLength(5);
+  });
+
   it("penolakan kunci yang diselingi hasil lain tidak menghentikan pengirim", async () => {
     const no = { status: 401 };
     on("async_send_message", no, no, { status: 400, body: { error: "nomor" } }, no, no, { status: 200, body: { msg_id: "WW" } });
@@ -386,6 +401,15 @@ describe("webhook masuk", () => {
     await post({ from: phoneAt(7), message: "STOP" });
     expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(7))])).toBe(1);
     process.env.WOOWA_WEBHOOK_STORE = code;
+  });
+
+  it.each([
+    ["nama di sender", { sender: "Budi Santoso" }],
+    ["@lid di from", { from: "123456789012345@lid" }],
+    ["chat_id buram", { chat_id: "wamid.HBgLNjI4MTIz" }],
+  ])("R-27: STOP dengan %s tetap memblokir nomornya", async (_n, extra) => {
+    await post({ ...extra, phone_no: phoneAt(5).slice(1), message: "STOP" });
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(5))])).toBe(1);
   });
 
   it("R-21: STOP tidak pernah dilewati cek ulangan", async () => {

@@ -25,6 +25,8 @@ export type DispatchResult =
 const metaOf = (m: OutMessage): MessageMeta => ({ source: m.source, purpose: m.purpose, mode: m.mode, attempts: m.attempts, holds: m.holds, expiresAt: m.expiresAt, defer: m.context.defer === true });
 const RECHECK_CODES = new Set(["UNKNOWN_STATUS", "PAYMENT_UNVERIFIED"]);
 const MIN = 60_000;
+/** Penolakan pemutus pada satu pesan sebelum pesan itu digagalkan. */
+const MAX_GATE_REJECTS = 5;
 
 export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<DispatchResult> {
   const { store, transport } = deps;
@@ -72,8 +74,8 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
     await store.markAccepted(id, res.providerRef, at);
     out = { id, result: "sent", status: "accepted" };
   } else if (res.kind === "locked") {
-    await store.markRetry(id, new Date(at.getTime() + limits.recheckMinutes * MIN), "TRANSPORT_DOWN", at);
-    out = { id, result: "retry", code: "TRANSPORT_DOWN" };
+    const end = await store.markGated(id, new Date(at.getTime() + limits.recheckMinutes * MIN), MAX_GATE_REJECTS, at);
+    out = end === "failed" ? { id, result: "failed", code: "GATE_EXHAUSTED" } : { id, result: "retry", code: "TRANSPORT_DOWN" };
     if (res.halt) await autoStop(store, res.halt, at);
   } else if (res.kind === "rejected") {
     const delay = res.retryable ? retryDelayMinutes(a.claim.attempt, limits) : null;

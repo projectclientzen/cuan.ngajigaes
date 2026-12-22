@@ -90,6 +90,12 @@ describe("pengurai respons yang toleran tetapi tidak menebak", () => {
     // Nomor perangkat sendiri di akar tidak mengalahkan field pengirim.
     expect(parseInbound({ phone_no: "6281200000009", data: { from: "6281233000001", message: "STOP" } }).phone).toBe("+6281233000001");
   });
+  it("R-27: kandidat yang bukan nomor dilewati; akhiran @g.us di kandidat mana pun menandai grup", () => {
+    const nomor = "6281233000001";
+    for (const v of [{ sender: "Budi Santoso" }, { from: "123456789012345@lid" }, { chat_id: "wamid.HBgLNjI4MTIz" }])
+      expect(parseInbound({ ...v, phone_no: nomor, message: "STOP" }), JSON.stringify(v)).toMatchObject({ phone: "+6281233000001", ignore: false });
+    expect(parseInbound({ from: nomor, chat_id: "120363000000000000@g.us", message: "STOP" })).toMatchObject({ phone: null, ignore: true });
+  });
   it("R-21: id generik (bisa id percakapan) bukan msgId", () => {
     expect(parseInbound({ id: "6281233000001@c.us", phone_no: "6281233000001", message: "halo" }).msgId).toBeNull();
   });

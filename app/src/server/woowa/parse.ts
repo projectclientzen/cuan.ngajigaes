@@ -104,15 +104,20 @@ export interface Inbound {
 export function parseInbound(raw: unknown): Inbound {
   const list = containers(raw);
   // Nama yang jelas berarti "pengirim" menang di tingkat mana pun; "phone"/"number" bisa jadi nomor perangkat sendiri.
-  let from: string | number | undefined;
-  for (const k of ["from", "sender", "chat_id", "chatId", "remoteJid", "phone_no", "phone", "wa_number", "number"]) if ((from = pick(list, [k], phoneValue)) !== undefined) break;
-  const s = from === undefined ? "" : String(from);
-  const group = s.endsWith("@g.us") || list.some((o) => o.is_group === true || o.isGroup === true);
+  const senders = ["from", "sender", "chat_id", "chatId", "remoteJid", "phone_no", "phone", "wa_number", "number"].flatMap((k) =>
+    list.flatMap((o) => {
+      const r = phoneValue.safeParse(o[k]);
+      return r.success ? [String(r.data)] : [];
+    }),
+  );
+  const group = senders.some((s) => s.endsWith("@g.us")) || list.some((o) => o.is_group === true || o.isGroup === true);
   const fromMe = list.some((o) => o.from_me === true || o.fromMe === true);
+  // Kandidat pertama yang benar-benar nomor: nama, `@lid` dan id buram dilewati, bukan menghentikan pencarian (R-27).
+  const phone = senders.map((s) => normalizePhoneId(s.replace(/@(c\.us|s\.whatsapp\.net)$/, ""))).find((p) => p !== null) ?? null;
   // Bukan `id` generik: bisa berupa id percakapan, sehingga pesan berbeda terlihat sama (R-21).
   const msgId = pick(list, MSG_ID, idValue);
   return {
-    phone: group ? null : normalizePhoneId(s.replace(/@(c\.us|s\.whatsapp\.net)$/, "")),
+    phone: group ? null : phone,
     text: pick(list, ["message", "text", "body", "msg", "content"], textValue) ?? null,
     msgId: msgId === undefined ? null : String(msgId),
     ignore: group || fromMe,
