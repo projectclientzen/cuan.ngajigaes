@@ -255,6 +255,10 @@ export class LiveRegistry {
     return this.entries.size;
   }
 
+  countUser(userId: string): number {
+    return [...this.entries].filter((e) => e.userId === userId).length;
+  }
+
   /** false bila penuh. `attach` mendaftarkan fungsi tutup dan mengembalikan pelepas. */
   admit(store: string, userId: string): ((close: () => void) => () => void) | null {
     const all = [...this.entries];
