@@ -43,10 +43,28 @@ PERF_WRITE_MS=500,100 PERF_TAG=coba npm run perf:run
 
 **Tidak ada jendela basi.** Data tiap respons tetap memuat semua commit sebelum permintaan datang, jadi tidak perlu label "data per HH:MM". Cache tetap per toko; pemotongan peran dan produk tidak diubah.
 
+## Tahap 2: subkueri produk utama per order
+
+Temuan Hermes di VPS (kode 67f43db): `(select product_id from order_items ... order by external_line limit 1)` dijalankan per baris order. Subkueri pada daftar order sudah hilang di tahap 1. Tahap 2 menghapus sisanya di `finance/aggregate.ts` (bangun agregat) dan `finance/pg.ts` (jalur mentah HPP dan omzet per produk): `(array_agg(i.product_id order by i.external_line))[1]` pada `group by` per order. `(order_id, external_line)` unik, jadi hasilnya sama. Tanpa migrasi.
+
+EXPLAIN ANALYZE lokal, rentang 30 hari (lengkap: `eksekusi/bukti-perf/agenZ-explain-subquery.txt`):
+
+| Kueri | sebelum | sesudah |
+|---|---|---|
+| HPP per produk (jalur mentah) | 531 ms | 196 ms |
+| omzet per produk (jalur mentah) | 286 ms | 152 ms |
+| bangun ulang 30 hari agregat | 554 ms | 356 ms |
+| buffer dibaca per kueri | ±343.000 | ±4.000 |
+
+Refund dan biaya per order masih memakai subkueri yang sama: jalan per baris refund/biaya (sedikit), bukan per order.
+
+Dua kueri jalur mentah hanya jalan bila agregat tidak siap. Bila di VPS keduanya sering muncul, agregatnya yang bermasalah: cari `[agregat] pembangunan gagal` di log dan periksa hak peran DB aplikasi pada tabel `agg_*` (dugaan, belum diperiksa).
+
 ## Kesetaraan
 
-- Server kode lama (`c1b90b7`) dan baru pada DB 100.000 order yang sama: 2.352 permintaan, 8 sesi (7 pengguna seed + owner di store-b), 3 putaran (data seed; sesudah refund/HPP/SKU/draft; sesudah order dan kontak baru serta ubah status). **0 beda.** Yang disamarkan hanya `as_of` jam dinding (UTC) pada tugas, peringatan, broadcast, dan `request_id`. Ringkasan: `eksekusi/bukti-perf/ringkasan-100k-agenZ-setara.json`.
+- Server `main-g5fjx8` 1ce7404 dan cabang ini (tahap 1 dan 2) pada DB 100.000 order yang sama: 2.352 permintaan, 8 sesi (7 pengguna seed + owner di store-b), 3 putaran (data seed; sesudah refund/HPP/SKU/draft; sesudah order dan kontak baru serta ubah status). **0 beda.** Yang disamarkan hanya `as_of` jam dinding (UTC) pada tugas, peringatan, broadcast, dan `request_id`. Ringkasan: `eksekusi/bukti-perf/ringkasan-100k-agenZ-setara.json`.
 - `scripts/perf-setara.ts`: agregat = kueri mentah.
+- Data beban hanya punya satu item per order. Atribusi order multi-item dijaga tes di `tests/integration/agregat-setara.test.ts` (lulus dengan kode lama dan baru).
 - Tes baru: `tests/unit/fresh-flight.test.ts`, `tests/integration/cache-order-segar.test.ts`.
 
 ## Batas yang tersisa
