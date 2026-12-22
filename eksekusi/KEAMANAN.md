@@ -121,6 +121,20 @@ Cek ulang `c0b236b` (sudah memuat main): lint, typecheck, unit 812, integrasi 45
 
 Diketahui dan dicatat Agen AA: saklar tidak mati saat versi alur diganti, sehingga isi baru tidak diuji ulang (mengaktifkan versi tetap butuh pemilik dengan MFA).
 
+## 3e. Lintasan akhir "semua saklar menyala" (Agen V, main `067f08e`)
+
+Asumsi: live, `CONNECTORS_ENABLED`, `WOOWA_SEND_ENABLED`, katalog Scalev tersinkron, saklar kirim nyata per alur menyala, jam layanan dilonggarkan. Yang dilihat: rate limit dengan webhook dan SSE; katalog dengan Peta Produk dan kirim nyata; henti darurat dengan saklar dan Buka kembali; hapus data dengan tabel migrasi 1030, 1050, 1080. Berdasarkan baca kode dan tes lokal, tanpa konektor nyata.
+
+| ID | Temuan | Tingkat | Status |
+|---|---|---|---|
+| R-32 | Tawaran yang sudah antre tetap dibuat (dan dikirim bila saklar menyala) walau produk targetnya hilang di Scalev atau dijeda. Terbukti dengan tes. | Sedang | **Diperbaiki**: antrean menunggu, tangga di bawahnya boleh jalan. |
+| R-33 | Hapus data tidak mengosongkan `messages.provider_ref` dan `message_events.provider_ref`. Bentuk `msg_id` WooWa belum diketahui; bila memuat nomor, nomor itu tertinggal. | Rendah | Terbuka, menunggu rekaman respons nyata. |
+| R-34 | Nomor uji internal disimpan polos di `woowa_policy` (identitas pelanggan disimpan terenkripsi) dan tidak disentuh hapus data. Sejak `6f2a4e6` kontak ditolak saat disimpan, tetapi nomor yang menjadi kontak belakangan tetap tersimpan (uji kirimnya ditolak). | Rendah | Dicatat. |
+| R-35 | Sesudah Buka kembali, antrean bermode produksi terkirim; pesan pascabeli dan alur umumnya tidak kedaluwarsa, jadi bisa sampai berhari-hari terlambat. | Rendah | Diatur lewat prosedur di bagian 6. |
+| R-36 | Batas nginx `/api/webhooks/` (20/dtk, burst 40 per IP) menolak dengan 503. Perilaku kirim ulang WooWa belum diketahui, jadi STOP saat lonjakan bisa hilang. | Rendah | Terbuka. |
+
+Diperiksa tanpa temuan: webhook dengan token sah tidak kena pembatas aplikasi; henti darurat, jeda dan batal dikecualikan dari batas laju; pemeriksaan ulang SSE tidak memakan kuota; penerapan katalog hanya di live; hapus data mencabut izin sehingga perencana menutup antrean tawaran kontak itu.
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
@@ -186,6 +200,9 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [x] R-29 diperbaiki: hapus data mengosongkan catatan putusan (`c0b236b`).
 - [x] R-30 diperbaiki: saklar yang dimatikan juga berlaku untuk pesan yang antre ulang (`c0b236b`).
 - [ ] Nomor uji internal disiapkan: nomor tim yang tidak ada di daftar kontak (kontak ditolak sejak `6f2a4e6`).
+- [ ] Prosedur Buka kembali dipahami pemilik (R-35): sebelum menekannya, matikan saklar alur yang antreannya tidak mau dikirim (antreannya kembali ke simulasi) dan batalkan broadcast yang basi.
+- [ ] `msg_id` pada respons nyata tidak memuat nomor; bila memuat, hapus data harus mengosongkannya (R-33).
+- [ ] Kirim ulang webhook WooWa saat dibalas 503 diketahui; bila tidak ada, longgarkan batas nginx untuk rute woowa (R-36).
 - [ ] **Respons WooWa nyata untuk kunci salah direkam.** Bila jawabannya 200 berisi teks galat, pemutus kunci tidak bekerja: tiap kiriman jadi `unknown`, hanya jeda 15 menit sesudah 3 beruntun.
 - [ ] `WOOWA_WEBHOOK_STORE` berisi kode toko yang benar (kosong: balasan diabaikan dengan peringatan; salah ketik: diabaikan tanpa peringatan). Kunci kirim WooWa masih global: sebelum toko kedua mengirim, ikat kunci ke toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
