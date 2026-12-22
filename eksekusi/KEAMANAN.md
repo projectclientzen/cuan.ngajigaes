@@ -119,6 +119,8 @@ Diperiksa setelah `deploy/` (Agen L) digabung. Sumber tiap header:
 | CSP bernonce (halaman, 404, API), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, COOP, CORP | **Aplikasi saja** (`src/proxy.ts`, `next.config.ts`) | Proksi tidak menambah satu pun. CSP berubah per permintaan (nonce): proksi dilarang menambah atau menimpanya. |
 | Strict-Transport-Security | **Proksi saja** (nginx dan Caddy di `deploy/`, nilai `max-age=31536000`) | Aplikasi tetap mengirimnya di `APP_MODE=live`, tetapi proksi membuangnya: `proxy_hide_header Strict-Transport-Security;` di server 443 nginx, `header_down -Strict-Transport-Security` di setiap `reverse_proxy` Caddy. |
 
+Batas ukuran isi di proksi: 512k, kecuali `/api/v1/ads/imports` dan `/api/v1/ads/reconciliations` (CSV sampai 1 MB) yang 2m. Impor tag (maks 200 KB) muat di 512k. `Caddyfile.berkas` masih 512KB di semua rute.
+
 HSTS ganda sudah dihapus. Diuji lokal dengan upstream tiruan yang mengirim HSTS sendiri (`nginx:stable`, `caddy:2`): satu header di halaman, SSE dan webhook; tanpa direktif buang jadi dua. `deploy/latihan/bukti-proksi.sh port` menghitung header HSTS (harus 1, selain itu keluar gagal). Belum diulang di VPS. Alasan proksi jadi sumber: staging berjalan `APP_MODE=test` sehingga aplikasi tidak mengirim HSTS sama sekali.
 
 Build standalone (`NG_STANDALONE=1 npm run build`, dijalankan lewat `node .next/standalone/server.js`, `APP_MODE=demo`) diverifikasi: `/masuk` memuat CSP bernonce (nonce berbeda tiap permintaan) dan semua header di atas; 404 memuat CSP bernonce; API memuat `default-src 'none'`; POST lintas origin ke `/api/v1/session` dibalas 403. Header memang berasal dari `proxy.ts` dan `next.config.ts` yang ikut dalam bundel standalone.

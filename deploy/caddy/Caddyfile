@@ -18,7 +18,13 @@
 {$STAGING_HOST} {
   header Strict-Transport-Security "max-age=31536000"
   header -Server
-  request_body {
+  # Impor CSV iklan: berkas maks 1 MB (dibungkus JSON, jadi isinya bisa lebih besar). Rute lain tetap 512KB.
+  @impor path /api/v1/ads/imports /api/v1/ads/reconciliations
+  request_body @impor {
+    max_size 2MiB
+  }
+  @biasa not path /api/v1/ads/imports /api/v1/ads/reconciliations
+  request_body @biasa {
     max_size 512KB
   }
 
