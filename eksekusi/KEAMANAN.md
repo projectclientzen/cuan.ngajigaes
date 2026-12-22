@@ -68,7 +68,7 @@ Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan 
 | R-17 | Peran dengan `maps.edit` (tanpa `maps.activate`) bisa mengganti nama dan deskripsi tema yang sedang aktif tanpa aktivasi. | Rendah | **Diperbaiki** (403, hanya pemilik). `otorisasi-rute.test.ts`. |
 | R-18 | Rentang tanggal tidak sah di simulasi/ringkasan peta dan CSV tag berisi byte NUL membalas 500. | Rendah | **Diperbaiki** (422 / pesan jelas). `otorisasi-rute.test.ts`, `peta-produk.test.ts`. |
 | R-19 | Hapus data pelanggan tidak membersihkan `contact_tags` (teks bebas) dan `contact_replies` (ID pesan dari penyedia). | Rendah | **Diperbaiki.** `retensi-pg.test.ts`. |
-| R-20 | `contact_replies` tidak masuk kebijakan retensi: jejak dan waktu balasan disimpan tanpa batas. Adaptor di `agen/woowa-adaptor` menyimpan `external_id` sebagai hash, jadi nomor tidak ikut tersimpan. | Rendah | Terbuka (retensi). |
+| R-20 | `contact_replies` tidak masuk kebijakan retensi: jejak dan waktu balasan disimpan tanpa batas. | Rendah | **Diperbaiki.** Ikut masa simpan "riwayat pesan" (usulan 365 hari, menunggu keputusan B4). `retensi-pg.test.ts`. |
 
 ## 3c. Tinjauan adaptor WooWa nyata dan webhook masuk (Agen V, 22 Des 2026, `c5ec18a`)
 
@@ -151,6 +151,6 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).
 - [ ] Balasan STOP mencabut izin dan memblokir nomor, bukan hanya dicatat sebagai balasan. Uji dengan nomor internal.
 - [ ] Kirim ulang webhook yang sama tidak memicu alur atau tugas dua kali.
-- [ ] `contact_replies` dan `woowa_inbound` masuk retensi (R-20).
+- [ ] `woowa_inbound` (hanya bentuk payload, tanpa nomor atau isi) masuk retensi setelah adaptor digabung.
 - [ ] Batas frekuensi, jam kirim, opt-out dan tombol henti diuji lagi pada jalur kirim nyata; di luar mode live transport tetap perekam.
 - [ ] Pemilik menerima risiko nomor diblokir WhatsApp (otomasi tidak resmi).
