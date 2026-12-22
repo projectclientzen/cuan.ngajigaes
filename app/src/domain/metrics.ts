@@ -1,6 +1,7 @@
 // Rumus bisnis murni (tanpa Next/React). Uang = integer rupiah; API mengubahnya ke string.
 // Hari data demo: indeks 0..29 = 16 Nov..15 Des 2026 (WIB).
 import type { IsoDate } from "@/types/api";
+import { paidDays } from "./order-index";
 
 export const DATA_DAYS = 30;
 export const DATA_FIRST_DATE: IsoDate = "2026-11-16";
@@ -132,11 +133,9 @@ export function summarize(
   if (!c) return { days, dataDays: 0, count: 0, revenue: 0, spend: 0, cost: 0, fees: 0, overhead: 0, gross: 0, profit: 0, mer: null };
   let count = 0;
   let revenue = 0;
-  for (const o of orders) {
-    if (o.status === "Lunas" && o.day >= c.from && o.day <= c.to) {
-      count++;
-      revenue += o.amount;
-    }
+  for (const d of paidDays(orders, c.from, c.to)) {
+    count += d.count;
+    revenue += d.revenue;
   }
   let spend = 0;
   for (const i of insights) if (i.day >= c.from && i.day <= c.to) spend += i.spend;
@@ -209,16 +208,18 @@ export function productBreakdown<P extends ProductFact>(
 ): ProductRow<P>[] {
   const c = clampToData(range);
   const adProduct = new Map(ads.map((a) => [a.id, a.product]));
+  const paid = c ? paidDays(orders, c.from, c.to) : [];
   return products
     .map((product) => {
       let units = 0;
       let revenue = 0;
       let spend = 0;
       if (c) {
-        for (const o of orders) {
-          if (o.status === "Lunas" && o.product === product.id && o.day >= c.from && o.day <= c.to) {
-            units++;
-            revenue += o.amount;
+        for (const d of paid) {
+          const t = d.byProduct.get(product.id);
+          if (t) {
+            units += t.count;
+            revenue += t.revenue;
           }
         }
         for (const i of insights) if (i.day >= c.from && i.day <= c.to && adProduct.get(i.ad) === product.id) spend += i.spend;

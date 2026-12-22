@@ -4,6 +4,7 @@
 import { adApiId, adPeriodStats, type AdPeriodStats } from "@/domain/ads";
 import { dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange } from "@/domain/metrics";
 import { netProductEconomy } from "@/domain/produk-ekonomi";
+import { paidDays } from "@/domain/order-index";
 import {
   FIXTURE_PARAMS,
   matureWindows,
@@ -209,12 +210,13 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
   const economy = new Map<number, { economics: Economics | null; reason: string | null }>();
   const paidByProduct = new Map<number, { n: number; revenue: number }>();
   if (curOk) {
-    for (const o of ds.orders) {
-      if (o.status !== "Lunas" || o.day < win.current.from || o.day > win.current.to) continue;
-      const a = paidByProduct.get(o.product) ?? { n: 0, revenue: 0 };
-      a.n++;
-      a.revenue += o.amount;
-      paidByProduct.set(o.product, a);
+    for (const d of paidDays(ds.orders, win.current.from, win.current.to)) {
+      for (const [product, t] of d.byProduct) {
+        const a = paidByProduct.get(product) ?? { n: 0, revenue: 0 };
+        a.n += t.count;
+        a.revenue += t.revenue;
+        paidByProduct.set(product, a);
+      }
     }
   }
   const economyOf = (product: number): { economics: Economics | null; reason: string | null } => {

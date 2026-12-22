@@ -81,7 +81,8 @@ export function selectOrders(ctx: AuthContext, ds: Dataset, filter: OrderFilter)
   const f = filter.ad === undefined ? filter : { ...filter, ad: ds.ads[filter.ad]?.id ?? -1 };
   const list = filterOrders(ds.orders, f, hay);
   const paidRevenue = list.reduce((s, o) => (o.status === "Lunas" ? s + o.amount : s), 0);
-  return { list, rows: list.map((o) => toRow(ds, o, identity)), paidRevenue };
+  // Baris respons dibuat oleh pemanggil: daftar hanya memetakan satu halaman, ekspor memetakan semuanya.
+  return { list, toRows: (part: typeof list) => part.map((o) => toRow(ds, o, identity)), paidRevenue };
 }
 
 const adIdOf = (ds: Dataset, internal: number) => ds.ads.findIndex((a) => a.id === internal);
@@ -94,11 +95,13 @@ export async function listOrders(ctx: AuthContext, sp: Record<string, string>): 
   const { ds, st } = await loadContext(ctx);
   const sel = selectOrders(ctx, ds, q.value.filter);
   const offset = Number(pg.data.cursor ?? 0);
-  const { rows, next } = paginate(sel.rows, offset, pg.data.limit);
+  const page = paginate(sel.list, offset, pg.data.limit);
+  const rows = sel.toRows(page.rows);
+  const next = page.next;
   const body: OrderListResponse = {
     ...buildEnvelope(ctx, ds, st, { from: q.value.period.from, to: q.value.period.to, ...q.value.echo }),
     rows,
-    total_count: sel.rows.length,
+    total_count: sel.list.length,
     totals: { paid_revenue: money(sel.paidRevenue) },
     page: { cursor: pg.data.cursor ?? null, next_cursor: next, limit: pg.data.limit },
   };

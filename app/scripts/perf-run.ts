@@ -74,7 +74,8 @@ async function runScenario(name: string, cookies: string[], iter: number) {
 async function main() {
   let child: ChildProcess | null = null;
   if (!process.env.PERF_BASE_URL) {
-    child = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(PORT)], {
+    // Dijalankan langsung (bukan lewat npx) supaya child.kill() benar-benar mematikan server.
+    child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(PORT)], {
       env: { ...process.env, APP_MODE: "test", DATABASE_URL: dbUrl, SESSION_SECRET: "perf-only-secret-not-for-use-0123456789abcdef" },
       stdio: ["ignore", "ignore", "inherit"],
     });

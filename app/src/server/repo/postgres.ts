@@ -1,5 +1,6 @@
 import { demoClock } from "@/domain/clock";
 import { dateToDay, toWibIso } from "@/domain/metrics";
+import { freezeOrders } from "@/domain/order-index";
 import { loadMetaConfig } from "@/server/meta/config";
 import { getPool } from "@/server/db/pool";
 import { maybeOne, rows, toSafeInt, type Queryable } from "@/server/db/tx";
@@ -89,7 +90,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     );
   }
 
-  async function loadOrders(storeId: string): Promise<RawOrder[]> {
+  async function loadOrders(storeId: string): Promise<readonly RawOrder[]> {
     const [prods, contacts, orders, orderAd] = await Promise.all([
       productRows(storeId),
       contactRows(storeId),
@@ -110,7 +111,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     ]);
     const pIdx = new Map(prods.map((p, i) => [p.pid, i]));
     const cIdx = new Map(contacts.map((c, i) => [c.id, i]));
-    return orders.map<RawOrder>((o) => ({
+    return freezeOrders(orders.map<RawOrder>((o) => ({
       id: o.external_id,
       day: dateToDay(o.date),
       date: o.date,
@@ -126,14 +127,14 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
             return { attr: a?.attr ?? ("unmatched" as const), waAssist: a?.waAssist ?? false, ambiguousAds: a?.ambiguousAds ?? [] };
           })()
         : {}),
-    }));
+    })));
   }
 
   // Cache daftar order per toko. Memuat 100.000 order + atribusi dan memetakannya ke objek memakan ~0,5 dtk per permintaan, jadi
   // hasil dipakai ulang selama sidik jari data tidak berubah (jumlah dan waktu ubah terakhir tabel yang dibaca, plus revisi
   // outbox). Sidik jari dihitung ulang di setiap permintaan, sehingga perubahan (webhook, SQL langsung, sinkron) tidak pernah
   // terlayani dengan data lama. Permintaan serempak ikut satu pemuatan yang sedang berjalan.
-  const ordersCache = new Map<string, { fp: string; value: Promise<RawOrder[]> }>();
+  const ordersCache = new Map<string, { fp: string; value: Promise<readonly RawOrder[]> }>();
 
   async function ordersFingerprint(storeId: string): Promise<string> {
     const r = await maybeOne<{ fp: string }>(
@@ -152,7 +153,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     return r?.fp ?? "";
   }
 
-  async function getOrdersCached(storeId: string): Promise<RawOrder[]> {
+  async function getOrdersCached(storeId: string): Promise<readonly RawOrder[]> {
     const fp = await ordersFingerprint(storeId);
     const hit = ordersCache.get(storeId);
     if (hit && hit.fp === fp) return hit.value;
