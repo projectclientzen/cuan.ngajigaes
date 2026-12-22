@@ -234,3 +234,51 @@ Tidak pernah dihapus oleh retensi: `consent_log` (bukti izin dan cabut), `messag
 **Menjalankan.** Worker mengantre job harian `ops.retention` pukul 20.00 UTC (03.00 WIB), satu per hari walau banyak proses. Idempoten: menjalankan ulang tidak mengubah hasil kedua. Satu putaran pada satu waktu (kunci advisory `ngajigaes:retention`). Dry-run: tombol "Pratinjau" di Pengaturan atau `POST /api/v1/privacy/retention/run {"dry_run": true}`; hanya menghitung dengan WHERE yang sama. Setiap jenis yang menghapus tercatat di `audit_log` (`retention.purge`), detak `retention` dicatat. DELETE pada `audit_log`, `message_events` dan `message_attempts` hanya bisa lewat fungsi SECURITY DEFINER milik peran `ng_purge_owner` (migrasi 0960; bendera `ng.retention_purge` dari 0921 sudah tidak berlaku). Peran login worker harus menjadi anggota `ng_purge_runner` (`GRANT ng_purge_runner TO <peran_worker>`) agar pembersih jalan; peran web tidak perlu dan sebaiknya tidak. Peran aplikasi tidak boleh superuser dan tidak boleh anggota `ng_purge_owner`. UPDATE dan DELETE di luar fungsi itu tetap ditolak. Rincian di [KEAMANAN.md](KEAMANAN.md).
 
 **Koreksi dan hapus data pelanggan.** Dari detail kontak (pemilik saja): alasan wajib (minimal 10 karakter, tanpa data pribadi), MFA segar. Hapus mengosongkan nama, nilai nomor/email, catatan tugas, alasan kalah dan alasan pindah tahap (migrasi 0922), konteks pesan, referensi bayar dan payload event mentah yang memuat ID pelanggan; mencabut izin pemasaran dan membatalkan alur dan pesan antre. Yang tetap: baris order dan semua angka keuangan, riwayat izin, dan blokir nomor opt-out lewat hash. Mengulang permintaan tidak mengubah apa pun. Tercatat di `data_subject_requests` dan `audit_log` (entitas `privacy`) tanpa nilai data pribadi. **Backup lama tetap memuat data sebelum dihapus** sampai backup itu kedaluwarsa; pemulihan dari backup harus mengulang permintaan hapus (daftar di `data_subject_requests`).
+
+## 12. Aktivasi WooWa (belum pernah dijalankan; adaptor baru teruji terhadap server tiruan)
+
+Otomasi WhatsApp tidak resmi: nomor bisa diblokir. Pakai nomor khusus otomasi bila ada. Kontrak dan batas: [catatan/woowa-kontrak-api.md](catatan/woowa-kontrak-api.md).
+
+Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor internal berizin, `IDENTITY_KEY` terisi.
+
+1. **Jaringan (Hermes).** Izinkan keluar HTTPS dari VPS ke `notifapi.com`. Di compose, jaringan `backend` itu `internal: true`: tambahkan jaringan `egress` ke layanan `worker` DAN `worker-woowa` (keduanya menjalankan pekerjaan WooWa). Ini juga membuka jalur keluar untuk konektor lain di `worker`, jadi hanya setelah izin pemilik.
+2. **Env di server (Hermes), bukan Git:** `WOOWA_API_KEY` (menu My WhatsApp, Get Key), `WOOWA_WEBHOOK_TOKEN` (`openssl rand -hex 32`), `WOOWA_WEBHOOK_STORE` (kode toko pemilik nomor itu, `select code from stores`), `WOOWA_WEBHOOK_TOKEN_PREVIOUS` (kosong kecuali rotasi). Compose meneruskannya lewat `env_file` ke web dan worker; unit systemd harus memuatnya sendiri.
+3. **Log proksi (Hermes).** Token ada di path URL. Pakai templat di `deploy/nginx/` (`staging.conf.template` atau `host-staging.conf.example`): sudah memuat `location /api/webhooks/woowa/` dengan `access_log off`, `error_log ... crit` dan `limit_req`. Server yang konfigurasinya disalin sebelum perubahan itu harus diperbarui. `deploy/caddy/Caddyfile` dan `Caddyfile.berkas` juga sudah menyamarkan URI di log galat. Sesudah uji pertama, `grep -c <token> /var/log/nginx/*.log` harus 0.
+4. Migrasi (`npm run db:migrate`, termasuk 1030), mulai ulang web dan worker. Flag kirim masih `false`.
+5. **Pasang webhook** di WooWa: `POST https://notifapi.com/webhook` dengan header `x-output: standard_json` dan body `{"key":"<kunci>","action":"set","url":"https://<subdomain>/api/webhooks/woowa/<token>"}`. Jalankan dari server, jangan tempel kunci di chat atau riwayat bersama.
+6. **Uji masuk.** Kirim pesan dari satu nomor internal yang ada sebagai kontak di toko `WOOWA_WEBHOOK_STORE`: harus muncul tugas "Balas pelanggan". Kirim `STOP`: nomor terblokir. Simpan contoh payload tersamar dan jalankan `npm run woowa:cek-kontrak`.
+7. **Uji keluar, satu nomor internal dulu.** Hanya bisa di `APP_MODE=live`; staging (`APP_MODE=test`) hanya bisa menguji webhook masuk. Selesaikan dulu soal pesan `unknown` (kontrak §5, "Risiko yang diterima"). Set `CONNECTORS_ENABLED=true` dan `WOOWA_SEND_ENABLED=true`, mulai ulang. Buat broadcast mode **Uji internal** dengan daftar nomor internal saja. Perhatikan: `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi (Scalev, Meta).
+8. Pemutus. **Henti darurat otomatis** (kunci/akun ditolak 3 kali atau perangkat terputus): alasan tampil di layar pesan; betulkan, lalu pemilik menjalankan pemulihan. Log `pemutus terbuka`: jeda 15 menit yang pulih sendiri, periksa batas kirim atau bentuk respons.
+   Periksa status pesan: `Diterima penyedia` berarti `msg_id` dikenali. `Belum diketahui` berarti bentuk respons belum cocok: matikan `WOOWA_SEND_ENABLED`, jangan kirim ulang, sesuaikan `parse.ts`.
+9. Pesan alur/after-sales/pascapembelian tetap ditahan (`Pesan simulasi`) sampai pemilik memutuskan mengaktifkannya; itu perubahan kode terpisah.
+
+**Rotasi token webhook:** token lama pindah ke `WOOWA_WEBHOOK_TOKEN_PREVIOUS`, isi token baru, mulai ulang web, set ulang URL (langkah 5), uji, kosongkan `*_PREVIOUS`, mulai ulang.
+
+**Mematikan:** `WOOWA_SEND_ENABLED=false` lalu mulai ulang, atau henti darurat di UI. Webhook masuk (STOP) tetap diproses; untuk menutupnya kosongkan token. **Kunci bocor:** buat ulang di dashboard WooWa, ganti `WOOWA_API_KEY`.
+
+## 13. Katalog produk dari Scalev (teruji lokal dengan data sintetis; belum dengan akun nyata)
+
+Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk internal; varian yang sama di toko lain memakai produk yang sama.
+
+**Cara menjalankan**
+
+| Cara | Perintah atau tempat | Catatan |
+|---|---|---|
+| Tombol | Produk & tes, "Sinkron dari Scalev" | izin `settings.write` (pemilik, MFA segar), kelas batas impor 10/jam |
+| Harian | worker utama, job `reconcile:catalog.sync` 03.00 WIB | hanya bila `CONNECTORS_ENABLED=true` |
+| Server | `npm run katalog:scalev [-- --toko <kode>] [--terapkan]` | tanpa `--terapkan` hanya menghitung |
+| Cek akses | `npm run katalog:scalev -- --bentuk` | tanpa database; butuh `APP_MODE=live`, `CONNECTORS_ENABLED=true`, `SCALEV_API_KEY` (opsional `SCALEV_STORE_ID`) |
+
+**Syarat live:** koneksi Scalev toko bermode `live` dengan `secret_ref` (token baca: scope `product:list`, `product:read`), dan ID toko Scalev (`capabilities.store_id`, atau `id_scalev` toko di YAML keputusan).
+
+**Di mode test/staging** (`APP_MODE=test`) sumbernya katalog sintetis, jadi tombol dan `--terapkan` ditolak ("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip"). Database staging yang berisi data Scalev nyata tidak tercampur produk contoh. Dry-run skrip tetap boleh, tetapi yang dihitung katalog sintetis, bukan data Scalev; untuk membaca Scalev nyata pakai `--bentuk`. Katalog nyata baru bisa diterapkan di `APP_MODE=live`. `NG_KATALOG_FIXTURE=1` hanya untuk tes dan seed; jangan dipasang di server.
+
+**Yang diubah sinkron**
+
+- Produk baru: SKU `SCV-<id varian>`, `readiness=draft`, `sales_status=inactive`. Order lama dengan varian itu dan belum berproduk ikut terhubung.
+- Nama dan harga mengikuti Scalev. Varian tanpa harga: harga lokal tetap.
+- HPP, checklist, atribut, PIC dan status jual tidak disentuh.
+- Varian yang hilang ditandai "Hilang di Scalev" dan tidak ditawarkan di Peta Produk. Tidak ada yang dihapus. Pemetaan manual yang tidak ada di Scalev hanya dihitung "tidak cocok".
+- Katalog kosong, respons tak dikenal atau galat jaringan: tidak ada yang diubah; `sync_runs` mencatat `failed`.
+
+**Dengan impor keputusan (B3.1):** impor mencocokkan lewat ID varian, lalu mengganti SKU `SCV-…` dengan SKU dari YAML, mengaktifkan produk dan memasukkan HPP. Untuk produk hasil Scalev, nama dan harga YAML diabaikan (dicatat di keluaran impor). Urutan sinkron dulu atau impor dulu sama-sama aman.

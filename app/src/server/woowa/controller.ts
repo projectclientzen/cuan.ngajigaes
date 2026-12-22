@@ -25,6 +25,8 @@ export type DispatchResult =
 const metaOf = (m: OutMessage): MessageMeta => ({ source: m.source, purpose: m.purpose, mode: m.mode, attempts: m.attempts, holds: m.holds, expiresAt: m.expiresAt, defer: m.context.defer === true });
 const RECHECK_CODES = new Set(["UNKNOWN_STATUS", "PAYMENT_UNVERIFIED"]);
 const MIN = 60_000;
+/** Penolakan pemutus pada satu pesan sebelum pesan itu digagalkan. */
+const MAX_GATE_REJECTS = 5;
 
 export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<DispatchResult> {
   const { store, transport } = deps;
@@ -37,7 +39,7 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   const a = await store.withDestination<A>(m0.destKey, async (d) => {
     const m = await d.getMessage(id);
     if (!m || m.status !== "queued" || m.notBefore.getTime() > now.getTime()) return { kind: "skip" };
-    const facts = { ...(await d.loadSendFacts(m, now)), transportReady: transport.ready(), sendEnabled: deps.sendEnabled };
+    const facts = { ...(await d.loadSendFacts(m, now)), transportReady: transport.ready(), realTransport: transport.real === true, sendEnabled: deps.sendEnabled };
     const dec = decideSend(metaOf(m), facts, limits);
     if (dec.action === "cancel") {
       await d.markBlocked(m.id, dec.code, now);
@@ -58,11 +60,11 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   }
 
   // (B) Permintaan keluar. Lewat batas ini hasilnya bisa ambigu.
-  let res: SendResult | { kind: "locked" };
+  let res: SendResult | { kind: "locked"; halt?: string };
   try {
     res = await transport.send({ idempotencyKey: a.claim.idempotencyKey, to: a.claim.to, text: a.claim.text, template: a.claim.template });
   } catch (e) {
-    res = e instanceof WoowaLockedError ? { kind: "locked" } : { kind: "timeout" };
+    res = e instanceof WoowaLockedError ? { kind: "locked", halt: e.halt } : { kind: "timeout" };
   }
 
   // (C) Catat hasil.
@@ -72,8 +74,9 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
     await store.markAccepted(id, res.providerRef, at);
     out = { id, result: "sent", status: "accepted" };
   } else if (res.kind === "locked") {
-    await store.markRetry(id, new Date(at.getTime() + limits.recheckMinutes * MIN), "TRANSPORT_DOWN", at);
-    out = { id, result: "retry", code: "TRANSPORT_DOWN" };
+    const end = await store.markGated(id, new Date(at.getTime() + limits.recheckMinutes * MIN), MAX_GATE_REJECTS, at);
+    out = end === "failed" ? { id, result: "failed", code: "GATE_EXHAUSTED" } : { id, result: "retry", code: "TRANSPORT_DOWN" };
+    if (res.halt) await autoStop(store, res.halt, at);
   } else if (res.kind === "rejected") {
     const delay = res.retryable ? retryDelayMinutes(a.claim.attempt, limits) : null;
     if (res.retryable && delay !== null) {
@@ -90,6 +93,13 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   }
   await syncBroadcast(store, m0.broadcastId);
   return out;
+}
+
+/** Henti darurat oleh sistem. Pemulihannya sama dengan yang manual: hanya pemilik, lewat `recover`. */
+export async function autoStop(store: WoowaStore, reason: string, now: Date): Promise<void> {
+  if ((await store.getSender()).halted) return;
+  await store.setSender({ halted: true, haltedAt: now, haltedBy: null, reason });
+  await store.audit("woowa.auto_stop", null, null, { reason }, now);
 }
 
 export interface DueSummary {

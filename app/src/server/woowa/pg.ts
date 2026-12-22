@@ -13,6 +13,7 @@ import { cancelContactTokens } from "@/server/crm/runtime";
 import { appendOutbox } from "@/server/db/outbox";
 import { enqueue } from "@/server/db/jobs";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
+import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { decryptValue, phoneDestKey } from "./identity";
 import type {
   Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, WoowaStore,
@@ -198,7 +199,7 @@ export class PgWoowaStore implements WoowaStore {
   }
 
   async listProducts(): Promise<{ id: string; name: string }[]> {
-    return rows<{ id: string; name: string }>(this.pool, "select id, name from products order by name, id");
+    return rows<{ id: string; name: string }>(this.pool, `select p.id, ${NAMA_PILIHAN} as name from product_map m join products p on p.id = m.product_id where m.store_id = $1 order by name, p.id`, [this.storeId]);
   }
 
   async contactSummary(): Promise<{ contacts: number; granted: number }> {
@@ -445,6 +446,19 @@ export class PgWoowaStore implements WoowaStore {
     await withTx(async (tx) => {
       await tx.query("update messages set status = 'queued', not_before = $2, last_error = $3, hold_code = null, updated_at = $4 where id = $1 and status = 'sending'", [id, notBefore, code, now]);
       await this.attempt(tx, id, "rejected_temporary", code, now);
+    }, this.pool);
+  }
+  async markGated(id: string, notBefore: Date, max: number, now: Date): Promise<"queued" | "failed"> {
+    return withTx(async (tx) => {
+      await this.attempt(tx, id, "rejected_temporary", "GATE_REJECT", now);
+      const n = toSafeInt((await maybeOne<{ n: string }>(tx, "select count(*)::text as n from message_attempts where message_id = $1 and code = 'GATE_REJECT'", [id]))?.n ?? "0");
+      const failed = n >= max;
+      await tx.query(
+        "update messages set status = $2, attempts = attempts - 1, not_before = $3, block_code = $4, last_error = $5, hold_code = null, updated_at = $6 where id = $1 and status = 'sending'",
+        [id, failed ? "failed" : "queued", notBefore, failed ? "GATE_EXHAUSTED" : null, failed ? "GATE_EXHAUSTED" : "TRANSPORT_DOWN", now],
+      );
+      if (failed) await appendOutbox(tx, this.storeId, "contact", id);
+      return failed ? "failed" : "queued";
     }, this.pool);
   }
   async markFailed(id: string, code: string, now: Date): Promise<void> {

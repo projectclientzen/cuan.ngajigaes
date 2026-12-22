@@ -1,11 +1,14 @@
 // Pekerja pengiriman WooWa (tiruan). Satu pengendali per tujuan memeriksa dan mengirim pesan queued yang jatuh tempo dari semua
 // sumber (broadcast, alur P5, pascapembelian), lalu memeriksa pesan yang hasilnya belum diketahui.
 //   npm run worker:woowa
-// Transport selalu perekam di demo/test (lihat src/server/woowa/index.ts); tidak ada panggilan jaringan ke WooWa.
+// Transport selalu perekam di demo/test (lihat src/server/woowa/index.ts); adaptor nyata hanya di live dengan kedua flag dan kunci.
 import { crmNow } from "../src/server/crm/common";
 import { closePool, getPool } from "../src/server/db/pool";
 import { getEnv } from "../src/server/env";
-import { woowaTick } from "../src/server/woowa/tick";
+import { selectTransport } from "../src/server/woowa";
+import { NotifapiTransport } from "../src/server/woowa/notifapi";
+import { reconcileReport } from "../src/server/woowa/reconcile";
+import { depsFor, woowaTick } from "../src/server/woowa/tick";
 import { startHeartbeat } from "./ops";
 import { registerHandler } from "./registry";
 
@@ -15,6 +18,15 @@ export { woowaTick };
 registerHandler("outbox", "broadcast.dispatch", async (job) => {
   if (!job.store_id) throw new Error("Pekerjaan broadcast.dispatch tanpa toko.");
   await woowaTick(job.store_id, await crmNow(job.store_id));
+});
+
+// Rekonsiliasi harian lewat report_json dan cek sesi. Di luar live pekerjaan ini tidak melakukan apa pun.
+registerHandler("outbox", "woowa.report", async (job) => {
+  if (!job.store_id) throw new Error("Pekerjaan woowa.report tanpa toko.");
+  const { store, transport } = depsFor(job.store_id, await crmNow(job.store_id));
+  if (!(transport instanceof NotifapiTransport)) return;
+  if ((await transport.health()) !== "ok") console.error("[woowa-worker] sesi WooWa tidak menjawab; periksa QR di dashboard.");
+  await reconcileReport(getPool(), store, transport, store.now());
 });
 
 export async function tickAllStores(): Promise<number> {
@@ -41,7 +53,7 @@ export async function startWoowaWorker(pollMs = 5000): Promise<() => Promise<voi
       if (n === 0) await new Promise((r) => setTimeout(r, pollMs));
     }
   })();
-  console.log(`[woowa-worker] berjalan (mode ${env.mode}); transport perekam, tanpa panggilan keluar.`);
+  console.log(`[woowa-worker] berjalan (mode ${env.mode}); transport ${selectTransport(env).name}.`);
   return async () => {
     stop = true;
     stopBeat();

@@ -68,9 +68,9 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
   }
 
   async function productRows(storeId: string) {
-    return rows<{ pid: string; name: string; price: string; readiness: string; sales_status: string; attributes: { short?: string; kind?: string; color?: string } }>(
+    return rows<{ pid: string; name: string; price: string; readiness: string; sales_status: string; jenis: string | null; attributes: { short?: string; kind?: string; color?: string } }>(
       db(),
-      `select p.id as pid, p.name, p.price::int8 as price, p.readiness, p.sales_status, p.attributes
+      `select p.id as pid, p.name, p.price::int8 as price, p.readiness, p.sales_status, p.attributes, pm.jenis
          from product_map pm join products p on p.id = pm.product_id
         where pm.store_id = $1
         order by ${NATURAL("pm.external_variant_id")}`,
@@ -195,7 +195,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         id: i,
         name: p.name,
         short: p.attributes.short ?? p.name,
-        kind: p.attributes.kind ?? "",
+        kind: p.attributes.kind ?? p.jenis ?? "",
         price: toSafeInt(p.price),
         status: p.sales_status === "active" ? "Aktif" : p.sales_status === "testing" ? "Diuji" : "Siap",
         color: p.attributes.color ?? "#64748b",

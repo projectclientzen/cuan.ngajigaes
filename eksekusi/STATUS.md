@@ -77,3 +77,11 @@ Salin blok ini saat pekerjaan dimulai. Jangan sertakan kredensial atau identitas
 - **Masih simulasi:** WooWa (adaptor nyata sedang dibangun Agen W, mati di luar live), balasan WA, impor tag nyata.
 - **Berjalan:** Agen W (adaptor WooWa `notifapi.com` + webhook masuk bertoken, branch `agen/woowa-adaptor`), Agen V (tinjauan keamanan menyeluruh, branch `agen/keamanan-3`), Hermes T3 uji beban 00–05 WIB.
 - **Perlu keputusan pemilik:** (1) jam kirim 09.00–18.00 membuat pengingat "1 jam sebelum" webinar ≥ 19.00 tidak pernah terkirim, dan batas 1 pesan/24 jam bisa membatalkan pengingat 1 jam setelah H-1; lihat KEPUTUSAN-B1-B5.md B7. (2) R-13 retensi/alert global.
+
+### 23 Des 2026 dini hari · Keamanan menyeluruh, rate limit, adaptor WooWa
+
+- **Digabung:** Agen V tinjauan keamanan menyeluruh (R-14..R-20 diperbaiki, R-22 templat nginx/Caddy menyamarkan token webhook WooWa, batas isi 2m untuk rute impor iklan), Agen Y rate limit R-06 (mutasi 60/menit, impor 10/jam, ekspor 20/jam, pencarian 120/menit, SSE 3 aliran per pengguna; angka usulan), Agen W adaptor WooWa nyata `notifapi.com` + webhook masuk bertoken (`/api/webhooks/woowa/[token]`, migrasi 1030).
+- **Adaptor WooWa:** hanya aktif bila `APP_MODE=live` + `CONNECTORS_ENABLED` + `WOOWA_SEND_ENABLED` + kunci tersedia; selain itu perekam (demo/test) atau terkunci (live tanpa kunci). Kirim tidak diulang buta saat 5xx/timeout. Pemutus: 401/402/403/404/429 mengembalikan pesan ke antrean; kunci ditolak 3x atau perangkat terputus = henti darurat otomatis. STOP diproses sebelum cek duplikat, berlaku lintas toko. Token webhook terikat satu toko (`WOOWA_WEBHOOK_STORE`).
+- **Uji setelah merge f7e1b18:** lint, typecheck, build lulus; unit 795; integrasi 429; e2e demo 167 + 7 skip; P4 10.
+- **Belum boleh kirim nyata** (gerbang KEAMANAN bagian 6): status `unknown` belum bisa diselesaikan (sedang dikerjakan Agen AA), bentuk respons/payload WooWa nyata belum ada, alur otomatis masih `simulation` (B9).
+- **Berjalan:** Agen X katalog Scalev, Agen Z performa tulis, Agen AA (unknown WooWa + saklar B7/B9 default mati).

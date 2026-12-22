@@ -1,5 +1,5 @@
 // Transport WooWa sebagai antarmuka. Satu-satunya jalan keluar pesan. Di demo/test selalu adaptor tiruan yang hanya
-// merekam (tanpa permintaan jaringan ke WooWa atau penyedia WhatsApp mana pun). Adaptor nyata terkunci (lihat locked.ts).
+// merekam (tanpa permintaan jaringan ke WooWa atau penyedia WhatsApp mana pun). Adaptor nyata: notifapi.ts.
 import type { EvidenceKind } from "@/domain/woowa/types";
 
 export interface SendRequest {
@@ -27,6 +27,8 @@ export type LookupResult =
 
 export interface WoowaTransport {
   readonly name: string;
+  /** true = pesan benar-benar keluar; pesan bermode simulasi tidak boleh lewat sini. */
+  readonly real?: boolean;
   /** true bila penyedia dapat dicari berdasarkan kunci idempotensi dan not_found berarti pasti belum diterima. */
   readonly authoritativeLookup: boolean;
   /** Sesi pengirim siap. false = tahan semua pesan (TRANSPORT_DOWN) tanpa permintaan keluar. */
@@ -37,7 +39,11 @@ export interface WoowaTransport {
 
 /** Dilempar bila adaptor terkunci diminta bekerja. Tidak pernah ada permintaan keluar sebelum ini. */
 export class WoowaLockedError extends Error {
-  constructor(message = "Pengiriman WooWa terkunci.") {
+  constructor(
+    message = "Pengiriman WooWa terkunci.",
+    /** Diisi = masalahnya menetap (kunci, akun, perangkat): pengendali memasang henti darurat dengan alasan ini. */
+    readonly halt?: string,
+  ) {
     super(message);
     this.name = "WoowaLockedError";
   }

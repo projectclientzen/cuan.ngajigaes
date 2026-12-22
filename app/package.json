@@ -21,6 +21,7 @@
     "worker:woowa": "tsx workers/woowa.ts",
     "db:seed:crm": "tsx scripts/seed-crm.ts",
     "db:seed:woowa": "tsx scripts/seed-woowa.ts",
+    "woowa:cek-kontrak": "tsx scripts/woowa-cek-kontrak.ts",
     "scalev:replay": "tsx scripts/scalev-replay.ts",
     "fase0:samarkan": "tsx scripts/fase0/samarkan.ts",
     "fase0:cocokkan": "tsx scripts/fase0/cocokkan.ts",
@@ -36,7 +37,8 @@
     "ops:drill-fixture": "tsx scripts/ops-drill-fixture.ts",
     "aktivasi:cek": "tsx scripts/aktivasi/cli.ts cek",
     "aktivasi:impor": "tsx scripts/aktivasi/cli.ts impor",
-    "aktivasi:atur-sandi": "tsx scripts/aktivasi/cli.ts atur-sandi"
+    "aktivasi:atur-sandi": "tsx scripts/aktivasi/cli.ts atur-sandi",
+    "katalog:scalev": "tsx scripts/katalog-scalev.ts"
   },
   "dependencies": {
     "iron-session": "^9.1.1",

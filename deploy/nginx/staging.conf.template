@@ -75,6 +75,13 @@ server {
     proxy_pass http://ngajigaes_app;
   }
 
+  # Impor CSV iklan: berkas maks 1 MB (dibungkus JSON, jadi isinya bisa lebih besar). Rute lain tetap 512k.
+  location ~ ^/api/v1/ads/(imports|reconciliations)$ {
+    include /etc/nginx/snippets/proxy-headers.conf;
+    client_max_body_size 2m;
+    proxy_pass http://ngajigaes_app;
+  }
+
   location / {
     include /etc/nginx/snippets/proxy-headers.conf;
     proxy_pass http://ngajigaes_app;

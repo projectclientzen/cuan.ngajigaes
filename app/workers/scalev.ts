@@ -2,14 +2,18 @@
 //   inbox:event.apply         terapkan satu event event_inbox (payload {eventId})
 //   reconcile:orders.sync     rekonsiliasi/backfill lewat API baca (payload {connectionId, kind, from?, to?})
 //   reconcile:order.verify    periksa ulang satu order yang statusnya konflik (payload {externalId})
+//   reconcile:catalog.sync    sinkron katalog Scalev harian ke products/product_map (hanya dijadwalkan di live)
 //   outbox:order.postpurchase mengantrekan satu pesan pascapembelian (tabel messages, dedup `postpurchase:<orderId>`) ke
 //                             pengendali kirim WooWa (tiruan). Job dibuat sekali per order saat paid pertama.
 // Tanpa panggilan keluar: klien baca dipilih per koneksi (simulasi = sumber sintetis; live terkunci).
-import type { JobRow } from "../src/server/db/jobs";
+import { scheduleSlot } from "../src/domain/retention";
+import { enqueue, type JobRow } from "../src/server/db/jobs";
 import { getPool } from "../src/server/db/pool";
 import { maybeOne, withTx } from "../src/server/db/tx";
-import { getEnv } from "../src/server/env";
+import type { Pool } from "pg";
+import { getEnv, type Env } from "../src/server/env";
 import { applyInboxEvent, applySnapshot, type ApplyDeps } from "../src/server/scalev/apply";
+import { sinkronSemuaToko } from "../src/server/scalev/catalog-sync";
 import { DetailUnavailableError } from "../src/server/scalev/errors";
 import { createReadClientForConnection, type ScalevReadClient } from "../src/server/scalev/read-client";
 import { runScalevReconcile, type SyncKind } from "../src/server/scalev/reconcile";
@@ -67,6 +71,12 @@ export function registerScalevHandlers(): void {
     await withTx((tx) => applySnapshot(tx, { storeUuid: job.store_id!, snapshot: snap, eventTime: snap.updatedAt ?? cfg.now(), origin: "reconcile", eventId: null }), pool);
   });
 
+  registerHandler("reconcile", "catalog.sync", async () => {
+    const r = await sinkronSemuaToko(getPool(), { env: getEnv(), terapkan: true, kind: "daily", now: cfg.now() });
+    for (const h of r.hasil) console.log(`[worker] katalog ${h.toko}: ${h.baru} baru, ${h.berubah} berubah, ${h.hilang} hilang, ${h.tidak_cocok} tidak cocok, ${h.bentrok} bentrok`);
+    if (r.galat.length) throw new Error(`Sinkron katalog gagal untuk ${r.galat.map((g) => g.toko).join(", ")}: ${r.galat[0]!.pesan}`);
+  });
+
   registerHandler("outbox", "order.postpurchase", async (job) => {
     // P6: antrekan satu pesan pascapembelian ke pengendali kirim (transport tiruan). Dikirim oleh worker WooWa setelah
     // pemeriksaan terakhir; pembayaran yang belum terbukti ditahan. Kunci `postpurchase:<orderId>` menjamin satu pesan per order.
@@ -74,6 +84,13 @@ export function registerScalevHandlers(): void {
     if (!orderId || !job.store_id) throw new Error("Pekerjaan order.postpurchase tidak lengkap.");
     await withTx((tx) => enqueuePostpurchase(tx, job.store_id!, orderId, cfg.now()), getPool());
   });
+}
+
+/** Satu sinkron katalog per hari (03.00 WIB), hanya bila konektor live menyala. Demo/test tidak menulis katalog contoh sendiri. */
+export async function scheduleCatalogJob(pool: Pool, now: Date, env: Pick<Env, "connectorsEnabled"> = getEnv()): Promise<boolean> {
+  if (!env.connectorsEnabled) return false; // selalu false di demo/test
+  const day = scheduleSlot(now);
+  return (await enqueue(pool, { queue: "reconcile", kind: "catalog.sync", dedupeKey: `catalog:${day.key}`, runAt: day.runAt, maxAttempts: 3 })).created;
 }
 
 registerScalevHandlers();
