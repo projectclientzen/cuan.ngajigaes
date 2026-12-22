@@ -413,13 +413,13 @@ describe("celah rendah R-33..R-35", () => {
     const now = (await q1<{ t: Date }>("select virtual_now as t from crm_clock where store_id = $1", [store])).t;
     const old = new Date(now.getTime() - 16 * 60_000);
     const flowId = await queue("r35-flow", c, "flow", old);
-    const bcId = await queue("r35-bc", c, "broadcast", old);
     const freshId = await queue("r35-baru", c, "flow", now);
     const base = { reason: "aman", confirm_payments: true as const, confirm_optouts: true as const, confirm_sent: true, accept_unknown: true };
     await pool.query("update woowa_live_switch set enabled = false where store_id = $1", [store]);
     await api.stop(owner, { reason: "uji antrean" });
-    // Tanpa saklar menyala, pemulihan tidak meminta pilihan.
+    // Tanpa saklar menyala, antrean alur lama tidak meminta pilihan.
     expect(await api.recoverSending(owner, base)).toMatchObject({ halted: false });
+    const bcId = await queue("r35-bc", c, "broadcast", old);
     await pool.query("insert into woowa_live_switch (store_id, flow_key, enabled) values ($1, 'postpurchase', true) on conflict (store_id, flow_key) do update set enabled = true", [store]);
     await api.stop(owner, { reason: "uji antrean" });
     expect(await code(api.recoverSending(owner, base))).toBe("STALE_QUEUE");
@@ -435,5 +435,37 @@ describe("celah rendah R-33..R-35", () => {
     await api.stop(owner, { reason: "uji antrean" });
     await api.recoverSending(owner, { ...base, stale_queue: "send" });
     expect(await state(keep)).toMatchObject({ status: "queued", mode: "production" });
+  });
+
+  it("R-35: broadcast basi ditahan walau tidak ada saklar menyala; bawaan dibatalkan", async () => {
+    await pool.query("update woowa_live_switch set enabled = false where store_id = $1", [store]);
+    await pool.query("update messages set status = 'cancelled', block_code = 'UJI' where store_id = $1 and status = 'queued'", [store]);
+    const c = await contact();
+    const now = (await q1<{ t: Date }>("select virtual_now as t from crm_clock where store_id = $1", [store])).t;
+    const old = new Date(now.getTime() - 16 * 60_000);
+    const bcId = await queue("r35-tanpa-saklar", c, "broadcast", old);
+    const flowId = await queue("r35-alur-tanpa-saklar", c, "flow", old);
+    const base = { reason: "aman", confirm_payments: true as const, confirm_optouts: true as const, confirm_sent: true, accept_unknown: true };
+    await api.stop(owner, { reason: "uji antrean" });
+    expect(await code(api.recoverSending(owner, base))).toBe("STALE_QUEUE");
+    await api.recoverSending(owner, { ...base, stale_queue: "simulate" });
+    expect(await state(bcId)).toMatchObject({ status: "cancelled" });
+    expect(await state(flowId)).toMatchObject({ status: "queued", mode: "production" });
+  });
+
+  it("R-39: nomor uji broadcast terenkripsi dan dibuang saat data pemiliknya dihapus, juga bila sudah terjadwal", async () => {
+    const c = await contact();
+    const raw = `+62812888${String(seq).padStart(5, "0")}`;
+    const s = woowa(at(16, "10:00"));
+    const b = await s.insertBroadcast({ name: "Uji nomor", mode: "internal_test", templateKey: "promo_umum", templateVersion: 1, segment: { bought_product_ids: [], target_product_id: null, paid_within_days: null }, linkUrl: null, linkExpiresAt: null, internalNumbers: [INTERNAL, raw], expiresAt: null, createdBy: ownerId } as never, at(16, "10:00"));
+    const stored = async () => (await q1<{ v: string }>("select internal_numbers::text as v from broadcasts where id = $1", [b.id])).v;
+    expect(await stored()).not.toContain(raw.slice(1));
+    expect(await stored()).not.toContain(INTERNAL.slice(1));
+    expect((await s.getBroadcast(b.id))!.internalNumbers).toEqual([INTERNAL, raw]);
+    await pool.query("update broadcasts set status = 'scheduled', approved_by = $2, approved_version = version, audience_frozen_at = now() where id = $1", [b.id, ownerId]);
+    await requestDataChange(owner, { kind: "erase", contact_id: c, reason: "permintaan hapus" } as never);
+    expect((await s.getBroadcast(b.id))!.internalNumbers).toEqual([INTERNAL]);
+    // Sesudah terjadwal, nomor tetap tidak bisa ditambah atau diganti.
+    await expect(pool.query("update broadcasts set internal_numbers = internal_numbers || array['baru'] where id = $1", [b.id])).rejects.toThrow(/tidak dapat diubah/);
   });
 });

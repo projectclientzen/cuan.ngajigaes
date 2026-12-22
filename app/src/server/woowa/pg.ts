@@ -48,7 +48,7 @@ interface BcRow {
 }
 const toBc = (r: BcRow): Broadcast => ({
   id: r.id, storeId: r.store_id, name: r.name, mode: r.mode, templateKey: r.template_key, templateVersion: r.template_version, segment: r.segment, linkUrl: r.link_url, linkExpiresAt: r.link_expires_at,
-  internalNumbers: r.internal_numbers, version: r.version, revision: r.revision, status: r.status, pausedFrom: r.paused_from, createdBy: r.created_by, approvedBy: r.approved_by,
+  internalNumbers: r.internal_numbers.map(decryptValue).filter((n): n is string => n !== null), version: r.version, revision: r.revision, status: r.status, pausedFrom: r.paused_from, createdBy: r.created_by, approvedBy: r.approved_by,
   approvedVersion: r.approved_version, approvedAt: r.approved_at, scheduledAt: r.scheduled_at, expiresAt: r.expires_at, audienceFrozenAt: r.audience_frozen_at, audienceCounts: r.audience_counts,
   createdAt: r.created_at, updatedAt: r.updated_at,
 });
@@ -68,8 +68,8 @@ const mapPayment = (p: string | null, orderStatus: string | null, known: boolean
   return "unknown";
 };
 
-// Antre nyata saat ada saklar menyala, dibuat sebelum batas, dan sudah waktunya (bukan jadwal yang belum jatuh tempo).
-const STALE_QUEUE = "store_id = $1 and status = 'queued' and mode = 'production' and created_at < $2 and (not_before <= $3 or hold_code is not null or attempts > 0) and exists (select 1 from woowa_live_switch w where w.store_id = $1 and w.enabled)";
+// Antre nyata (broadcast selalu; alur hanya saat ada saklar menyala), dibuat sebelum batas, dan sudah waktunya.
+const STALE_QUEUE = "store_id = $1 and status = 'queued' and mode = 'production' and created_at < $2 and (not_before <= $3 or hold_code is not null or attempts > 0) and (source = 'broadcast' or exists (select 1 from woowa_live_switch w where w.store_id = $1 and w.enabled))";
 
 export class PgWoowaStore implements WoowaStore {
   constructor(
@@ -97,7 +97,7 @@ export class PgWoowaStore implements WoowaStore {
       this.pool,
       `insert into broadcasts (store_id, name, mode, template_key, template_version, segment, link_url, link_expires_at, internal_numbers, expires_at, created_by, created_at, updated_at)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $12) returning *`,
-      [this.storeId, n.name, n.mode, n.templateKey, n.templateVersion, JSON.stringify(n.segment), n.linkUrl, n.linkExpiresAt, n.internalNumbers, n.expiresAt, n.createdBy, now],
+      [this.storeId, n.name, n.mode, n.templateKey, n.templateVersion, JSON.stringify(n.segment), n.linkUrl, n.linkExpiresAt, n.internalNumbers.map(encryptValue), n.expiresAt, n.createdBy, now],
     );
     return toBc(r!);
   }
@@ -107,7 +107,7 @@ export class PgWoowaStore implements WoowaStore {
     for (const [k, v] of Object.entries(patch)) {
       const col = BC_COLS[k];
       if (!col) continue;
-      args.push(JSON_COLS.has(col) ? (v === null ? null : JSON.stringify(v)) : v);
+      args.push(k === "internalNumbers" ? (v as string[]).map(encryptValue) : JSON_COLS.has(col) ? (v === null ? null : JSON.stringify(v)) : v);
       sets.push(`${col} = $${args.length}${JSON_COLS.has(col) ? "::jsonb" : ""}`);
     }
     const r = await maybeOne<BcRow>(q, `update broadcasts set ${sets.length ? sets.join(", ") + "," : ""} revision = revision + 1, updated_at = $4 where id = $1 and store_id = $2 and revision = $3 returning *`, args);
