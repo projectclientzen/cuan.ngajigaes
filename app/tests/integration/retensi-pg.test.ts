@@ -152,6 +152,14 @@ describe("retensi: per jenis, idempoten", () => {
     expect((await runPgRetention(pool, { now: NOW, dryRun: false, only: ["message_history"] }))!.results[0]!.count).toBe(0);
   });
 
+  it("riwayat pesan: jejak balasan masuk yang lama ikut terhapus, yang baru utuh", async () => {
+    const c = await mkContact(storeA);
+    for (const [ext, days] of [["balasan-lama", 500], ["balasan-baru", 10]] as const) await pool.query("insert into contact_replies (store_id, contact_id, external_id, received_at) values ($1, $2, $3, $4)", [storeA, c.id, ext, ago(days)]);
+    expect((await runPgRetention(pool, { now: NOW, dryRun: true, only: ["message_history"] }))!.results[0]!.count).toBe(1);
+    expect((await runPgRetention(pool, { now: NOW, dryRun: false, only: ["message_history"] }))!.results[0]!.count).toBe(1);
+    expect((await rowsOf<{ external_id: string }>("select external_id from contact_replies where contact_id = $1", [c.id])).map((x) => x.external_id)).toEqual(["balasan-baru"]);
+  });
+
   it("log audit: baris lama dihapus, retensi dan privasi dikecualikan; append-only tetap berlaku di luar pembersih", async () => {
     const mk = (entity: string, at: Date) => pool.query("insert into audit_log (entity, entity_id, action, at) values ($1, 'uji-audit', 'uji', $2)", [entity, at]);
     await mk("order", ago(800));

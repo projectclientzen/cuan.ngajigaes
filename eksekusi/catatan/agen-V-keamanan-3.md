@@ -4,7 +4,7 @@ Cabang `agen/keamanan-3` dari `agen/after-sales` (`a1a1e2a`). Tinjauan kode, tes
 
 ## Hasil
 
-Tidak ada temuan Tinggi atau Sedang (keyakinan sedang: dasar tinjauan kode manual dan tes, belum ada uji pihak luar). Enam temuan Rendah diperbaiki (R-14 sampai R-19), satu terbuka (R-20).
+Tidak ada temuan Tinggi atau Sedang (keyakinan sedang: dasar tinjauan kode manual dan tes, belum ada uji pihak luar). Tujuh temuan Rendah diperbaiki (R-14 sampai R-20; R-20 menyusul: `contact_replies` ikut retensi riwayat pesan, integrasi 388, unit 750, build lulus, e2e tidak diulang).
 
 ## Diperiksa dan dinilai cukup
 
