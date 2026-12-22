@@ -11,7 +11,14 @@ export const NOTIFAPI_BASE_URL = "https://notifapi.com";
 
 /** Galat yang memastikan permintaan tidak pernah sampai ke server, sehingga aman diulang. */
 const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
-const g = globalThis as { __ngWoowaLastSend?: number };
+/** 4xx yang berarti akun/sesi/kuota bermasalah, bukan pesannya: pesan tidak boleh digagalkan permanen. */
+const GATE_STATUS = new Set([401, 402, 403, 404, 429]);
+const GATE_MS = 15 * 60_000;
+const MAX_UNKNOWN_IN_A_ROW = 3;
+
+/** Keadaan bersama per proses (transport dibuat ulang tiap putaran): jeda antar kirim dan pemutus. */
+const g = globalThis as { __ngWoowaGate?: { lastSend: number; openUntil: number; unknown: number } };
+const gate = () => (g.__ngWoowaGate ??= { lastSend: 0, openUntil: 0, unknown: 0 });
 
 export interface NotifapiOptions {
   key: string;
@@ -55,7 +62,14 @@ export class NotifapiTransport implements WoowaTransport {
   }
 
   ready(): boolean {
-    return this.#key.length > 0;
+    return this.#key.length > 0 && Date.now() >= gate().openUntil;
+  }
+
+  /** Pemutus: hentikan semua kiriman sementara; antrean ditahan (TRANSPORT_DOWN) alih-alih gagal atau unknown beruntun. */
+  private open(why: string): void {
+    gate().openUntil = Date.now() + GATE_MS;
+    gate().unknown = 0;
+    this.log(`pemutus terbuka 15 menit: ${why}`);
   }
 
   /**
@@ -111,18 +125,27 @@ export class NotifapiTransport implements WoowaTransport {
   async send(req: SendRequest): Promise<SendResult> {
     // Cek nomor bersifat saran: hanya jawaban "tidak terdaftar" yang jelas menghentikan kiriman.
     if ((await this.checkNumber(req.to)) === "not_registered") return { kind: "rejected", retryable: false, code: "NOT_ON_WHATSAPP" };
-    const wait = (g.__ngWoowaLastSend ?? 0) + this.gapMs() - Date.now();
+    const wait = gate().lastSend + this.gapMs() - Date.now();
     if (wait > 0) await sleep(wait);
-    g.__ngWoowaLastSend = Date.now();
+    gate().lastSend = Date.now();
     const phone_no = req.to.replace(/\D/g, "");
     const r = await this.call("async_send_message", { phone_no, message: req.text }, false);
-    if (r.kind === "client") return { kind: "rejected", retryable: false, code: `HTTP_${r.status}` };
+    if (r.kind === "client") {
+      if (!GATE_STATUS.has(r.status)) return { kind: "rejected", retryable: false, code: `HTTP_${r.status}` };
+      this.open(`HTTP ${r.status}, periksa kunci, sesi atau kuota`);
+      // Pasti ditolak sebelum diterima: kembalikan ke antrean tanpa menghabiskan jatah percobaan.
+      throw new WoowaLockedError(`WooWa menolak dengan HTTP ${r.status}.`);
+    }
     if (r.kind === "not_sent") return { kind: "rejected", retryable: true, code: "NETWORK" };
     if (r.kind === "ok") {
       const ok = parseSendResponse(r.body);
-      if (ok) return { kind: "accepted", providerRef: ok.msgId };
+      if (ok) {
+        gate().unknown = 0;
+        return { kind: "accepted", providerRef: ok.msgId };
+      }
       this.log("async_send_message respons tidak dikenal, pesan ditahan", phone_no);
     }
+    if (++gate().unknown >= MAX_UNKNOWN_IN_A_ROW) this.open("hasil kirim tidak diketahui beruntun");
     // Hasil tidak diketahui: pengendali menandai `unknown` dan menahannya.
     return { kind: "timeout" };
   }

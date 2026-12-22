@@ -93,7 +93,9 @@ export interface Inbound {
 
 export function parseInbound(raw: unknown): Inbound {
   const list = containers(raw);
-  const from = pick(list, ["phone_no", "phone", "from", "sender", "wa_number", "number", "chat_id", "chatId", "remoteJid"], phoneValue);
+  // Nama yang jelas berarti "pengirim" menang di tingkat mana pun; "phone"/"number" bisa jadi nomor perangkat sendiri.
+  let from: string | number | undefined;
+  for (const k of ["from", "sender", "chat_id", "chatId", "remoteJid", "phone_no", "phone", "wa_number", "number"]) if ((from = pick(list, [k], phoneValue)) !== undefined) break;
   const s = from === undefined ? "" : String(from);
   const group = s.endsWith("@g.us") || list.some((o) => o.is_group === true || o.isGroup === true);
   const fromMe = list.some((o) => o.from_me === true || o.fromMe === true);

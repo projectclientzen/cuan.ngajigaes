@@ -84,6 +84,7 @@ beforeEach(async () => {
   calls = [];
   replies = {};
   logs = [];
+  delete (globalThis as { __ngWoowaGate?: unknown }).__ngWoowaGate;
   vi.restoreAllMocks();
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void logs.push(a.map(String).join(" ")));
   await pool.query("truncate message_attempts, message_events, messages, broadcast_recipients, broadcasts, message_blocks, woowa_sender, woowa_inbound cascade");
@@ -126,11 +127,31 @@ describe("kirim lewat server tiruan", () => {
     expect(sent("async_send_message")).toHaveLength(1);
   });
 
-  it("4xx: gagal tanpa pengulangan", async () => {
-    on("async_send_message", { status: 401, body: { error: "key" } });
+  it("4xx isi permintaan (400): gagal tanpa pengulangan", async () => {
+    on("async_send_message", { status: 400, body: { error: "nomor" } });
     const id = await message(3);
     expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "failed" });
     expect(sent("async_send_message")).toHaveLength(1);
+  });
+
+  it.each([401, 403, 429])("%s: pemutus terbuka, tidak ada pesan digagalkan, antrean berhenti memanggil", async (status) => {
+    on("async_send_message", { status });
+    const a = await message(3);
+    const b = await message(4);
+    await dispatchDue(deps());
+    await dispatchDue(deps());
+    for (const id of [a, b]) expect(await state(id)).toMatchObject({ status: "queued", block_code: null });
+    expect(sent("async_send_message")).toHaveLength(1);
+  });
+
+  it("tiga respons tak dikenal beruntun membuka pemutus: sisa antrean tidak ikut menjadi unknown", async () => {
+    on("async_send_message", { status: 200, body: {} });
+    const list = [];
+    for (let i = 0; i < 5; i++) list.push(await message(i));
+    await dispatchDue(deps());
+    const statuses = await Promise.all(list.map(async (id) => (await state(id)).status));
+    expect(statuses.sort()).toEqual(["queued", "queued", "unknown", "unknown", "unknown"]);
+    expect(sent("async_send_message")).toHaveLength(3);
   });
 
   it("nomor jelas tidak terdaftar: tidak dikirim", async () => {
@@ -180,7 +201,10 @@ describe("kirim lewat server tiruan", () => {
 
 describe("putaran worker dengan adaptor nyata", () => {
   it("paling banyak 5 kiriman per putaran dan pesan unknown tidak dihitung sebagai kerja (worker bisa tidur)", async () => {
-    on("async_send_message", { status: 200, body: {} });
+    // Dua unknown lalu berhasil, dua kali: tidak pernah tiga beruntun, jadi pemutus tidak ikut campur.
+    const u = { status: 200, body: {} };
+    const ok = { status: 200, body: { msg_id: "WW" } };
+    on("async_send_message", u, u, ok, u, u, ok);
     for (let i = 0; i < 7; i++) await message(i);
     vi.resetModules();
     vi.doMock("@/server/woowa/index", async () => {
@@ -193,7 +217,7 @@ describe("putaran worker dengan adaptor nyata", () => {
     for (let i = 0; i < 3; i++) rounds.push(await woowaTick(storeA, new Date(T0.getTime() + i * 5 * 60_000)));
     vi.doUnmock("@/server/woowa/index");
     await (await import("@/server/db/pool")).closePool();
-    expect(rounds.map((r) => [r.unknown, r.checked])).toEqual([[5, 0], [2, 0], [0, 0]]);
+    expect(rounds.map((r) => [r.sent, r.unknown, r.checked])).toEqual([[1, 4, 0], [2, 0, 0], [0, 0, 0]]);
     expect((await pool.query("select 1 from jobs where kind = 'woowa.report' and store_id = $1", [storeA])).rowCount).toBe(1);
   });
 });
@@ -251,6 +275,13 @@ describe("webhook masuk", () => {
     expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(10))])).toBe(1);
     expect(await state(id)).toMatchObject({ status: "blocked", block_code: "OPT_OUT" });
     expect((await pool.query("select ng_contact_consent($1, 'marketing') as s", [contacts[10]])).rows[0].s).toBe("revoked");
+  });
+
+  it("R-21: id yang tetap per percakapan tidak menelan STOP", async () => {
+    const id = `${phoneAt(11).slice(1)}@c.us`;
+    await post({ from: id, id, message: "halo" });
+    expect((await post({ from: id, id, message: "STOP" })).body.status).toBe("diterima");
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(11))])).toBe(1);
   });
 
   it("nomor tak dikenal: disimpan tanpa membuat kontak; STOP tetap memblokir nomornya", async () => {

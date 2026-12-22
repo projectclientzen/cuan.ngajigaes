@@ -248,7 +248,8 @@ Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor int
 5. **Pasang webhook** di WooWa: `POST https://notifapi.com/webhook` dengan header `x-output: standard_json` dan body `{"key":"<kunci>","action":"set","url":"https://<subdomain>/api/webhooks/woowa/<token>"}`. Jalankan dari server, jangan tempel kunci di chat atau riwayat bersama.
 6. **Uji masuk.** Kirim pesan dari satu nomor internal yang ada sebagai kontak: harus muncul tugas "Balas pelanggan". Kirim `STOP`: nomor terblokir. Simpan contoh payload tersamar dan jalankan `npm run woowa:cek-kontrak`.
 7. **Uji keluar, satu nomor internal dulu.** Set `CONNECTORS_ENABLED=true` dan `WOOWA_SEND_ENABLED=true`, mulai ulang. Buat broadcast mode **Uji internal** dengan daftar nomor internal saja. Perhatikan: `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi (Scalev, Meta).
-8. Periksa status pesan: `Diterima penyedia` berarti `msg_id` dikenali. `Belum diketahui` berarti bentuk respons belum cocok: matikan `WOOWA_SEND_ENABLED`, jangan kirim ulang, sesuaikan `parse.ts`.
+8. Pemutus: bila log memuat `pemutus terbuka`, kunci, sesi, kuota atau bentuk respons bermasalah; kiriman berhenti 15 menit sendiri. Perbaiki dulu.
+   Periksa status pesan: `Diterima penyedia` berarti `msg_id` dikenali. `Belum diketahui` berarti bentuk respons belum cocok: matikan `WOOWA_SEND_ENABLED`, jangan kirim ulang, sesuaikan `parse.ts`.
 9. Pesan alur/after-sales/pascapembelian tetap ditahan (`Pesan simulasi`) sampai pemilik memutuskan mengaktifkannya; itu perubahan kode terpisah.
 
 **Rotasi token webhook:** token lama pindah ke `WOOWA_WEBHOOK_TOKEN_PREVIOUS`, isi token baru, mulai ulang web, set ulang URL (langkah 5), uji, kosongkan `*_PREVIOUS`, mulai ulang.

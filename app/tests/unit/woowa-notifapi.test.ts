@@ -86,6 +86,8 @@ describe("pengurai respons yang toleran tetapi tidak menebak", () => {
     expect(parseInbound({ from: "12036@g.us", message: "STOP" })).toMatchObject({ phone: null, ignore: true });
     expect(parseInbound({ from: "6281233000001", message: "x", from_me: true }).ignore).toBe(true);
     expect(parseInbound({ apa: "saja" }).phone).toBeNull();
+    // Nomor perangkat sendiri di akar tidak mengalahkan field pengirim.
+    expect(parseInbound({ phone_no: "6281200000009", data: { from: "6281233000001", message: "STOP" } }).phone).toBe("+6281233000001");
   });
   it("bentuk tersamar tidak memuat nomor atau isi", () => {
     const s = JSON.stringify(maskShape({ from: "6281233000001@c.us", message: "rahasia keluarga", n: 6281233000001, "6281233000001": { a: ["Budi"] } }));
@@ -104,6 +106,11 @@ describe("token webhook dan batas laju", () => {
     expect(tokenMatches("c".repeat(32), env)).toBe(false);
     expect(tokenMatches("", {})).toBe(false);
     expect(tokenMatches("pendek", { WOOWA_WEBHOOK_TOKEN: "pendek" })).toBe(false);
+  });
+  it("R-25: di live token lemah ditolak walau cukup panjang", () => {
+    expect(tokenMatches(a, { APP_MODE: "live", WOOWA_WEBHOOK_TOKEN: a })).toBe(false);
+    const kuat = "9f2c7a1e4b8d0365c1a9e7f4d2b6803591ce4a7b";
+    expect(tokenMatches(kuat, { APP_MODE: "live", WOOWA_WEBHOOK_TOKEN: kuat })).toBe(true);
   });
   it("membatasi 120 per menit per alamat", () => {
     for (let i = 0; i < 120; i++) expect(rateLimited("x", 60_000)).toBe(false);
@@ -127,6 +134,18 @@ describe("rute webhook (tanpa database)", () => {
     expect(await call({ APP_MODE: "demo", WOOWA_WEBHOOK_TOKEN: t }, t)).toBe(404);
     expect(await call({ APP_MODE: "test", WOOWA_WEBHOOK_TOKEN: t }, "s".repeat(40))).toBe(404);
     expect(await call({ APP_MODE: "test", WOOWA_WEBHOOK_TOKEN: t }, t, "x".repeat(65 * 1024))).toBe(413);
+  });
+  it("R-26: batas laju hanya untuk token salah; token sah tidak pernah dijawab 429", async () => {
+    vi.resetModules();
+    vi.stubEnv("APP_MODE", "test");
+    vi.stubEnv("WOOWA_WEBHOOK_TOKEN", t);
+    const { POST } = await import("@/app/api/webhooks/woowa/[token]/route");
+    const hit = async (token: string, body: string) => (await POST(new Request("http://localhost/x", { method: "POST", body }), { params: Promise.resolve({ token }) })).status;
+    let last = 0;
+    for (let i = 0; i < 121; i++) last = await hit("salah", "{}");
+    expect(last).toBe(429);
+    expect(await hit(t, "x".repeat(65 * 1024))).toBe(413);
+    vi.unstubAllEnvs();
   });
 });
 

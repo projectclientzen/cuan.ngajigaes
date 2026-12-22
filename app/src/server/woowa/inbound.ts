@@ -5,6 +5,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { isStopKeyword, normalizePhoneId } from "@/domain/woowa/phone";
 import { crmNow } from "@/server/crm/common";
+import { weakSecretReason } from "@/server/env";
 import { recordReply } from "@/server/crm/product-map";
 import { maybeOne, rows, withTx } from "@/server/db/tx";
 import { decryptValue } from "./identity";
@@ -17,12 +18,13 @@ const PER_MINUTE = 120;
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
-/** Token aktif atau sebelumnya (rotasi). Perbandingan waktu-konstan; token terlalu pendek tidak pernah diterima. */
+/** Token aktif atau sebelumnya (rotasi). Perbandingan waktu-konstan; token pendek (dan di live, lemah) tidak pernah diterima. */
 export function tokenMatches(got: string, env: Record<string, string | undefined> = process.env): boolean {
   let ok = false;
   for (const want of [env.WOOWA_WEBHOOK_TOKEN, env.WOOWA_WEBHOOK_TOKEN_PREVIOUS]) {
     const w = want?.trim();
-    if (w && w.length >= MIN_TOKEN_LENGTH && timingSafeEqual(digest(got), digest(w))) ok = true;
+    if (!w || w.length < MIN_TOKEN_LENGTH || (env.APP_MODE === "live" && weakSecretReason(w))) continue;
+    if (timingSafeEqual(digest(got), digest(w))) ok = true;
   }
   return ok;
 }
@@ -64,8 +66,10 @@ export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer): Promise<
     return { status: 400, body: { status: "bukan_json" } };
   }
   const m = parseInbound(payload);
-  // Tanpa ID pesan, kunci = isi + tanggal: pengiriman ulang tertahan, "ya" yang sama di hari lain tetap tercatat.
-  const key = m.msgId ? `id:${createHash("sha256").update(`${m.phone}:${m.msgId}`).digest("hex").slice(0, 40)}` : `sha:${digest(rawBody.toString("utf8")).toString("hex").slice(0, 40)}:${new Date().toISOString().slice(0, 10)}`;
+  // Teks ikut kunci: bila `id` ternyata tetap per percakapan, "STOP" tidak boleh dianggap ulangan "halo". Tanggal membatasi
+  // dampaknya pada balasan yang sama persis di hari lain.
+  const basis = m.msgId ? `${m.phone}\n${m.msgId}\n${m.text}` : rawBody.toString("utf8");
+  const key = `${digest(basis).toString("hex").slice(0, 40)}:${new Date().toISOString().slice(0, 10)}`;
   if (await maybeOne(pool, "select 1 as x from woowa_inbound where event_key = $1", [key])) return { status: 200, body: { status: "duplikat" } };
 
   // Pemrosesan di bawah idempoten (kunci unik per toko), jadi event baru dicatat SETELAH berhasil: gagal = penyedia boleh mengulang.
