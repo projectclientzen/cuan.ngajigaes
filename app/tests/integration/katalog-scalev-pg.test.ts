@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { impor } from "../../scripts/aktivasi/jalankan";
 import { migrate } from "../../scripts/lib/migrate";
 import { sinkronSemuaToko, sinkronToko, type TokoKatalog } from "../../src/server/scalev/catalog-sync";
+import { PgWoowaStore } from "../../src/server/woowa/pg";
 import { scheduleCatalogJob } from "../../workers/scalev";
 import { connect, one, tempDatabase } from "./helpers";
 import { cloneSeeded, fx, ingest, uid, type ScalevCtx } from "./scalev-helpers";
@@ -14,6 +15,7 @@ import { cloneSeeded, fx, ingest, uid, type ScalevCtx } from "./scalev-helpers";
 const TEST = { mode: "test" as const, connectorsEnabled: false };
 const LIVE = { mode: "live" as const, connectorsEnabled: true };
 process.env.NG_TEST_SCALEV_KEY = "kunci-baca-tiruan";
+process.env.NG_KATALOG_FIXTURE = "1";
 
 describe("sinkron katalog", () => {
   let ctx: ScalevCtx;
@@ -56,6 +58,19 @@ describe("sinkron katalog", () => {
     const r = await sinkronToko(ctx.pool, toko, { env: TEST, terapkan: false });
     expect(r).toMatchObject({ disimpan: false, simulasi: true, varian: 4, baru: 4, berubah: 0, hilang: 0, tidak_cocok: 6 });
     expect(await jumlah()).toEqual(sebelum);
+  });
+
+  it("tanpa NG_KATALOG_FIXTURE katalog contoh tidak bisa diterapkan; dry-run tetap boleh", async () => {
+    const sebelum = await jumlah();
+    delete process.env.NG_KATALOG_FIXTURE;
+    try {
+      await expect(sinkronToko(ctx.pool, toko, { env: TEST, terapkan: true })).rejects.toThrow("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip.");
+      expect((await sinkronSemuaToko(ctx.pool, { env: TEST, terapkan: true })).hasil).toEqual([]);
+      expect(await sinkronToko(ctx.pool, toko, { env: TEST, terapkan: false })).toMatchObject({ disimpan: false, baru: 4 });
+      expect(await jumlah()).toEqual(sebelum);
+    } finally {
+      process.env.NG_KATALOG_FIXTURE = "1";
+    }
   });
 
   it("varian baru menjadi produk draft tidak aktif; order lama yang menunggu ikut terhubung; idempoten", async () => {
@@ -101,6 +116,15 @@ describe("sinkron katalog", () => {
     expect(await live()).toMatchObject({ hilang: 0, berubah: 2, tanpa_harga: 1 });
     expect(await produk("SIM-V1")).toMatchObject({ price: "59000" });
     expect(await produk("SIM-V2")).toMatchObject({ hilang: "false" });
+  });
+
+  it("pemilih produk siaran: hanya produk toko itu, dengan jenis dan tanda hilang", async () => {
+    await q("update product_map set missing_at = now() where store_id = $1 and external_variant_id = 'SIM-V2'", [toko.id]);
+    const nama = (await new PgWoowaStore(ctx.pool, toko.id).listProducts()).map((p) => p.name);
+    expect(nama).toContain("Adab Harian Edisi 2 · E-book");
+    expect(nama).toContain("Tahsin · E-book (hilang di Scalev)");
+    expect(nama).toHaveLength((await q("select 1 from product_map where store_id = $1", [toko.id])).length);
+    await q("update product_map set missing_at = null where store_id = $1 and external_variant_id = 'SIM-V2'", [toko.id]);
   });
 
   it("gagal (respons tak dikenal, katalog kosong, 500): tidak ada produk berubah, run gagal tercatat", async () => {

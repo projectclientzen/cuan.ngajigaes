@@ -271,7 +271,7 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 
 **Syarat live:** koneksi Scalev toko bermode `live` dengan `secret_ref` (token baca: scope `product:list`, `product:read`), dan ID toko Scalev (`capabilities.store_id`, atau `id_scalev` toko di YAML keputusan).
 
-**Di mode test/staging** sinkron memakai katalog sintetis: tombol atau `--terapkan` menambah produk "(contoh simulasi)" ke database itu. Jangan jalankan terhadap database yang nanti berpindah ke `live`.
+**Di mode test/staging** (`APP_MODE=test`) sumbernya katalog sintetis, jadi tombol dan `--terapkan` ditolak ("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip"). Database staging yang berisi data Scalev nyata tidak tercampur produk contoh. Dry-run skrip tetap boleh. `NG_KATALOG_FIXTURE=1` hanya untuk tes dan seed; jangan dipasang di server.
 
 **Yang diubah sinkron**
 

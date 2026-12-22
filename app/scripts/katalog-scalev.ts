@@ -1,7 +1,7 @@
 // Sinkron katalog Scalev dari server. Bawaan dry-run (tidak ada yang ditulis).
 //   npm run katalog:scalev [-- --toko <kode>] [--terapkan]
 //   npm run katalog:scalev -- --bentuk      periksa akses baca tanpa basis data: jumlah dan bentuk respons (nama kunci dan tipe)
-// APP_MODE=test memakai katalog sintetis. Akun nyata hanya di APP_MODE=live dengan CONNECTORS_ENABLED=true.
+// APP_MODE=test hanya bisa dry-run (katalog sintetis). Akun nyata hanya di APP_MODE=live dengan CONNECTORS_ENABLED=true.
 // --bentuk membaca SCALEV_API_KEY (dan opsional SCALEV_STORE_ID, SCALEV_API_BASE_URL) dari env.
 import { parseArgs } from "node:util";
 import { closePool, getPool } from "../src/server/db/pool";

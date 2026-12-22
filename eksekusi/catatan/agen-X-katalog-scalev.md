@@ -15,6 +15,7 @@ Permintaan pemilik (22 Des 2026): "Untuk produk nanti pake yang aku udah setup d
 | Dry-run | Transaksi yang dibatalkan | Angka pratinjau sama dengan penerapan |
 | Katalog kosong | Galat | Lebih mungkin salah toko daripada katalog benar-benar kosong |
 | Job harian | Hanya bila konektor menyala | Staging tidak terisi fixture tanpa diminta |
+| Penerapan di luar live | Ditolak kecuali `NG_KATALOG_FIXTURE=1` (hanya tes) | QC: DB staging memuat data nyata, tidak boleh dicampur fixture |
 | Item `physical` | Tetap diimpor, dihitung sebagai peringatan | Pemilik bilang semua digital; label di Scalev bisa salah |
 
 Juga diubah di luar wilayah sendiri: `server/rate-limit.ts` (berkas Agen Y), `products/sync` masuk kelas impor sesuai pesan orchestrator.
@@ -27,9 +28,9 @@ Juga diubah di luar wilayah sendiri: `server/rate-limit.ts` (berkas Agen Y), `pr
 4. Nama bidang harga varian.
 5. ID varian katalog sama dengan `orderlines[].variant` pada order. Bila berbeda, order tidak akan terhubung ke produk.
 
-## Di luar wilayah, belum diubah
+## Pemilih produk siaran
 
-Pemilih produk siaran (`server/woowa/pg.ts`, `select id, name from products`) menawarkan semua produk lintas toko tanpa label jenis atau tanda hilang. Berkas milik Agen W.
+`server/woowa/pg.ts` `listProducts` memakai `server/scalev/picker.ts` dan hanya menawarkan produk yang terpetakan di toko itu (disetujui orchestrator setelah Agen W selesai).
 
 ## Tugas Hermes
 
@@ -51,13 +52,14 @@ Sesudah bentuk cocok dan koneksi Scalev live toko sudah terpasang, jalankan dry-
 
 ## Hasil uji
 
-Dijalankan setelah gabung `main-g5fjx8` f7e1b18 (22 Des 2026, data sintetis).
+Dijalankan setelah gabung `main-g5fjx8` f7e1b18 (22 Des 2026, data sintetis; diulang setelah perbaikan QC).
 
 | Perintah (di `app/`) | Hasil |
 |---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | lulus |
 | `npm test` | 802/802 |
-| `db:up, db:reset, db:up, db:migrate, db:seed:test`, lalu `test:integration` | 437/437 |
+| `db:up, db:reset, db:up, db:migrate, db:seed:test`, lalu `test:integration` | 439/439 |
 | e2e demo | 167 lulus, 7 skip |
 | e2e P4 | 10/10 |
-| Tombol sinkron di browser, demo dan test, 1440 dan 390 (sebelum gabung f7e1b18) | tampil, ringkasan benar, tanpa scroll horizontal atau galat halaman |
+| Tombol sinkron di `APP_MODE=test` lewat HTTP | 409 `CONNECTOR_DISABLED` dengan pesan staging |
+| Tombol sinkron di browser mode demo, 1440 dan 390 (sebelum gabung f7e1b18) | tampil, ringkasan benar, tanpa scroll horizontal atau galat halaman |

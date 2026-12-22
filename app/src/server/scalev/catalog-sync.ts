@@ -4,6 +4,8 @@
 //  - nama dan harga mengikuti Scalev (dari pemetaan Scalev tertua bila produk dipakai beberapa toko)
 //  - tidak ada penghapusan: varian yang hilang hanya ditandai
 // Seluruh katalog diambil dulu, lalu diterapkan dalam satu transaksi berkunci. Dry-run = transaksi yang dibatalkan.
+// Di luar live sumbernya katalog sintetis, jadi penerapan ditolak: database APP_MODE=test bisa memuat data Scalev nyata
+// (staging). Hanya tes dan seed yang memasang NG_KATALOG_FIXTURE=1.
 import type { Pool } from "pg";
 import type { RingkasanKatalog } from "@/types/produk";
 import { audit } from "../audit";
@@ -92,6 +94,9 @@ class Batal {
 }
 
 export async function sinkronToko(pool: Pool, toko: TokoKatalog, o: OpsiSinkron): Promise<RingkasanKatalog> {
+  if (o.terapkan && o.env.mode !== "live" && process.env.NG_KATALOG_FIXTURE !== "1") {
+    throw new ConnectorDisabledError("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip.");
+  }
   const now = o.now ?? new Date();
   const conn = await maybeOne<Koneksi>(pool, "select id::text, mode, secret_ref, capabilities from connections where store_id = $1 and provider = 'scalev' order by (mode = 'live') desc, created_at, id limit 1", [toko.id]);
   const catat = (tx: Queryable, status: "succeeded" | "failed", baris: number, errors: string[]) =>

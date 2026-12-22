@@ -13,6 +13,7 @@ import { cancelContactTokens } from "@/server/crm/runtime";
 import { appendOutbox } from "@/server/db/outbox";
 import { enqueue } from "@/server/db/jobs";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
+import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { decryptValue, phoneDestKey } from "./identity";
 import type {
   Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, WoowaStore,
@@ -198,7 +199,7 @@ export class PgWoowaStore implements WoowaStore {
   }
 
   async listProducts(): Promise<{ id: string; name: string }[]> {
-    return rows<{ id: string; name: string }>(this.pool, "select id, name from products order by name, id");
+    return rows<{ id: string; name: string }>(this.pool, `select p.id, ${NAMA_PILIHAN} as name from product_map m join products p on p.id = m.product_id where m.store_id = $1 order by name, p.id`, [this.storeId]);
   }
 
   async contactSummary(): Promise<{ contacts: number; granted: number }> {
