@@ -6,13 +6,13 @@ import { maskPhone, normalizePhoneId } from "@/domain/woowa/phone";
 import { findWoowaTemplate, linkBindingsOf, previewCases, WOOWA_TEMPLATES } from "@/domain/woowa/templates";
 import { BROADCAST_MODES, EXCLUSION_LABEL, isMarketing, type BroadcastStatus } from "@/domain/woowa/types";
 import { CrmError } from "@/server/crm/common";
-import { checkMessageStatus, dispatchDue, reconcileUnknown, type DispatchDeps } from "./controller";
+import { checkMessageStatus, dispatchDue, reconcileUnknown, syncBroadcast, type DispatchDeps } from "./controller";
 import { phoneDestKey } from "./identity";
 import type { Broadcast, NewMessage, SegmentSpec } from "./model";
 
 export interface Actor {
   id: string;
-  can(perm: "broadcasts.write" | "broadcasts.approve" | "broadcasts.control"): boolean;
+  can(perm: "broadcasts.write" | "broadcasts.approve" | "broadcasts.control" | "settings.write"): boolean;
 }
 
 /** Tujuan yang boleh dipakai broadcast satu kali. Pengingat bayar, pemulihan checkout dan pascapembelian hanya untuk alur. */
@@ -250,27 +250,72 @@ export async function emergencyStop(svc: Svc, actor: Actor, input: z.output<type
   return { halted: true, unresolved: await svc.store.unresolvedCount() };
 }
 
-export const recoverSchema = z.object({
-  reason: z.string().trim().min(3, "isi alasan pemulihan").max(300),
-  confirm_payments: z.literal(true, { error: "konfirmasi verifikasi pembayaran" }),
-  confirm_optouts: z.literal(true, { error: "konfirmasi verifikasi opt-out" }),
-  confirm_sent: z.literal(true, { error: "konfirmasi pesan terkirim sudah direkonsiliasi" }),
-});
+/** `sending` yang diklaim selama ini dianggap ditinggal proses yang mati (batas waktu kirim adaptor hanya belasan detik). */
+export const STALE_SENDING_MS = 10 * MIN;
+const staleBefore = (now: Date): Date => new Date(now.getTime() - STALE_SENDING_MS);
+
+/** Teks bebas pemilik masuk audit: deret digit panjang (nomor telepon) disamarkan. */
+const scrub = (s: string): string => s.replace(/\+?\d[\d\s().-]{6,}\d/g, "[nomor]");
+
+export const resolveSchema = z
+  .object({
+    outcome: z.enum(["sent", "not_sent"]),
+    evidence: z.string().trim().max(300).default(""),
+    reason: z.string().trim().min(3, "isi alasan").max(300),
+  })
+  .refine((v) => v.outcome !== "sent" || v.evidence.length >= 3, { message: "isi bukti pesan terkirim", path: ["evidence"] });
+
+/** Putusan pemilik atas pesan yang hasilnya tidak diketahui. Tidak pernah mengirim ulang. */
+export async function resolveMessage(svc: Svc, actor: Actor, id: string, input: z.output<typeof resolveSchema>) {
+  need(actor, "broadcasts.approve", "Hanya pemilik yang dapat memutuskan status pesan.");
+  const m = await svc.store.getMessage(id);
+  if (!m) throw new CrmError(404, "NOT_FOUND", "Pesan tidak ditemukan.");
+  const now = svc.store.now();
+  const evidence = scrub(input.evidence);
+  const reason = scrub(input.reason);
+  const note = evidence ? `Bukti: ${evidence}. Alasan: ${reason}` : `Alasan: ${reason}`;
+  if (!(await svc.store.resolveUncertain(id, input.outcome, { note, by: actor.id }, staleBefore(now), now))) {
+    throw new CrmError(409, "NOT_UNCERTAIN", "Pesan ini tidak sedang menunggu putusan (sudah punya hasil, atau masih sedang dikirim).");
+  }
+  await svc.store.audit("woowa.resolve_unknown", id, actor.id, { outcome: input.outcome, evidence: evidence || null, reason, previous: m.status }, now);
+  await syncBroadcast(svc.store, m.broadcastId);
+  return { id, status: input.outcome === "sent" ? ("accepted" as const) : ("failed" as const) };
+}
+
+export const recoverSchema = z
+  .object({
+    reason: z.string().trim().min(3, "isi alasan pemulihan").max(300),
+    confirm_payments: z.literal(true, { error: "konfirmasi verifikasi pembayaran" }),
+    confirm_optouts: z.literal(true, { error: "konfirmasi verifikasi opt-out" }),
+    confirm_sent: z.boolean().default(false),
+    /** Lanjut walau ada pesan tidak pasti: ditandai, tidak pernah dikirim ulang. */
+    accept_unknown: z.boolean().default(false),
+  })
+  .refine((v) => v.confirm_sent || v.accept_unknown, { message: "konfirmasi pesan terkirim sudah direkonsiliasi", path: ["confirm_sent"] });
 
 /**
  * Prosedur pemulihan setelah henti darurat (PRD 11, 18): pemilik mengonfirmasi pembayaran, opt-out dan pesan terkirim sudah
- * diverifikasi. Server menolak bila masih ada pesan sending/unknown. Pesan yang masih antre tetap diperiksa ulang satu per satu.
+ * diverifikasi. Server menolak bila masih ada pesan sending/unknown yang belum diputuskan, kecuali pemilik memilih
+ * membiarkannya tidak pasti. Pesan yang masih antre tetap diperiksa ulang satu per satu.
  */
-export async function recover(svc: Svc, actor: Actor, input: z.output<typeof recoverSchema>) {
+export async function recover(svc: Svc, actor: Actor, input: z.input<typeof recoverSchema>) {
   need(actor, "broadcasts.approve", "Hanya pemilik yang dapat membuka kembali pengiriman.");
   const cur = await svc.store.getSender();
   if (!cur.halted) throw new CrmError(409, "NOT_HALTED", "Pengiriman tidak sedang dihentikan.");
-  const unresolved = await svc.store.unresolvedCount();
-  if (unresolved > 0) throw new CrmError(409, "UNRESOLVED_MESSAGES", `Masih ada ${unresolved} pesan yang hasilnya belum diketahui. Periksa statusnya dulu.`, { unresolved });
   const now = svc.store.now();
+  let left = 0;
+  let unresolved = await svc.store.unresolvedCount();
+  if (unresolved > 0 && input.accept_unknown) {
+    const { items } = await svc.store.listMessages({ status: ["sending"], limit: 1000 });
+    const fresh = items.filter((m) => !m.claimedAt || m.claimedAt.getTime() > staleBefore(now).getTime()).length;
+    if (fresh > 0) throw new CrmError(409, "STILL_SENDING", `${fresh} pesan masih sedang dikirim. Tunggu 10 menit lalu ulangi.`, { unresolved: fresh });
+    left = await svc.store.leaveUnknown(actor.id, staleBefore(now), now);
+    unresolved = await svc.store.unresolvedCount();
+  }
+  if (unresolved > 0) throw new CrmError(409, "UNRESOLVED_MESSAGES", `Masih ada ${unresolved} pesan yang hasilnya belum diketahui. Periksa statusnya dulu.`, { unresolved });
   await svc.store.setSender({ halted: false, haltedAt: null, haltedBy: null, reason: null });
-  await svc.store.audit("woowa.recover", null, actor.id, { reason: input.reason }, now);
-  return { halted: false };
+  await svc.store.audit("woowa.recover", null, actor.id, { reason: input.reason, left_unknown: left }, now);
+  return { halted: false, left_unknown: left };
 }
 
 export interface MaskFns {

@@ -32,6 +32,27 @@ export const DEFAULT_LIMITS: SendLimits = {
   maxHolds: 8,
 };
 
+/** Batas mutlak (B7): tidak ada kirim 21.00-08.00 WIB, apa pun pengaturannya. */
+export const QUIET = { startHour: 8, endHour: 21 } as const;
+
+/** Jenis pesan untuk jam kirim (B7). Broadcast selalu promosi; layanan = pesan alur informasi dan pascapembelian. */
+export type MessageKind = "promosi" | "layanan";
+export const SERVICE_PURPOSES: readonly OutboundPurpose[] = ["info", "post_purchase"];
+export const kindOf = (source: MessageMeta["source"], purpose: OutboundPurpose): MessageKind =>
+  source !== "broadcast" && SERVICE_PURPOSES.includes(purpose) ? "layanan" : "promosi";
+/** Template yang dihitung sebagai "pengingat acara" untuk batas per acara. */
+export const REMINDER_TEMPLATE = "webinar_pengingat";
+
+/** Pengaturan pemilik untuk pesan layanan. Bawaan = aturan yang sama dengan promosi (PRD 11). */
+export interface ServiceRules {
+  endHour: 18 | 21;
+  /** Pesan layanan tidak dihitung dan tidak dibatasi aturan 1 pesan otomatis per 24 jam. */
+  skipDailyLimit: boolean;
+  /** Maksimal pengingat per acara per peserta; null = tanpa batas tambahan. */
+  maxRemindersPerEvent: number | null;
+}
+export const DEFAULT_SERVICE: ServiceRules = { endHour: 18, skipDailyLimit: false, maxRemindersPerEvent: null };
+
 export interface MessageMeta {
   source: "broadcast" | "flow" | "postpurchase" | "peta";
   /** Peta Produk dan after-sales: batas frekuensi menunda pesan, tidak membuangnya. Masa berlaku tetap berjalan. */
@@ -71,6 +92,10 @@ export interface SendFacts {
   sentAuto24h: number;
   sentPromo7d: number;
   sentToday: number;
+  /** Pengaturan layanan toko; kosong = bawaan. */
+  service?: ServiceRules;
+  /** Pengingat acara yang sudah keluar untuk peserta yang sama. */
+  eventReminders?: number;
 }
 
 export type Decision =
@@ -140,7 +165,9 @@ export function decideSend(m: MessageMeta, f: SendFacts, limits: SendLimits = DE
   if (m.mode === "simulation" && f.realTransport) return hold("SIMULATION_ONLY", new Date(f.now.getTime() + 24 * 60 * MIN));
 
   // 6. Batas frekuensi per nomor, lintas pengirim dan lintas kampanye.
-  const overAuto = m.source !== "broadcast" && f.sentAuto24h >= limits.maxAutoPer24h;
+  const service = kindOf(m.source, m.purpose) === "layanan" ? (f.service ?? DEFAULT_SERVICE) : null;
+  if (service && service.maxRemindersPerEvent !== null && (f.eventReminders ?? 0) >= service.maxRemindersPerEvent) return cancel("EVENT_REMINDER_LIMIT");
+  const overAuto = m.source !== "broadcast" && !service?.skipDailyLimit && f.sentAuto24h >= limits.maxAutoPer24h;
   if (overAuto || (isMarketing(m.purpose) && f.sentPromo7d >= limits.maxPromoPer7d)) {
     return m.defer ? hold("FREQUENCY_LIMIT", new Date(f.now.getTime() + 60 * MIN)) : cancel("FREQUENCY_LIMIT");
   }
@@ -150,7 +177,9 @@ export function decideSend(m: MessageMeta, f: SendFacts, limits: SendLimits = DE
   if (f.paused) return hold("PAUSED");
   if (!f.transportReady) return hold("TRANSPORT_DOWN", new Date(f.now.getTime() + 5 * MIN));
   const h = hourWib(f.now);
-  if (h < limits.windowStartHour || h >= limits.windowEndHour) return hold("OUTSIDE_WINDOW", nextWindowStart(f.now, limits.windowStartHour));
+  const start = Math.max(limits.windowStartHour, QUIET.startHour);
+  const end = Math.min(Math.max(limits.windowEndHour, service?.endHour ?? 0), QUIET.endHour);
+  if (h < start || h >= end) return hold("OUTSIDE_WINDOW", nextWindowStart(f.now, start));
   if (f.sentToday >= limits.dailyQuota) return hold("DAILY_QUOTA", nextWindowStart(f.now, limits.windowStartHour));
 
   return { action: "send" };

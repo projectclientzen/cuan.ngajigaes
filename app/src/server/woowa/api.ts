@@ -4,14 +4,19 @@ import { z } from "zod";
 import { EXCLUSION_REASONS, EXCLUSION_LABEL, BROADCAST_STATUS_LABEL, MESSAGE_STATUS_LABEL, MODE_LABEL, codeLabel, type ExclusionReason } from "@/domain/woowa/types";
 import { findWoowaTemplate, previewCases } from "@/domain/woowa/templates";
 import { canCheckStatus } from "@/domain/woowa/status";
+import { maskPhone } from "@/domain/woowa/phone";
 import type { AuthContext } from "@/server/auth";
-import { CrmError, labelName, parseId } from "@/server/crm/common";
+import { CrmError, crmNow, db, labelName, parseId, requireStoreUuid } from "@/server/crm/common";
+import { getEnv } from "@/server/env";
 import {
-  approve, cancel, cancelSchema, createDraft, createSchema, emergencyStop, listBroadcastSummaries, messageRows, pause, previewAudience, recipientSamples, recover, recoverSchema, resume, schedule, scheduleSchema,
+  approve, cancel, cancelSchema, createDraft, createSchema, emergencyStop, listBroadcastSummaries, messageRows, pause, previewAudience, recipientSamples, recover, recoverSchema, resolveMessage, resolveSchema, resume, schedule, scheduleSchema, STALE_SENDING_MS,
   stopSchema, templateOptions, updateDraft, updateSchema, type Svc,
 } from "./broadcasts";
 import { checkMessageStatus, dispatchDue, reconcileUnknown } from "./controller";
+import { selectTransport } from "./index";
+import { setSwitch, switchStatus, testSend, unavailableReason, type switchSchema, type SwitchDeps, type testSchema } from "./live-switch";
 import type { Broadcast } from "./model";
+import { policyDto, policySchema, savePolicy } from "./settings";
 import { actorOf, svcFor } from "./service";
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
@@ -216,4 +221,71 @@ export async function checkMessage(ctx: AuthContext, rawId: string) {
   return { id, status: s, status_label: s ? MESSAGE_STATUS_LABEL[s] : null };
 }
 
-export { dispatchDue, reconcileUnknown, stopSchema, recoverSchema, createSchema, updateSchema };
+/** Pesan yang hasilnya belum pasti (broadcast maupun alur), untuk diputuskan pemilik. */
+export async function unresolved(ctx: AuthContext) {
+  const svc = await svcFor(ctx);
+  const { items, total } = await svc.store.listMessages({ status: ["sending", "unknown"], limit: 100 });
+  const who = await svc.store.describeContacts([...new Set(items.map((m) => m.contactId))]);
+  const stale = svc.store.now().getTime() - STALE_SENDING_MS;
+  return {
+    total,
+    items: items.map((m) => {
+      const w = who.get(m.contactId);
+      return {
+        id: m.id,
+        name: w ? labelName(ctx, w.name) : null,
+        phone: maskPhone(w?.e164),
+        source: m.source,
+        template: findWoowaTemplate(m.templateKey, m.templateVersion)?.title ?? m.templateKey,
+        status: m.status,
+        left: m.resolution === "left_unknown",
+        sent_at: iso(m.claimedAt),
+        can_resolve: m.status === "unknown" || (!!m.claimedAt && m.claimedAt.getTime() <= stale),
+      };
+    }),
+  };
+}
+
+export async function resolve(ctx: AuthContext, rawId: string, input: z.output<typeof resolveSchema>) {
+  const svc = await svcFor(ctx);
+  return resolveMessage(svc, actorOf(ctx), parseId(rawId, "Pesan"), input);
+}
+
+export async function getPolicy(ctx: AuthContext) {
+  return policyDto(await (await svcFor(ctx)).store.getPolicy());
+}
+
+export async function putPolicy(ctx: AuthContext, input: z.output<typeof policySchema>) {
+  const svc = await svcFor(ctx);
+  return savePolicy(svc, actorOf(ctx), input);
+}
+
+/** null di mode demo (tanpa PostgreSQL): tidak ada saklar yang bisa dinyalakan. */
+async function switchDeps(ctx: AuthContext): Promise<SwitchDeps | null> {
+  if (!ctx.storeUuid) return null;
+  const env = getEnv();
+  const storeUuid = requireStoreUuid(ctx);
+  return { pool: db(), storeUuid, env, transport: selectTransport(env), now: await crmNow(storeUuid) };
+}
+const demoBlocked = () => new CrmError(409, "LIVE_ONLY", "Kirim nyata hanya tersedia di mode live.");
+
+export async function liveStatus(ctx: AuthContext) {
+  const d = await switchDeps(ctx);
+  if (!d) return { available: false, reason: demoBlocked().message, on: [] as string[], tested: [] as string[] };
+  const reason = unavailableReason(d.env, d.transport);
+  return { available: reason === null, reason: reason?.message ?? null, ...(await switchStatus(d.pool, d.storeUuid)) };
+}
+
+export async function putSwitch(ctx: AuthContext, input: z.output<typeof switchSchema>) {
+  const d = await switchDeps(ctx);
+  if (!d) throw demoBlocked();
+  return setSwitch(d, ctx.user.id, input);
+}
+
+export async function testSwitch(ctx: AuthContext, input: z.output<typeof testSchema>) {
+  const d = await switchDeps(ctx);
+  if (!d) throw demoBlocked();
+  return testSend(d, ctx.user.id, input);
+}
+
+export { dispatchDue, reconcileUnknown, stopSchema, recoverSchema, createSchema, updateSchema, resolveSchema, policySchema };
