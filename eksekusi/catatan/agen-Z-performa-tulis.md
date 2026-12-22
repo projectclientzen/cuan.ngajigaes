@@ -6,7 +6,17 @@ Branch `agen/performa-tulis` dari `c1b90b7`. Lokal, data simulasi 100.000 order,
 
 ## Hasil
 
-Pengukuran akhir (3 run kode lama, 3 run kode baru) masih berjalan; tabel menyusul.
+Kode lama = `main-g5fjx8` 8626ecb, kode baru = cabang ini sesudah digabung dengannya. 3 run berselang-seling per sisi, `NG_RATE_FACTOR=1000`; p50/p95/maks adalah median 3 run.
+
+| Skenario (10 pengguna kecuali disebut) | sebelum p50 / p95 / maks ms | sesudah p50 / p95 / maks ms | p95 sesudah, tiap run | galat |
+|---|---|---|---|---|
+| ringkasan, 1 pengguna (dasar) | 57 / **68** / 71 | 48 / **65** / 66 | 65, 63, 65 | 0 |
+| ringkasan | 223 / **268** / 307 | 173 / **246** / 289 | 246, 213, 250 | 0 |
+| campuran | 223 / **310** / 371 | 176 / **265** / 340 | 265, 267, 243 | 0 |
+| ringkasan + tulisan tiap 500 ms | 1123 / **2729** / 3584 | 791 / **1303** / 1592 | 1000, 1392, 1303 | 0 |
+| campuran + tulisan tiap 500 ms | 1315 / **2720** / 4524 | 1015 / **1618** / 1965 | 1495, 1681, 1618 | 0 |
+| ringkasan + tulisan tiap 100 ms | 4902 / **8264** / 10607 | 1357 / **2031** / 2534 | 2031, 2067, 1978 | 0 |
+| campuran + tulisan tiap 100 ms | 4364 / **9316** / 12372 | 1404 / **2218** / 2570 | 2218, 1992, 2313 | 0 |
 
 Berkas mentah: `eksekusi/bukti-perf/ringkasan-100k-agenZ-{before,after}{1,2,3}.json`.
 
@@ -41,8 +51,8 @@ PERF_WRITE_MS=500,100 PERF_TAG=coba npm run perf:run
 
 ## Batas yang tersisa
 
-- Batas pada tulisan tiap 0,1 dtk dan skenario campuran dicatat bersama tabel akhir.
-
+- Target p95 ≤ 1.500 ms saat tulisan tiap 0,5 dtk: `/overview` tercapai di 3 run (1.000–1.392 ms). Campuran 5 endpoint belum konsisten (1.495–1.681 ms).
+- Tulisan tiap 0,1 dtk: p95 ±2 dtk, di atas target.
 - Yang diukur hanya ubah status order lewat SQL. Order baru dari webhook melewati jalur muat penuh yang sama, tetapi tidak diukur di bawah beban.
 - Setiap perubahan masih memuat 100.000 order. Bila target tulisan lebih rapat diperlukan: muat hanya order yang berubah (perlu catatan perubahan lewat trigger, migrasi 1070). Tidak dikerjakan karena menambah jalur yang bisa membuat angka basi.
 - Sidik jari menyertakan revisi outbox, jadi kejadian yang tidak menyentuh order (target, alur, kontak) juga memicu muat ulang. Sudah begitu sebelum perubahan ini.
