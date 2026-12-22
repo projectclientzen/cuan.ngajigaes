@@ -31,6 +31,12 @@ describe("impor tag CSV", () => {
   });
 });
 
+describe("impor tag CSV: berkas bukan teks", () => {
+  it("karakter NUL (mis. UTF-16 atau biner) ditolak dengan pesan, tidak sampai ke basis data", () => {
+    expect(parseTagCsv("contact_id,tag\nABC\u0000,uji\n")).toEqual({ ok: false, error: "Berkas bukan teks CSV (simpan sebagai CSV UTF-8)." });
+  });
+});
+
 describe("template after-sales", () => {
   it("tidak ditawarkan sebagai template broadcast", () => {
     const keys = templateOptions().map((t) => t.key);

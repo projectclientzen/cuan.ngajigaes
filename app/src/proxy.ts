@@ -36,4 +36,5 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/((?!_next/|fonts/|.*\\..*).*)"] };
+// API selalu lewat penjaga, juga bila segmen dinamisnya memuat titik; pola kedua (halaman) melewati berkas statis.
+export const config = { matcher: ["/api/:path*", "/((?!_next/|fonts/|.*\\..*).*)"] };

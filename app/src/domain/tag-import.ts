@@ -13,6 +13,8 @@ export interface TagImportRow {
 
 /** Kolom wajib: kontak (ID kontak atau ID pelanggan) dan tag. Pemisah koma atau titik koma. */
 export function parseTagCsv(text: string): { ok: true; rows: TagImportRow[] } | { ok: false; error: string } {
+  // PostgreSQL menolak NUL: berkas UTF-16 atau biner dijawab jelas, bukan 500.
+  if (text.includes("\0")) return { ok: false, error: "Berkas bukan teks CSV (simpan sebagai CSV UTF-8)." };
   const clean = text.replace(/^﻿/, "");
   const header = clean.split(/\r?\n/, 1)[0] ?? "";
   const table = parseCsv(clean, header.includes(";") && !header.includes(",") ? ";" : ",");

@@ -152,10 +152,13 @@ export interface PipelineListItem {
   updated_at: string;
 }
 
+/** Saringan PIC: `$2` = ID pengguna (hanya peserta kontaknya) atau null (semua). */
+const mine = (col: string) => `($2::uuid is null or ${col} in (select id from contacts where owner_id = $2))`;
+
 export async function listPipelines(ctx: AuthContext) {
   if (!ctx.storeUuid) return demo.listPipelines();
   const storeUuid = requireStoreUuid(ctx);
-  requireContactScope(ctx);
+  const ownerId = requireContactScope(ctx).assignedOnly ? ctx.user.id : null;
   const r = await rows<{
     id: string; name: string; kind: PipelineListItem["kind"]; status: PipelineListItem["status"]; updated_at: Date;
     active_version: number | null; draft_version: number | null; trigger_kind: string | null; running: string; done: string; cancelled: string;
@@ -165,11 +168,11 @@ export async function listPipelines(ctx: AuthContext) {
             (select version from workflows w where w.pipeline_id = p.id and w.status = 'active') as active_version,
             (select version from workflows w where w.pipeline_id = p.id and w.status = 'draft') as draft_version,
             (select trigger_kind from workflows w where w.pipeline_id = p.id order by (w.status = 'active') desc, (w.status = 'draft') desc, w.version desc limit 1) as trigger_kind,
-            (select count(*) from flow_tokens t join runs r on r.id = t.run_id where r.pipeline_id = p.id and t.state in ('active','waiting','held'))::text as running,
-            (select count(*) from flow_tokens t join runs r on r.id = t.run_id where r.pipeline_id = p.id and t.state = 'done')::text as done,
-            (select count(*) from flow_tokens t join runs r on r.id = t.run_id where r.pipeline_id = p.id and t.state in ('cancelled','failed'))::text as cancelled
+            (select count(*) from flow_tokens t join runs r on r.id = t.run_id where r.pipeline_id = p.id and ${mine("t.contact_id")} and t.state in ('active','waiting','held'))::text as running,
+            (select count(*) from flow_tokens t join runs r on r.id = t.run_id where r.pipeline_id = p.id and ${mine("t.contact_id")} and t.state = 'done')::text as done,
+            (select count(*) from flow_tokens t join runs r on r.id = t.run_id where r.pipeline_id = p.id and ${mine("t.contact_id")} and t.state in ('cancelled','failed'))::text as cancelled
        from pipelines p where p.store_id = $1 and p.status <> 'archived' order by p.created_at, p.name`,
-    [storeUuid],
+    [storeUuid, ownerId],
   );
   const pipelines: PipelineListItem[] = r.map((x) => ({
     id: x.id, name: x.name, kind: x.kind, status: x.status, active_version: x.active_version, draft_version: x.draft_version, trigger_kind: x.trigger_kind,
@@ -190,9 +193,6 @@ export interface VersionRow {
   participants: { running: number; done: number; cancelled: number };
 }
 
-/** Saringan PIC: `$2` = ID pengguna (hanya peserta kontaknya) atau null (semua). */
-const mine = (col: string) => `($2::uuid is null or ${col} in (select id from contacts where owner_id = $2))`;
-
 async function versionsOf(q: Queryable, pipelineId: string, ownerId: string | null = null): Promise<VersionRow[]> {
   const r = await rows<{ id: string; version: number; status: VersionRow["status"]; revision: number; published_at: Date | null; change_note: string | null; updated_at: Date; running: string; done: string; cancelled: string }>(
     q,
@@ -212,10 +212,10 @@ async function versionsOf(q: Queryable, pipelineId: string, ownerId: string | nu
 export async function getPipeline(ctx: AuthContext, rawId: string) {
   if (!ctx.storeUuid) return demo.getPipeline(rawId);
   const storeUuid = requireStoreUuid(ctx);
-  requireContactScope(ctx);
+  const ownerId = requireContactScope(ctx).assignedOnly ? ctx.user.id : null;
   const id = parseId(rawId, "Alur");
   const p = await ownedPipeline(db(), storeUuid, id);
-  const versions = await versionsOf(db(), id);
+  const versions = await versionsOf(db(), id, ownerId);
   const draftV = versions.find((v) => v.status === "draft");
   const activeV = versions.find((v) => v.status === "active");
   const draft = draftV ? { ...draftV, definition: stripIds(await loadDefinition(db(), draftV.id)) } : null;
