@@ -92,7 +92,7 @@ Diuji di worktree terpisah: typecheck, lint, unit 766, integrasi 410, build lulu
 | ID | Status |
 |---|---|
 | R-21 | **Diperbaiki.** Kunci = `hash(nomor, id, teks)` + tanggal. Ulangan hanya dicatat sesudah diproses, jadi STOP kedua yang sama persis di hari yang sama aman (nomor sudah diblokir, blokir tidak bisa dihapus). |
-| R-22 | Jadi langkah operasi di `OPERASI.md`; templat `deploy/` belum memuat `access_log off`. |
+| R-22 | **Diperbaiki untuk nginx** (`deploy/nginx/`): `location /api/webhooks/woowa/` dengan `access_log off` dan `error_log … crit`, juga di server port 80. Diuji dengan `nginx:stable`: baris log bertoken dari 204 menjadi 0 (normal, isi besar, banjir `limit_req`, upstream mati, port 80). **Profil Caddy masih bocor** saat upstream mati (log `http.log.error` memuat URI). |
 | R-23 | Diterima sebagai risiko (keputusan orchestrator). |
 | R-24 | Tidak diubah. Bisa diterima **selama hanya satu toko aktif** (syarat di bagian 6). |
 | R-25, R-26 | **Diperbaiki.** |
@@ -162,7 +162,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] R-27 diperbaiki dan diuji (bagian 3c).
 - [ ] Tepat satu toko berstatus aktif di database live. Sebelum toko kedua aktif: ikat token webhook dan kunci WooWa ke satu toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
-- [ ] Token webhook tidak tercatat di access log proksi (R-22).
+- [ ] Token webhook tidak tercatat di access log **dan** error log proksi (R-22). Cek di server nyata sesudah uji pertama: `grep -c <token> /var/log/nginx/*.log` harus 0. Jangan pakai profil Caddy untuk WooWa sebelum log galatnya disaring.
 - [ ] Contoh galat nyata (401, 403, 404, 429) diketahui: status mana yang soal akun dan mana yang soal satu nomor (R-28).
 - [ ] Webhook tanpa tanda tangan: token acak panjang di path, bisa dirotasi, tidak tercatat di log proksi; isi divalidasi ketat, ukuran dan laju dibatasi, hanya nomor kontak yang dikenal.
 - [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).

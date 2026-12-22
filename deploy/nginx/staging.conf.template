@@ -24,6 +24,7 @@ server {
   listen 80;
   server_name ${STAGING_HOST};
   location / { return 301 https://$host$request_uri; }
+  location /api/webhooks/woowa/ { access_log off; return 301 https://$host$request_uri; }
 }
 
 server {
@@ -57,9 +58,19 @@ server {
     add_header X-Accel-Buffering no always;
   }
 
-  # Webhook Scalev (dan WooWa kelak): batasi laju, jangan cache.
+  # Webhook Scalev: batasi laju, jangan cache.
   location /api/webhooks/ {
     include /etc/nginx/snippets/proxy-headers.conf;
+    limit_req zone=webhooks burst=40 nodelay;
+    proxy_pass http://ngajigaes_app;
+  }
+
+  # Webhook WooWa: token ada di path, jadi permintaannya tidak boleh tercatat. access_log saja tidak cukup: penolakan
+  # limit_req, upstream mati dan isi terlalu besar masuk error log (level error/warn) beserta baris permintaannya.
+  location /api/webhooks/woowa/ {
+    include /etc/nginx/snippets/proxy-headers.conf;
+    access_log off;
+    error_log /var/log/nginx/error.log crit;
     limit_req zone=webhooks burst=40 nodelay;
     proxy_pass http://ngajigaes_app;
   }
