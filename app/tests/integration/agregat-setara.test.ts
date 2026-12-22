@@ -121,6 +121,37 @@ describe("agregat harian setara dengan kueri mentah", () => {
     await setara();
   });
 
+  it("order multi-item dibebankan ke item pertama menurut external_line, termasuk bila item itu tak terpetakan", async () => {
+    await setara();
+    const [pa, pb] = (await pool.query<{ product_id: string }>("select product_id from product_map where store_id = $1 order by external_variant_id limit 2", [demo.id])).rows.map((r) => r.product_id);
+    const perProduct = async (): Promise<Map<string | null, number>> =>
+      new Map(
+        (
+          await pool.query<{ product_id: string | null; revenue: string }>(
+            "select product_id, sum(revenue)::text as revenue from agg_sales_daily where store_id = $1 and day = '2026-12-08' group by product_id",
+            [demo.id],
+          )
+        ).rows.map((r) => [r.product_id, Number(r.revenue)]),
+      );
+    const order = (ext: string, net: number, first: string | null, second: string) =>
+      pool.query(
+        `with o as (
+           insert into orders (store_id, external_id, ordered_at, order_status, payment_status, paid_at, goods_net, invoice_total)
+           values ($1, $2, '2026-12-08T12:00:00+07:00', 'confirmed', 'paid', '2026-12-08T12:00:00+07:00', $3::int8, $3::int8) returning id
+         )
+         insert into order_items (store_id, order_id, product_id, external_line, qty, line_net)
+         select $1, o.id, x.product, x.line, 1, case x.line when 'L1' then $3::int8 - 1 else 1 end from o, (values ($5::uuid, 'L2'), ($4::uuid, 'L1')) x(product, line)`,
+        [demo.id, ext, net, first, second],
+      );
+    const before = await perProduct();
+    await order("AGG-MULTI-1", 90000, pb!, pa!);
+    await order("AGG-MULTI-2", 50000, null, pa!);
+    await setara(); // jalur mentah == agregat
+    const after = await perProduct();
+    const delta = (k: string | null) => (after.get(k) ?? 0) - (before.get(k) ?? 0);
+    expect([delta(pa!), delta(pb!), delta(null)]).toEqual([0, 90000, 50000]);
+  });
+
   it("versi HPP baru membuat semua tanggal dibangun ulang", async () => {
     const before = await snapshot(pool, demo, ...DEC, true);
     await pool.query(

@@ -53,7 +53,7 @@ async function rebuild(pool: Pool, store: string, days: string[]): Promise<void>
          select o.id, o.paid_on, o.paid_at, o.goods_net from orders o where o.store_id = $1 and o.paid_on = any($2::date[])
        ), ${COST_RANGES}, per_order as (
          select o.id,
-                (select i0.product_id from order_items i0 where i0.order_id = o.id order by i0.external_line limit 1) as product_id,
+                (array_agg(i.product_id order by i.external_line))[1] as product_id,
                 coalesce(sum(i.qty * ${ROW_COST}) filter (where ${ROW_COST} is not null), 0)::int8 as cost,
                 (count(*) filter (where i.id is not null and ${ROW_COST} is null))::int as missing_items,
                 (count(i.id) = 0)::int as no_item

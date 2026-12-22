@@ -278,7 +278,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
              select o.id, o.paid_at from orders o where o.store_id = $1 and o.paid_on between $2::date and $3::date
            ), ${COST_RANGES}, per_order as (
              select o.id,
-                    (select i0.product_id from order_items i0 where i0.order_id = o.id order by i0.external_line limit 1) as product_id,
+                    (array_agg(i.product_id order by i.external_line))[1] as product_id,
                     coalesce(sum(i.qty * ${ROW_COST}) filter (where ${ROW_COST} is not null), 0)::int8 as cost,
                     (count(*) filter (where i.id is not null and ${ROW_COST} is null))::int as missing
                from ord o
@@ -320,8 +320,13 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
             )
           : rows<{ product_id: string | null; n: number; gross: string }>(
           db(),
-          `select ${FIRST("o.id")} as product_id, count(*)::int as n, coalesce(sum(o.goods_net), 0)::int8 as gross
-             from orders o where o.store_id = $1 and o.paid_on between $2::date and $3::date group by 1`,
+          // Satu join + group by per order, bukan FIRST() per baris order (100 ribu subplan pada 100 ribu order).
+          `select product_id, count(*)::int as n, coalesce(sum(goods_net), 0)::int8 as gross
+             from (select (array_agg(i.product_id order by i.external_line))[1] as product_id, o.goods_net
+                     from orders o left join order_items i on i.order_id = o.id
+                    where o.store_id = $1 and o.paid_on between $2::date and $3::date
+                    group by o.id) po
+            group by 1`,
           [store, from, to],
         ),
         rows<{ product_id: string | null; n: number; amount: string; rev: string }>(
