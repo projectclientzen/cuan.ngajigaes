@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { aturSandi, impor } from "../../scripts/aktivasi/jalankan";
 import { migrate } from "../../scripts/lib/migrate";
 import { effectivePermissions, type Role } from "../../src/domain/permissions";
+import { keputusanIklanSchema } from "../../src/domain/saran";
 import { storeRoles } from "../../src/server/auth-grants";
 import { isRestricted, buildStoreGrants } from "../../src/server/auth-grants";
 import { loadAccess } from "../../src/server/auth-session";
@@ -88,6 +89,8 @@ describe("aktivasi:impor", () => {
     expect((await one<{ n: string }>(c, "select count(*) n from bundle_lines")).n).toBe("2");
     const set = await c.query("select key, value, decision from ops_settings order by key");
     expect(set.rows.map((r) => [r.key, r.decision])).toEqual([["aktivasi.keputusan", "decided"], ["alerts.config", "decided"], ["retention.policy", "decided"]]);
+    // Bentuk yang ditulis terbaca utuh oleh mesin saran (tidak ada butir yang gugur ke bawaan).
+    expect(keputusanIklanSchema.parse(set.rows[0].value)).toEqual({ "B1.6": 2, "B1.7": { kali_target_cpa: 2 }, "B1.8": { "EBOOK-CONTOH": 40000, "KELAS-CONTOH": "hitung_dari_margin" } });
     expect(set.rows[1].value).toMatchObject({ channel: "telegram", recipient_ref: "env:ALERT_CHAT_ID", token_ref: "env:ALERT_BOT_TOKEN" });
 
     const owner = (await one<{ id: string }>(c, "select id from users where login = 'pemilik-contoh'")).id;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cpaLimits, FIXTURE_PARAMS, matureWindows, parseSaranParams, PRD_PARAMS, suggest, SARAN_PRIORITY, type PeriodStat, type SaranInput, type SaranParams } from "@/domain/saran";
+import { cpaLimits, DEFAULT_TEST_CAPACITY, FIXTURE_PARAMS, keputusanIklanSchema, matureWindows, parseSaranParams, PRD_PARAMS, suggest, SARAN_PRIORITY, type PeriodStat, type SaranInput, type SaranParams } from "@/domain/saran";
 
 const NOW = Date.UTC(2026, 11, 15, 16, 59); // 15 Des 2026 23.59 WIB
 const P: SaranParams = { ...PRD_PARAMS, windowDays: 7, maturityLagDays: 7 };
@@ -223,5 +223,74 @@ describe("parameter dan versi aturan", () => {
     expect(parseSaranParams({ ...PRD_PARAMS, minPaid: 0 }).ok).toBe(false);
     expect(parseSaranParams({ ...PRD_PARAMS, windowDays: 400 }).ok).toBe(false);
     expect(parseSaranParams({ foo: 1 }).ok).toBe(false);
+  });
+});
+
+describe("keputusan pemilik B1.6–B1.8", () => {
+  const codes = (r: ReturnType<typeof suggest>) => r.reasons.map((x) => x.code);
+
+  it("tanpa keputusan: nilai bawaan PRD, tidak ada alasan keputusan", () => {
+    const r = suggest(base(), P);
+    expect(r.limits?.cpaTarget).toBe(50_000);
+    expect(codes(r).some((c) => c.startsWith("KEPUTUSAN_"))).toBe(false);
+  });
+
+  it("B1.8 target CPA mengganti hitungan margin dan mengubah saran", () => {
+    const r = suggest(base({ targetCpaDecided: 30_000 }), P);
+    expect(r.action).toBe("reduce"); // 40.000 dan 42.000 > 120% x 30.000
+    expect(r.limits).toMatchObject({ cpaLimit: 75_000, cpaTarget: 30_000, contributionPerOrder: 45_000 });
+    expect(r.reasons.at(-1)).toMatchObject({ code: "KEPUTUSAN_TARGET_CPA" });
+    expect(r.reasons.at(-1)!.text).toMatch(/Rp30\.000 dari keputusan pemilik B1\.8/);
+  });
+
+  it("B1.8 di atas batas margin dibatasi ke batas margin dan dijelaskan", () => {
+    const r = suggest(base({ targetCpaDecided: 90_000 }), P);
+    expect(r.limits?.cpaTarget).toBe(75_000);
+    expect(r.reasons.at(-1)!.text).toMatch(/Rp90\.000 dibatasi ke batas margin/);
+  });
+
+  const unpaid = (spend: number, o: Partial<SaranInput> = {}) => base({ current: stat({ range: w.current, spend, paid: 0, cpa: null, revenue: 0 }), ...o });
+
+  it("B1.7 rupiah: batas tetap menggantikan kelipatan target CPA", () => {
+    const fixed = { lossLimitDecided: { rupiah: 300_000 } };
+    expect(suggest(unpaid(150_000), P).action).toBe("loss_limit"); // bawaan 2 x 50.000
+    expect(suggest(unpaid(150_000, fixed), P).action).not.toBe("loss_limit");
+    const r = suggest(unpaid(300_000, fixed), P);
+    expect(r.action).toBe("loss_limit");
+    expect(r.summary).toMatch(/batas rugi per tes Rp300\.000/);
+    expect(r.reasons.at(-1)!.text).toMatch(/Rp300\.000 dari keputusan pemilik B1\.7/);
+  });
+
+  it("B1.7 kelipatan: berlaku lewat parameter dan disebut di alasan", () => {
+    const r = suggest(unpaid(150_000, { lossLimitDecided: { rupiah: null } }), { ...P, lossLimitMultiple: 3 });
+    expect(r.action).toBe("loss_limit");
+    expect(r.reasons.at(-1)!.text).toMatch(/3x target CPA dari keputusan pemilik B1\.7/);
+  });
+
+  const fatigue = (testSlots: SaranInput["testSlots"]) =>
+    suggest(
+      base({
+        current: stat({ range: w.current, cpa: 58_000, ctr: 1.5, frequency: 2 }),
+        previous: stat({ range: w.previous, cpa: 45_000, ctr: 2, frequency: 1.5 }),
+        testSlots,
+      }),
+      P,
+    );
+
+  it("B1.6 kapasitas penuh: materi pengganti menunggu satu tes selesai", () => {
+    const r = fatigue({ running: 2, limit: 2, decided: true });
+    expect(r.action).toBe("fatigue");
+    expect(r.reasons.find((x) => x.code === "KEPUTUSAN_KAPASITAS_TES")!.text).toMatch(/2\/2 terpakai \(keputusan pemilik B1\.6\)/);
+    expect(r.checks.join()).toMatch(/Kapasitas tes penuh/);
+  });
+
+  it("B1.6 belum diputuskan: usulan bawaan 2 dan masih ada ruang", () => {
+    const r = fatigue({ running: 1, limit: DEFAULT_TEST_CAPACITY, decided: false });
+    expect(r.reasons.find((x) => x.code === "KEPUTUSAN_KAPASITAS_TES")!.text).toMatch(/1\/2 terpakai \(usulan bawaan/);
+    expect(r.checks).toContain("Siapkan materi pengganti untuk diuji");
+  });
+
+  it("butir rusak diabaikan sendiri-sendiri", () => {
+    expect(keputusanIklanSchema.parse({ "B1.6": "dua", "B1.7": { rupiah: 5 }, "B1.8": [1], "B2.2": "x" })).toEqual({ "B1.6": undefined, "B1.7": { rupiah: 5 }, "B1.8": undefined });
   });
 });

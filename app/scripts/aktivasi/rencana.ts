@@ -5,6 +5,7 @@ import { z } from "zod";
 import { alertConfigSchema, PROPOSED_ALERT_CONFIG } from "../../src/domain/alerts";
 import { permissionsOf } from "../../src/domain/permissions";
 import { PROPOSED_RETENTION, retentionPolicySchema, RETENTION_KINDS } from "../../src/domain/retention";
+import { KEPUTUSAN_KEY } from "../../src/domain/saran";
 import { ALERT_SETTING_KEY } from "../../src/server/alerts/service";
 import { audit } from "../../src/server/audit";
 import type { AuthContext } from "../../src/server/auth";
@@ -17,10 +18,10 @@ import { RETENTION_SETTING_KEY } from "../../src/server/privacy/retention";
 import { createPgStore } from "../../src/server/produk/store-pg";
 import { konfigurasiAlarm, PERAN, peranDiToko, retensiDari, semuaPeran, type Keputusan } from "./skema";
 
-export const CATATAN_KEY = "aktivasi.keputusan";
 const ALASAN = "Impor keputusan aktivasi B1–B5";
-/** Butir yang disimpan sebagai catatan keputusan; aplikasi belum punya tempat yang memakainya. */
-export const HANYA_DICATAT = ["B1.6", "B1.7", "B1.8", "B2.2", "B2.3", "B3.4", "B3.5", "B3.6", "B3.7", "B5.2", "B5.6"] as const;
+/** Butir yang disimpan di ops_settings; hanya DIPAKAI (mesin saran iklan) yang mengubah perilaku aplikasi. */
+const DIPAKAI = ["B1.6", "B1.7", "B1.8"] as const;
+const HANYA_DICATAT = ["B2.2", "B2.3", "B3.4", "B3.5", "B3.6", "B3.7", "B5.2", "B5.6"] as const;
 
 export interface Perubahan {
   butir: string;
@@ -288,12 +289,12 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
   // ---------- butir yang hanya dicatat ----------
   // "usulan" disimpan sebagai angka usulan di formulir, supaya catatan tidak bergantung pada dokumen.
   const usulan: Record<string, unknown> = { "B1.6": 2, "B1.7": { kali_target_cpa: 2 } };
-  const dicatat = Object.fromEntries(HANYA_DICATAT.map((b) => [b, k[b] === "usulan" ? usulan[b] : k[b]]));
-  const lama = await setelan.get(CATATAN_KEY, z.record(z.string(), z.unknown()), {});
+  const dicatat = Object.fromEntries([...DIPAKAI, ...HANYA_DICATAT].map((b) => [b, k[b] === "usulan" ? usulan[b] : k[b]]));
+  const lama = await setelan.get(KEPUTUSAN_KEY, z.record(z.string(), z.unknown()), {});
   if (lama.decision !== "decided" || stabil(lama.value) !== stabil(dicatat)) {
-    tambah("catatan", `simpan keputusan ${HANYA_DICATAT.join(", ")}`, async () => {
-      await setelan.put(CATATAN_KEY, dicatat, await pelaku(), new Date());
-      await catat("ops_settings", CATATAN_KEY, "aktivasi.catatan", lama.decision === "decided" ? lama.value : null, dicatat);
+    tambah("catatan", `simpan keputusan ${[...DIPAKAI, ...HANYA_DICATAT].join(", ")}`, async () => {
+      await setelan.put(KEPUTUSAN_KEY, dicatat, await pelaku(), new Date());
+      await catat("ops_settings", KEPUTUSAN_KEY, "aktivasi.catatan", lama.decision === "decided" ? lama.value : null, dicatat);
     });
   }
   catatan.push(`Hanya dicatat, belum mengubah perilaku aplikasi: ${HANYA_DICATAT.join(", ")}.`);

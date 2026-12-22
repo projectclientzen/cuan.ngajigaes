@@ -6,7 +6,9 @@ import { createDatabase, dropDatabase } from "../../scripts/lib/admin";
 import { migrate } from "../../scripts/lib/migrate";
 import { seedTestData, SEED_USERS } from "../../scripts/lib/seed";
 import { withDatabase } from "../../src/server/db/url";
+import { KEPUTUSAN_KEY } from "../../src/domain/saran";
 import { loginWithPassword } from "../../src/server/auth-login";
+import { pgSettings } from "../../src/server/ops/settings";
 import type { AdDetailResponse, DecisionResponse } from "../../src/types/api";
 import type { SuggestionsResponse } from "../../src/types/saran";
 import { fakeSession, get, MFA_KEY, newPool, send, useTestMode } from "./auth-helpers";
@@ -111,6 +113,40 @@ describe("saran dari data PostgreSQL", () => {
     const res = await r.suggestions(get("/ads/suggestions"));
     expect(res.status).toBe(403);
     expect(await res.text()).not.toMatch(/cpa_limit|spent|saran-v1/);
+  });
+});
+
+describe("keputusan pemilik B1.6–B1.8 di ops_settings", () => {
+  it("mengubah batas, versi aturan dan alasan saran; tanpa keputusan kembali ke bawaan", async () => {
+    const r = await routes();
+    await loginAs(OWNER);
+    const before = await suggestionsOf(r);
+    const a4 = before.suggestions.find((x) => x.ad_id === "AD-004")!;
+    expect(a4.action).toBe("fatigue");
+    expect(a4.reasons.find((x) => x.code === "KEPUTUSAN_KAPASITAS_TES")!.text).toMatch(/usulan bawaan/);
+    const sku = (await pool.query<{ sku: string }>(`select sku from products where name = $1 and sku like 'SIM-STORE-DEMO-%'`, [a4.product_name])).rows[0]!.sku;
+    const owner = (await pool.query<{ id: string }>("select id from users where login = $1", [OWNER])).rows[0]!.id;
+    await pgSettings(pool).put(KEPUTUSAN_KEY, { "B1.6": 1, "B1.7": { rupiah: 1_000_000 }, "B1.8": { [sku]: 12_345 } }, owner, new Date());
+    try {
+      const after = await suggestionsOf(r);
+      expect(after.rule.version).toBe(`${before.rule.version}+k1`);
+      expect(after.rule.simulated).toBe(true);
+      const b4 = after.suggestions.find((x) => x.ad_id === "AD-004")!;
+      expect(b4.rule_version).toBe(after.rule.version);
+      expect(b4.limits?.cpa_target).toBe("12345");
+      expect(b4.reasons.map((x) => x.code)).toEqual(expect.arrayContaining(["KEPUTUSAN_TARGET_CPA", "KEPUTUSAN_BATAS_RUGI"]));
+      // AD-006 (belanja Rp365.000 tanpa paid) belum mencapai batas rugi Rp1.000.000.
+      expect(after.suggestions.find((x) => x.ad_id === "AD-006")!.action).not.toBe("loss_limit");
+    } finally {
+      await pool.query("delete from ops_settings where key = $1", [KEPUTUSAN_KEY]);
+    }
+    // Hanya B1.6: saran fatigue menghitung tes yang sedang berjalan.
+    await pgSettings(pool).put(KEPUTUSAN_KEY, { "B1.6": 1 }, owner, new Date());
+    const cap = (await suggestionsOf(r)).suggestions.find((x) => x.ad_id === "AD-004")!;
+    expect(cap.reasons.find((x) => x.code === "KEPUTUSAN_KAPASITAS_TES")!.text).toMatch(/[1-9]\d*\/1 terpakai \(keputusan pemilik B1\.6\)/);
+    expect(cap.checks.join()).toMatch(/Kapasitas tes penuh/);
+    await pool.query("delete from ops_settings where key = $1", [KEPUTUSAN_KEY]);
+    expect((await suggestionsOf(r)).rule.version).toBe(before.rule.version);
   });
 });
 

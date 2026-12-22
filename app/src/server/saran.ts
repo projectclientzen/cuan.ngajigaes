@@ -6,7 +6,10 @@ import { dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange } from "@
 import { netProductEconomy } from "@/domain/produk-ekonomi";
 import { paidDays } from "@/domain/order-index";
 import {
+  DEFAULT_TEST_CAPACITY,
   FIXTURE_PARAMS,
+  KEPUTUSAN_KEY,
+  keputusanIklanSchema,
   matureWindows,
   parseSaranParams,
   PRD_PARAMS,
@@ -28,6 +31,7 @@ import { getEnv } from "./env";
 import { getFinanceSource, type ProductCostFacts } from "./finance/source";
 import { metaHold } from "./meta-hold";
 import { currentMonth } from "./month";
+import { memorySettings, pgSettings } from "./ops/settings";
 import { getPlanStore } from "./plans";
 import { getProdukStore } from "./produk/store";
 import { getRepository } from "./repo";
@@ -111,7 +115,7 @@ export function ruleInfo(r: LoadedRule): SuggestionRuleInfo {
     increase_cpa_ratio: p.increaseCpaRatio,
     step_pct: { increase: p.increaseStepPct, reduce: p.reduceStepPct },
     cooldown_hours: p.cooldownHours,
-    simulated: p === FIXTURE_PARAMS || p.version.endsWith("simulasi") || getEnv().simulation,
+    simulated: p.version.includes("simulasi") || getEnv().simulation,
   };
 }
 
@@ -172,8 +176,17 @@ const mapPeriod = (s: PeriodStat | null): SuggestionPeriod | null =>
 
 /** Hitung saran semua iklan toko untuk hari evaluasi saat ini. Pemanggil memutuskan siapa yang boleh melihat hasilnya. */
 export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: DemoState): Promise<SuggestionRun> {
-  const rule = await loadSaranRule(ctx);
-  const p = rule.params;
+  const stored = await loadSaranRule(ctx);
+  // Keputusan pemilik (B1.6–B1.8) berlaku untuk semua toko dan menimpa parameter; revisinya ikut versi aturan.
+  const kept = await (ctx.storeUuid ? pgSettings(getPool()) : memorySettings()).get(KEPUTUSAN_KEY, keputusanIklanSchema, {});
+  const owner = kept.decision === "decided" ? kept.value : {};
+  const b17 = owner["B1.7"];
+  const used = owner["B1.6"] !== undefined || b17 !== undefined || owner["B1.8"] !== undefined;
+  const p: SaranParams = used
+    ? { ...stored.params, version: `${stored.params.version}+k${kept.revision}`, lossLimitMultiple: b17 && "kali_target_cpa" in b17 ? b17.kali_target_cpa : stored.params.lossLimitMultiple }
+    : stored.params;
+  const rule: LoadedRule = { ...stored, params: p };
+  const lossLimitDecided = b17 ? { rupiah: "rupiah" in b17 ? b17.rupiah : null } : null;
   const now = getClock().now();
   const asOfDay = asOfDayOf(now);
   const win = matureWindows(asOfDay, p);
@@ -185,7 +198,8 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
   const month = currentMonth(now);
   const monthStartDay = dateToDay(month.start);
 
-  const [curPeriod, prevPeriod, costs, econ, plan, applied, metas] = await Promise.all([
+  const hasCatalog = !!ctx.storeUuid || getEnv().mode === "demo";
+  const [curPeriod, prevPeriod, costs, econ, plan, applied, metas, experiments] = await Promise.all([
     curOk ? repo.getPeriodMetrics(ctx.storeId, "ad", dayToDate(win.current.from), dayToDate(win.current.to)) : null,
     prevOk ? repo.getPeriodMetrics(ctx.storeId, "ad", dayToDate(win.previous.from), dayToDate(win.previous.to)) : null,
     curOk ? getFinanceSource().productCosts(ctx, dayToDate(win.current.from), dayToDate(win.current.to)) : null,
@@ -193,8 +207,10 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
     getPlanStore(ctx).history(ctx, month.id).then((h) => h[0] ?? null),
     getDecisionStore(ctx).appliedAt(ctx),
     // Sesi simulasi tanpa UUID toko (tes yang memanggil builder langsung) tidak punya katalog PostgreSQL: PIC dikosongkan.
-    ctx.storeUuid || getEnv().mode === "demo" ? getProdukStore().listProducts(ref) : Promise.resolve([]),
+    hasCatalog ? getProdukStore().listProducts(ref) : Promise.resolve([]),
+    hasCatalog ? getProdukStore().listExperiments(ref) : Promise.resolve([]),
   ]);
+  const testSlots = { running: experiments.filter((e) => e.status === "running").length, limit: owner["B1.6"] ?? DEFAULT_TEST_CAPACITY, decided: owner["B1.6"] !== undefined };
 
   // PIC = pemilik produk iklan. Hanya nama pengguna dengan akses toko yang ditampilkan.
   const ownerIds = [...new Set(metas.map((m) => m.ownerId).filter((x): x is string => !!x))];
@@ -270,6 +286,8 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
     const cur = curOk ? toStat(adPeriodStats(ad.id, ds.orders, ds.insights, win.current), win.current, freqOf(ad, win.current, curPeriod, true)) : null;
     const prev = prevOk ? toStat(adPeriodStats(ad.id, ds.orders, ds.insights, win.previous), win.previous, freqOf(ad, win.previous, prevPeriod, false)) : null;
     const eco = economyOf(ad.product);
+    const sku = metas.find((m) => m.index === ad.product)?.sku;
+    const decidedCpa = sku === undefined ? undefined : owner["B1.8"]?.[sku];
     const result = suggest(
       {
         adId: adLabel,
@@ -286,6 +304,9 @@ export async function computeSuggestions(ctx: AuthContext, ds: Dataset, st: Demo
         attributionAmbiguous: ambiguous.has(ad.id),
         fatigueHeld: hold.fatigueHeld || (cur?.frequency ?? null) === null || (prev?.frequency ?? null) === null,
         lastAppliedAtMs: applied.get(adLabel) ?? null,
+        targetCpaDecided: typeof decidedCpa === "number" ? decidedCpa : null,
+        lossLimitDecided,
+        testSlots,
       },
       p,
     );

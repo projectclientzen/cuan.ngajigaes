@@ -111,6 +111,22 @@ export function parseSaranParams(raw: unknown): { ok: true; value: SaranParams }
 }
 
 // ---------------------------------------------------------------------------------------------
+// Keputusan pemilik B1.6–B1.8 (ops_settings `aktivasi.keputusan`, ditulis alat impor aktivasi)
+// ---------------------------------------------------------------------------------------------
+
+export const KEPUTUSAN_KEY = "aktivasi.keputusan";
+/** Usulan formulir B1.6; dipakai sampai pemilik memutuskan. */
+export const DEFAULT_TEST_CAPACITY = 2;
+
+// Butir yang rusak diabaikan sendiri-sendiri (kembali ke bawaan), tanpa menggugurkan butir lain.
+export const keputusanIklanSchema = z.object({
+  "B1.6": z.number().int().min(1).optional().catch(undefined),
+  "B1.7": z.union([z.object({ kali_target_cpa: z.number().int().min(1) }), z.object({ rupiah: z.number().int().min(1) })]).optional().catch(undefined),
+  "B1.8": z.record(z.string(), z.union([z.number().int().min(1), z.literal("hitung_dari_margin")])).optional().catch(undefined),
+});
+export type KeputusanIklan = z.infer<typeof keputusanIklanSchema>;
+
+// ---------------------------------------------------------------------------------------------
 // Masukan
 // ---------------------------------------------------------------------------------------------
 
@@ -157,6 +173,12 @@ export interface SaranInput {
   fatigueHeld: boolean;
   /** Perubahan platform terakhir yang sudah dilaksanakan manual (dicatat pada keputusan). */
   lastAppliedAtMs: number | null;
+  /** B1.8: target CPA produk yang diputuskan pemilik (rupiah); kosong = dihitung dari margin. */
+  targetCpaDecided?: number | null;
+  /** B1.7: batas rugi per tes sudah diputuskan. Kelipatannya ada di params; `rupiah` = batas angka tetap. */
+  lossLimitDecided?: { rupiah: number | null } | null;
+  /** B1.6: tes yang sedang berjalan dibanding kapasitas. */
+  testSlots?: { running: number; limit: number; decided: boolean } | null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -234,6 +256,13 @@ export function cpaLimits(e: Economics, contributionPerOrder: number): SaranLimi
   };
 }
 
+/** Pakai target CPA keputusan pemilik; tidak pernah di atas batas CPA (di atasnya setiap order merugi). */
+function withTargetCpa(l: SaranLimits, netSales: number, decided: number): SaranLimits {
+  if (l.cpaLimit <= 0) return l;
+  const target = Math.min(decided, l.cpaLimit);
+  return { ...l, cpaTarget: target, roasTarget: round2(netSales / target), contributionPerOrder: l.cpaLimit - target };
+}
+
 /** Toleransi pembulatan floating point pada perbandingan ambang relatif. */
 const EPS = 1e-9;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -266,8 +295,22 @@ const dayPlus = (day: number, n: number): string => dayToDate(day + n);
 export function suggest(i: SaranInput, p: SaranParams): SaranResult {
   const cur = i.current;
   const prev = i.previous;
-  const limits = i.economics ? cpaLimits(i.economics, p.contributionPerOrder) : null;
+  const decidedTarget = i.targetCpaDecided ?? null;
+  let limits = i.economics ? cpaLimits(i.economics, p.contributionPerOrder) : null;
+  if (limits && decidedTarget !== null) limits = withTargetCpa(limits, i.economics!.netSalesPerOrder, decidedTarget);
   const alerts: SaranAlert[] = [];
+  // Keputusan pemilik yang ikut menentukan saran; ditambahkan di akhir alasan.
+  const decisions: SaranReason[] = [];
+  if (limits && limits.cpaLimit > 0 && decidedTarget !== null) {
+    decisions.push({
+      code: "KEPUTUSAN_TARGET_CPA",
+      text: `Target CPA ${rp(limits.cpaTarget!)} dari keputusan pemilik B1.8 (batas margin ${rp(limits.cpaLimit)})${decidedTarget > limits.cpaLimit ? `; angka keputusan ${rp(decidedTarget)} dibatasi ke batas margin` : ""}.`,
+    });
+  }
+  if (i.lossLimitDecided) {
+    const fixed = i.lossLimitDecided.rupiah;
+    decisions.push({ code: "KEPUTUSAN_BATAS_RUGI", text: `Batas rugi per tes ${fixed !== null ? rp(fixed) : `${p.lossLimitMultiple}x target CPA`} dari keputusan pemilik B1.7.` });
+  }
   const result = (action: SaranAction, summary: string, extra: Partial<SaranResult> = {}): SaranResult => ({
     action,
     priority: SARAN_PRIORITY[action],
@@ -286,6 +329,7 @@ export function suggest(i: SaranInput, p: SaranParams): SaranResult {
     ruleVersion: p.version,
     platformChange: false,
     ...extra,
+    ...(action === "data_hold" ? {} : { reasons: [...(extra.reasons ?? []), ...decisions] }),
   });
 
   // Peringatan pagu selalu dievaluasi lebih dulu dan tidak menunggu data matang.
@@ -325,12 +369,18 @@ export function suggest(i: SaranInput, p: SaranParams): SaranResult {
       code: "MARGIN_NOT_POSITIVE",
       text: `Penjualan bersih ${rp(e.netSalesPerOrder)} dikurangi HPP ${rp(e.hppPerOrder)} dan biaya variabel ${rp(e.variablePerOrder)} tidak menyisakan margin. Tahan scale sampai harga atau biaya diperbaiki.`,
     });
-  } else if (c.paid === 0 && c.spend >= p.lossLimitMultiple * target) {
-    alerts.push({
-      action: "loss_limit",
-      code: "LOSS_LIMIT",
-      text: `Belanja matang ${rp(c.spend)} sudah ${f1(c.spend / target)}x target CPA ${rp(target)} tanpa order lunas teratribusi (batas ${p.lossLimitMultiple}x).`,
-    });
+  } else {
+    const fixed = i.lossLimitDecided?.rupiah ?? null;
+    if (c.paid === 0 && c.spend >= (fixed ?? p.lossLimitMultiple * target)) {
+      alerts.push({
+        action: "loss_limit",
+        code: "LOSS_LIMIT",
+        text:
+          fixed !== null
+            ? `Belanja matang ${rp(c.spend)} tanpa order lunas teratribusi sudah mencapai batas rugi per tes ${rp(fixed)}.`
+            : `Belanja matang ${rp(c.spend)} sudah ${f1(c.spend / target)}x target CPA ${rp(target)} tanpa order lunas teratribusi (batas ${p.lossLimitMultiple}x).`,
+      });
+    }
   }
   if (alerts.length > 0) {
     const first = alerts[0]!;
@@ -378,10 +428,15 @@ export function suggest(i: SaranInput, p: SaranParams): SaranResult {
       const aUp = c.cpa / prev.cpa - 1;
       if (fUp >= p.fatigueFreqUp - EPS && cDown >= p.fatigueCtrDown - EPS && aUp >= p.fatigueCpaUp - EPS) {
         const text = `Frekuensi naik ${pct(fUp)} (${f1(prev.frequency!)} ke ${f1(c.frequency!)}), CTR turun ${pct(cDown)} dan CPA naik ${pct(aUp)}. Ini hipotesis fatigue, bukan bukti pasti.`;
+        const slots = i.testSlots ?? null;
+        const full = !!slots && slots.running >= slots.limit;
+        const capacity: SaranReason[] = slots
+          ? [{ code: "KEPUTUSAN_KAPASITAS_TES", text: `Kapasitas tes bersamaan ${slots.running}/${slots.limit} terpakai (${slots.decided ? "keputusan pemilik B1.6" : "usulan bawaan, B1.6 belum diputuskan"}).` }]
+          : [];
         return result("fatigue", text, {
-          reasons: [{ code: "FATIGUE_SIGNALS", text }],
+          reasons: [{ code: "FATIGUE_SIGNALS", text }, ...capacity],
           neededEvidence: ["Pastikan materi dan audiens setara dengan periode sebelumnya"],
-          checks: ["Tahan kenaikan budget", "Tinjau penempatan dan audiens", "Siapkan materi pengganti untuk diuji"],
+          checks: ["Tahan kenaikan budget", "Tinjau penempatan dan audiens", full ? "Kapasitas tes penuh: selesaikan satu tes dulu, baru uji materi pengganti" : "Siapkan materi pengganti untuk diuji"],
         });
       }
     }
