@@ -1,0 +1,218 @@
+{
+  "tanggal": "2026-12-22T19:39:55.511Z",
+  "lingkungan": {
+    "node": "v22.24.0",
+    "cpu": 4,
+    "ram_gb": 15.7,
+    "db": "PostgreSQL lokal satu mesin dengan aplikasi",
+    "mode": "next start (build produksi), APP_MODE=test"
+  },
+  "data": {
+    "orders_toko": 100000,
+    "orders_total": 100040,
+    "credits": 61392
+  },
+  "sasaran_p95_ms": 3000,
+  "lulus": true,
+  "hasil": [
+    {
+      "skenario": "ringkasan, 1 pengguna (dasar)",
+      "pengguna": 1,
+      "permintaan": 30,
+      "durasi_dtk": 2,
+      "rps": 14.7,
+      "n": 30,
+      "errors": 0,
+      "p50": 66,
+      "p95": 85,
+      "p99": 114,
+      "max": 114,
+      "mean": 68,
+      "per_endpoint": {
+        "/api/v1/overview": {
+          "n": 30,
+          "errors": 0,
+          "p50": 66,
+          "p95": 85,
+          "p99": 114,
+          "max": 114,
+          "mean": 68
+        }
+      }
+    },
+    {
+      "skenario": "ringkasan",
+      "pengguna": 10,
+      "permintaan": 300,
+      "durasi_dtk": 6.2,
+      "rps": 48.4,
+      "n": 300,
+      "errors": 0,
+      "p50": 205,
+      "p95": 256,
+      "p99": 273,
+      "max": 300,
+      "mean": 202,
+      "per_endpoint": {
+        "/api/v1/overview": {
+          "n": 300,
+          "errors": 0,
+          "p50": 205,
+          "p95": 256,
+          "p99": 273,
+          "max": 300,
+          "mean": 202
+        }
+      }
+    },
+    {
+      "skenario": "campuran",
+      "pengguna": 10,
+      "permintaan": 300,
+      "durasi_dtk": 6.5,
+      "rps": 45.9,
+      "n": 300,
+      "errors": 0,
+      "p50": 209,
+      "p95": 309,
+      "p99": 336,
+      "max": 378,
+      "mean": 212,
+      "per_endpoint": {
+        "/api/v1/overview": {
+          "n": 60,
+          "errors": 0,
+          "p50": 220,
+          "p95": 290,
+          "p99": 315,
+          "max": 315,
+          "mean": 220
+        },
+        "/api/v1/ads/insights": {
+          "n": 60,
+          "errors": 0,
+          "p50": 228,
+          "p95": 316,
+          "p99": 364,
+          "max": 364,
+          "mean": 232
+        },
+        "/api/v1/orders": {
+          "n": 60,
+          "errors": 0,
+          "p50": 149,
+          "p95": 193,
+          "p99": 214,
+          "max": 214,
+          "mean": 150
+        },
+        "/api/v1/finance": {
+          "n": 60,
+          "errors": 0,
+          "p50": 248,
+          "p95": 316,
+          "p99": 378,
+          "max": 378,
+          "mean": 253
+        },
+        "/api/v1/ads/suggestions": {
+          "n": 60,
+          "errors": 0,
+          "p50": 197,
+          "p95": 265,
+          "p99": 290,
+          "max": 290,
+          "mean": 204
+        }
+      }
+    },
+    {
+      "skenario": "ringkasan + tulisan tiap 500 ms",
+      "pengguna": 10,
+      "permintaan": 300,
+      "durasi_dtk": 28.4,
+      "rps": 10.6,
+      "n": 300,
+      "errors": 0,
+      "p50": 874,
+      "p95": 1493,
+      "p99": 1689,
+      "max": 1691,
+      "mean": 938,
+      "per_endpoint": {
+        "/api/v1/overview": {
+          "n": 300,
+          "errors": 0,
+          "p50": 874,
+          "p95": 1493,
+          "p99": 1689,
+          "max": 1691,
+          "mean": 938
+        }
+      },
+      "tulisan": 57
+    },
+    {
+      "skenario": "campuran + tulisan tiap 500 ms",
+      "pengguna": 10,
+      "permintaan": 300,
+      "durasi_dtk": 37.9,
+      "rps": 7.9,
+      "n": 300,
+      "errors": 0,
+      "p50": 1212,
+      "p95": 1685,
+      "p99": 1984,
+      "max": 2066,
+      "mean": 1226,
+      "per_endpoint": {
+        "/api/v1/overview": {
+          "n": 60,
+          "errors": 0,
+          "p50": 1400,
+          "p95": 1855,
+          "p99": 1869,
+          "max": 1869,
+          "mean": 1384
+        },
+        "/api/v1/ads/insights": {
+          "n": 60,
+          "errors": 0,
+          "p50": 1208,
+          "p95": 1595,
+          "p99": 1779,
+          "max": 1779,
+          "mean": 1182
+        },
+        "/api/v1/orders": {
+          "n": 60,
+          "errors": 0,
+          "p50": 1060,
+          "p95": 1322,
+          "p99": 1595,
+          "max": 1595,
+          "mean": 1040
+        },
+        "/api/v1/finance": {
+          "n": 60,
+          "errors": 0,
+          "p50": 1319,
+          "p95": 1984,
+          "p99": 2066,
+          "max": 2066,
+          "mean": 1346
+        },
+        "/api/v1/ads/suggestions": {
+          "n": 60,
+          "errors": 0,
+          "p50": 1210,
+          "p95": 1582,
+          "p99": 1755,
+          "max": 1755,
+          "mean": 1176
+        }
+      },
+      "tulisan": 76
+    }
+  ]
+}

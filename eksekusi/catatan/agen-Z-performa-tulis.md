@@ -20,6 +20,15 @@ Kode lama = `main-g5fjx8` 1ce7404, kode baru = cabang ini (tahap 1 dan 2) sesuda
 
 Berkas mentah: `eksekusi/bukti-perf/ringkasan-100k-agenZ-{before,after}{1,2,3}.json`.
 
+A/B tahap 1 (ba72707) vs tahap 2, tulisan tiap 500 ms, 3 run berselang-seling (`ringkasan-100k-agenZ-ab-tahap{1,2}-{1,2,3}.json`), p95 ms:
+
+| Skenario | tahap 1 | tahap 2 |
+|---|---|---|
+| ringkasan | 1493, 1172, 1629 (median 1493) | 1587, 1541, 1519 (median 1541) |
+| campuran | 1685, 1719, 1880 (median 1719) | 1666, 1674, 1990 (median 1674) |
+
+Tidak ada beda yang terlihat: tahap 2 tidak mengubah p95 saat agregat berjalan normal. Selisih antar run sampai ±450 ms.
+
 Cara mengukur ulang (dari `app/`):
 
 ```
@@ -69,7 +78,7 @@ Dua kueri jalur mentah hanya jalan bila agregat tidak siap. Bila di VPS keduanya
 
 ## Batas yang tersisa
 
-- Target p95 ≤ 1.500 ms saat tulisan tiap 0,5 dtk: `/overview` tercapai di 3 run (1.000–1.392 ms). Campuran 5 endpoint belum konsisten (1.495–1.681 ms).
+- Target p95 ≤ 1.500 ms saat tulisan tiap 0,5 dtk **belum andal**. `/overview`: 9 run dengan kode cabang ini dan tahap 1 di sesi ini berkisar 1.172–1.746 ms, median di sekitar 1.500. Campuran 5 endpoint: 1.660–1.990 ms, di atas target.
 - Tulisan tiap 0,1 dtk: p95 ±2 dtk, di atas target.
 - Yang diukur hanya ubah status order lewat SQL. Order baru dari webhook melewati jalur muat penuh yang sama, tetapi tidak diukur di bawah beban.
 - Setiap perubahan masih memuat 100.000 order. Bila target tulisan lebih rapat diperlukan: muat hanya order yang berubah (perlu catatan perubahan lewat trigger, migrasi 1070). Tidak dikerjakan karena menambah jalur yang bisa membuat angka basi.
