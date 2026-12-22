@@ -68,6 +68,8 @@ export interface RingkasanKatalog {
   tidak_cocok: number;
   /** Dilewati: produknya sudah dipetakan ke varian lain di toko ini. */
   bentrok: number;
+  /** Nama produk yang akan/sudah ditambah, diubah atau ditandai hilang (dipakai keluaran skrip). */
+  rincian?: { baru: string[]; berubah: string[]; hilang: string[] };
 }
 
 export interface UnmappedSummary {
