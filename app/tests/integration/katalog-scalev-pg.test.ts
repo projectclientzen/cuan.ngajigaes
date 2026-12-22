@@ -1,12 +1,14 @@
 // Sinkron katalog Scalev ke PostgreSQL: produk baru draft, idempoten, data internal tidak ditimpa, varian hilang
 // ditandai, dry-run dan kegagalan tidak menulis, koneksi live lewat fetch tiruan, dan impor YAML tidak menggandakan.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { impor } from "../../scripts/aktivasi/jalankan";
 import { migrate } from "../../scripts/lib/migrate";
-import { sinkronSemuaToko, sinkronToko, type TokoKatalog } from "../../src/server/scalev/catalog-sync";
+import { katalogSintetis } from "../../src/server/scalev/catalog";
+import { rencanaNyata, sinkronSemuaToko, sinkronToko, type TokoKatalog } from "../../src/server/scalev/catalog-sync";
 import { PgWoowaStore } from "../../src/server/woowa/pg";
 import { scheduleCatalogJob } from "../../workers/scalev";
 import { connect, one, tempDatabase } from "./helpers";
@@ -64,7 +66,7 @@ describe("sinkron katalog", () => {
     const sebelum = await jumlah();
     delete process.env.NG_KATALOG_FIXTURE;
     try {
-      await expect(sinkronToko(ctx.pool, toko, { env: TEST, terapkan: true })).rejects.toThrow("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip.");
+      await expect(sinkronToko(ctx.pool, toko, { env: TEST, terapkan: true })).rejects.toThrow("Penerapan katalog hanya di APP_MODE=live. Untuk melihat katalog Scalev nyata di staging: npm run katalog:scalev -- --sumber=scalev (baca saja)");
       expect((await sinkronSemuaToko(ctx.pool, { env: TEST, terapkan: true })).hasil).toEqual([]);
       expect(await sinkronToko(ctx.pool, toko, { env: TEST, terapkan: false })).toMatchObject({ disimpan: false, baru: 4 });
       expect(await jumlah()).toEqual(sebelum);
@@ -95,6 +97,43 @@ describe("sinkron katalog", () => {
     const sebelum = await jumlah();
     expect(await sinkronToko(ctx.pool, tokoB, { env: TEST, terapkan: true })).toMatchObject({ baru: 4 });
     expect((await jumlah()).p).toBe(sebelum.p);
+  });
+
+  it("--sumber=scalev: rencana dari katalog nyata (klien tiruan) dengan kecocokan varian order, tanpa menulis", async () => {
+    const dipanggil: (string | null)[] = [];
+    const client = {
+      listProducts: async (a: { storeId: string | null }) => {
+        dipanggil.push(a.storeId);
+        return { data: [item("SIM-V1", "Adab Harian Nyata", 59000), item("900", "Produk Baru", 10000)], next_cursor: null };
+      },
+      getProduct: async () => null,
+    };
+    const sebelum = await jumlah();
+    const r = await rencanaNyata(ctx.pool, client, { env: TEST, kode: "store-demo" });
+    expect(dipanggil).toEqual(["sim-store-demo"]);
+    expect(r.galat).toEqual([]);
+    expect(r.hasil[0]).toMatchObject({
+      simulasi: false, disimpan: false, baru: 1, berubah: 1, hilang: 3, filter_toko: "sim-store-demo",
+      rincian: { baru: ["Produk Baru"], berubah: ["Adab Harian Nyata"] },
+    });
+    const varianOrder = (await q<{ v: string }>("select distinct external_variant_id as v from order_items where store_id = $1", [toko.id])).map((x) => x.v);
+    expect(r.hasil[0]!.varian_order).toEqual({ total: varianOrder.length, cocok: varianOrder.filter((v) => v === "SIM-V1" || v === "900").length });
+    expect(r.hasil[0]!.varian_order.cocok).toBeGreaterThan(0);
+    expect(await jumlah()).toEqual(sebelum);
+    // Katalog nyata tidak bisa diterapkan di luar live, juga dengan flag fixture.
+    await expect(sinkronToko(ctx.pool, toko, { env: TEST, terapkan: true, katalog: await katalogSintetis() })).rejects.toThrow(/hanya di APP_MODE=live/);
+    await expect(rencanaNyata(ctx.pool, client, { env: TEST, storeId: "9" })).rejects.toThrow(/--toko/);
+    expect((await rencanaNyata(ctx.pool, { ...client, listProducts: async () => ({ data: [], next_cursor: null }) }, { env: TEST, kode: "store-demo" })).galat[0]!.pesan).toMatch(/kosong/);
+  });
+
+  it("skrip: tanpa token galat jelas, --terapkan ditolak bersama --sumber, dry-run biasa berlabel sintetis", () => {
+    const skrip = (...args: string[]) =>
+      spawnSync("node_modules/.bin/tsx", ["scripts/katalog-scalev.ts", ...args], { env: { ...process.env, APP_MODE: "test", DATABASE_URL: ctx.url, SCALEV_API_KEY: "" }, encoding: "utf8" });
+    const tanpaToken = skrip("--sumber=scalev");
+    expect(tanpaToken.status).toBe(1);
+    expect(tanpaToken.stderr).toContain("SCALEV_API_KEY belum ada");
+    expect(skrip("--sumber=scalev", "--terapkan").stderr).toContain("tanpa --terapkan");
+    expect(skrip("--toko", "store-demo").stdout).toContain("katalog SINTETIS, bukan data Scalev");
   });
 
   it("live: nama dan harga diperbarui, data internal tidak ditimpa, varian hilang hanya ditandai", async () => {
