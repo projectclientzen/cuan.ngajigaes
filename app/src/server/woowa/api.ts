@@ -13,7 +13,7 @@ import {
   stopSchema, templateOptions, updateDraft, updateSchema, type Svc,
 } from "./broadcasts";
 import { checkMessageStatus, dispatchDue, reconcileUnknown } from "./controller";
-import { selectTransport } from "./index";
+import { selectTransport, woowaSendUnlocked } from "./index";
 import { setSwitch, switchStatus, testSend, unavailableReason, type switchSchema, type SwitchDeps, type testSchema } from "./live-switch";
 import type { Broadcast } from "./model";
 import { policyDto, policySchema, savePolicy } from "./settings";
@@ -271,9 +271,9 @@ const demoBlocked = () => new CrmError(409, "LIVE_ONLY", "Kirim nyata hanya ters
 
 export async function liveStatus(ctx: AuthContext) {
   const d = await switchDeps(ctx);
-  if (!d) return { available: false, reason: demoBlocked().message, on: [] as string[], tested: [] as string[] };
+  if (!d) return { available: false, unlocked: false, reason: demoBlocked().message, on: [] as string[], tested: [] as string[] };
   const reason = unavailableReason(d.env, d.transport);
-  return { available: reason === null, reason: reason?.message ?? null, ...(await switchStatus(d.pool, d.storeUuid)) };
+  return { available: reason === null, unlocked: woowaSendUnlocked(d.env), reason: reason?.message ?? null, ...(await switchStatus(d.pool, d.storeUuid)) };
 }
 
 export async function putSwitch(ctx: AuthContext, input: z.output<typeof switchSchema>) {

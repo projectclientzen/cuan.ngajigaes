@@ -247,10 +247,16 @@ Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor int
 4. Migrasi (`npm run db:migrate`, termasuk 1030), mulai ulang web dan worker. Flag kirim masih `false`.
 5. **Pasang webhook** di WooWa: `POST https://notifapi.com/webhook` dengan header `x-output: standard_json` dan body `{"key":"<kunci>","action":"set","url":"https://<subdomain>/api/webhooks/woowa/<token>"}`. Jalankan dari server, jangan tempel kunci di chat atau riwayat bersama.
 6. **Uji masuk.** Kirim pesan dari satu nomor internal yang ada sebagai kontak di toko `WOOWA_WEBHOOK_STORE`: harus muncul tugas "Balas pelanggan". Kirim `STOP`: nomor terblokir. Simpan contoh payload tersamar dan jalankan `npm run woowa:cek-kontrak`.
-7. **Uji keluar, satu nomor internal dulu.** Hanya bisa di `APP_MODE=live`; staging (`APP_MODE=test`) hanya bisa menguji webhook masuk. Selesaikan dulu soal pesan `unknown` (kontrak §5, "Risiko yang diterima"). Set `CONNECTORS_ENABLED=true` dan `WOOWA_SEND_ENABLED=true`, mulai ulang. Buat broadcast mode **Uji internal** dengan daftar nomor internal saja. Perhatikan: `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi (Scalev, Meta).
+7. **Uji keluar, satu nomor internal dulu.** Hanya bisa di `APP_MODE=live`; staging (`APP_MODE=test`) hanya bisa menguji webhook masuk. Set `CONNECTORS_ENABLED=true` dan `WOOWA_SEND_ENABLED=true`, mulai ulang. Buat broadcast mode **Uji internal** dengan daftar nomor internal saja. Perhatikan: `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi (Scalev, Meta).
 8. Pemutus. **Henti darurat otomatis** (kunci/akun ditolak 3 kali atau perangkat terputus): alasan tampil di layar pesan; betulkan, lalu pemilik menjalankan pemulihan. Log `pemutus terbuka`: jeda 15 menit yang pulih sendiri, periksa batas kirim atau bentuk respons.
    Periksa status pesan: `Diterima penyedia` berarti `msg_id` dikenali. `Belum diketahui` berarti bentuk respons belum cocok: matikan `WOOWA_SEND_ENABLED`, jangan kirim ulang, sesuaikan `parse.ts`.
-9. Pesan alur/after-sales/pascapembelian tetap ditahan (`Pesan simulasi`) sampai pemilik memutuskan mengaktifkannya; itu perubahan kode terpisah.
+9. **Alur otomatis (bawaan mati).** Pesan alur, after-sales, Peta Produk dan pascabeli tetap `Pesan simulasi` sampai pemilik menyalakannya per alur:
+   1. Pengaturan, "Aturan kirim WhatsApp": isi **Nomor uji internal** dengan nomor milik tim yang sudah setuju. Jam akhir pesan layanan, batas 1/24 jam dan batas pengingat bawaannya sama dengan aturan lama; ubah hanya bila perlu. Pesan yang sudah ditahan memakai jadwal lamanya (perubahan berlaku pada penahanan berikutnya).
+   2. "Kirim nyata per alur": isi nomor uji, klik **Uji internal** pada satu alur, pastikan pesan `[UJI]` diterima. Uji hanya memakai template pertama alur itu.
+   3. Klik **Nyalakan** lalu konfirmasi. Hanya pesan yang dibuat sesudahnya yang nyata; antrean lama tetap simulasi.
+   4. Pantau 24 jam, baru alur berikutnya. **Matikan** mengembalikan antrean alur itu ke simulasi.
+   Saklar tetap menyala saat versi pipeline atau tema diganti: matikan dulu bila isi pesan versi baru belum diuji. Pesan bertautan (bayar, checkout, penawaran) masih diblokir `LINK_INVALID` sampai tautan Scalev terpasang.
+10. **Pesan belum pasti.** Broadcast, panel "Pesan belum pasti": cek WhatsApp pengirim, pilih terkirim (tulis buktinya) atau tidak terkirim. Saat memulihkan henti darurat, opsi "ditandai tidak pasti" membuka pengiriman tanpa memutuskan satu per satu; pesan itu tidak pernah dikirim ulang dan broadcast-nya tetap berstatus berjalan.
 
 **Rotasi token webhook:** token lama pindah ke `WOOWA_WEBHOOK_TOKEN_PREVIOUS`, isi token baru, mulai ulang web, set ulang URL (langkah 5), uji, kosongkan `*_PREVIOUS`, mulai ulang.
 
