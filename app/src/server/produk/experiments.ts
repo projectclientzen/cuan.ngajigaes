@@ -173,16 +173,20 @@ function materials(p: ProdukContext, e: ExperimentRecord): ExperimentMaterial[] 
   });
 }
 
+/** Pesan FUNDS memuat sisa dana tes seluruh toko: hanya untuk akun yang boleh melihat data iklan. */
+const planMessage = (ctx: AuthContext, r: { code: string; message: string }) =>
+  r.code === "FUNDS" && !ctxCan(ctx, "ads.read") ? "Dana tes tidak cukup untuk eksperimen ini." : r.message;
+
 /** Alasan tindakan yang normalnya tersedia sedang ditahan. Kunci: nama tindakan, atau conclude_pass. */
 function heldFor(p: ProdukContext, e: ExperimentRecord, meas: ExperimentMeasure): Record<string, string> {
   const held: Record<string, string> = {};
   const meta = p.metas.find((m) => m.index === e.productIndex);
   const others = p.experiments.filter((x) => x.code !== e.code && isOpen(x.status));
-  const base = { today: p.today, stage: stageOf(meta?.salesStatus ?? "inactive", meta?.readiness ?? "draft"), readiness: meta?.readiness ?? "draft", budget: p.budget, reservedByOthers: others.reduce((s, x) => s + x.spendCap, 0), metaStale: p.metaHeld, evidenceMet: meas.evidenceMet, actor: "", decisionId: "" } as const;
+  const base = { today: p.today, stage: stageOf(meta?.salesStatus ?? "inactive", meta?.readiness ?? "draft"), readiness: meta?.readiness ?? "draft", budget: p.budget, reservedByOthers: others.reduce((s, x) => s + x.spendCap, 0), metaStale: p.metaHeld, evidenceMet: ctxCan(p.ctx, "ads.read") && meas.evidenceMet, actor: "", decisionId: "" } as const;
   for (const a of possibleActions(e.status)) {
     if (a === "conclude" || a === "cancel") continue;
     const r = planExperimentAction(e, { ...base, action: a }, p.now);
-    if (!r.ok) held[a] = r.message;
+    if (!r.ok) held[a] = planMessage(p.ctx, r);
   }
   if (e.status === "draft") {
     const mine = new Set(e.materials.map((m) => m.adRef).filter((x): x is string => !!x));
@@ -191,7 +195,7 @@ function heldFor(p: ProdukContext, e: ExperimentRecord, meas: ExperimentMeasure)
   }
   if (isOpen(e.status)) {
     if (p.metaHeld) held.conclude_pass = "Data Meta tertunda. Kesimpulan lolos ditahan sampai sinkronisasi selesai.";
-    else if (!meas.evidenceMet) held.conclude_pass = "Bukti minimum belum terpenuhi. Pilih Bukti kurang atau tunggu data bertambah.";
+    else if (!base.evidenceMet) held.conclude_pass = "Bukti minimum belum terpenuhi. Pilih Bukti kurang atau tunggu data bertambah.";
   }
   return held;
 }
@@ -484,7 +488,7 @@ export async function postExperimentAction(ctx: AuthContext, code: string, actio
     },
     p.now,
   );
-  if (!plan.ok) return errorJson(plan.status, plan.code, plan.message);
+  if (!plan.ok) return errorJson(plan.status, plan.code, planMessage(ctx, plan));
   const saved = await p.store.saveExperiment(p.ref, plan.next, v.revision, { budget: p.budget, actor: { id: ctx.user.id, name: ctx.user.name } });
   if (!saved.ok) return failFrom(saved);
   const fresh = await loadProduk(ctx);
