@@ -10,6 +10,7 @@ import { appendOutbox } from "../db/outbox";
 import type { Pool } from "pg";
 import { getPool } from "../db/pool";
 import { maybeOne, pgCode, rows, toSafeInt, withTx, type Queryable } from "../db/tx";
+import { NAMA_PILIHAN } from "../scalev/picker";
 import type { CostRow, CostVersion, ExpenseRow, FinanceSource, FundsView, PayoutRow, ProductCostFacts, TopupRow } from "./source";
 import { ensureAggregates } from "./aggregate";
 import { COST_RANGES, JOIN_COST, ROW_COST } from "./sql";
@@ -441,8 +442,8 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
       const store = await storeOf(ctx, db());
       const prods = await rows<{ id: string; sku: string; name: string }>(
         db(),
-        `select p.id, p.sku, p.name from product_map pm join products p on p.id = pm.product_id where pm.store_id = $1
-          order by length(pm.external_variant_id), pm.external_variant_id`,
+        `select p.id, p.sku, ${NAMA_PILIHAN} as name from product_map m join products p on p.id = m.product_id where m.store_id = $1
+          order by length(m.external_variant_id), m.external_variant_id`,
         [store],
       );
       const vs = await versionsOf(db(), prods.map((p) => p.id));

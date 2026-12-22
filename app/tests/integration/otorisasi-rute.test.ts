@@ -112,6 +112,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "PATCH products/[id]": [A("products.write")],
   "POST products/export": [A("export.create")],
   "GET products/unmapped": [A("products.read")],
+  "POST products/sync": [A("settings.write")],
   "POST session": [A("publik")],
   "DELETE session": [A("publik")],
   "POST session/store": [A("sesi")],

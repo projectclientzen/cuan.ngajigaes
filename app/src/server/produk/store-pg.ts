@@ -41,12 +41,14 @@ interface ProductRowDb {
   checklist: Record<string, boolean>;
   owner_id: string | null;
   revision: number;
+  synced_at: Date | null;
+  missing_at: Date | null;
 }
 
 async function loadProducts(q: Queryable, storeUuid: string): Promise<{ metas: ProductMeta[]; uuidByIndex: Map<number, string>; indexByUuid: Map<string, number> }> {
   const list = await rows<ProductRowDb>(
     q,
-    `select p.id, p.sku, p.readiness, p.sales_status, p.checklist, p.owner_id, p.revision
+    `select p.id, p.sku, p.readiness, p.sales_status, p.checklist, p.owner_id, p.revision, pm.synced_at, pm.missing_at
        from product_map pm join products p on p.id = pm.product_id
       where pm.store_id = $1
       order by ${NATURAL("pm.external_variant_id")}`,
@@ -70,6 +72,8 @@ async function loadProducts(q: Queryable, storeUuid: string): Promise<{ metas: P
     checklist: p.checklist ?? {},
     ownerId: p.owner_id,
     revision: p.revision,
+    missingInScalev: p.missing_at !== null,
+    syncedAt: p.synced_at ? toWibIso(p.synced_at) : null,
     bundle: lines
       .filter((l) => l.bundle_id === p.id && indexByUuid.has(l.component_id))
       .map((l) => ({ componentIndex: indexByUuid.get(l.component_id)!, quantity: l.quantity })),

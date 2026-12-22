@@ -72,6 +72,7 @@ export async function getProducts(ctx: AuthContext, url: URL): Promise<Response>
     total_count: rows.length,
     unmapped: await unmappedSummary(p, period.value.range),
     recommendations: recommendations(p),
+    catalog_synced_at: p.metas.reduce<string | null>((max, m) => (m.syncedAt && (!max || m.syncedAt > max) ? m.syncedAt : max), null),
   };
   return json(body);
 }

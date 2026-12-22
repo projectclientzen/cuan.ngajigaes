@@ -4,6 +4,9 @@ import { rateClass } from "@/server/rate-limit";
 const cls = (method: string, path: string) => rateClass(method, new URL(`http://localhost${path}`));
 
 describe("rateClass", () => {
+  it("sinkron katalog Scalev memakai kelas impor", () => {
+    expect(cls("POST", "/api/v1/products/sync")).toBe("import");
+  });
   it.each([
     ["POST", "/api/v1/decisions", "mutation"],
     ["DELETE", "/api/v1/contacts/x/tags", "mutation"],

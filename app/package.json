@@ -36,7 +36,8 @@
     "ops:drill-fixture": "tsx scripts/ops-drill-fixture.ts",
     "aktivasi:cek": "tsx scripts/aktivasi/cli.ts cek",
     "aktivasi:impor": "tsx scripts/aktivasi/cli.ts impor",
-    "aktivasi:atur-sandi": "tsx scripts/aktivasi/cli.ts atur-sandi"
+    "aktivasi:atur-sandi": "tsx scripts/aktivasi/cli.ts atur-sandi",
+    "katalog:scalev": "tsx scripts/katalog-scalev.ts"
   },
   "dependencies": {
     "iron-session": "^9.1.1",

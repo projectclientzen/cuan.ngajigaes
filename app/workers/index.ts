@@ -7,7 +7,7 @@ import { closePool, getPool } from "../src/server/db/pool";
 import { claim, complete, fail, requeueStale } from "../src/server/db/jobs";
 import { safeErrorMessage } from "../src/server/scalev/errors";
 import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry";
-import "./scalev";
+import { scheduleCatalogJob } from "./scalev";
 import "./woowa";
 import { scheduleMetaJobs } from "./meta";
 import { scheduleOpsJobs, startHeartbeat } from "./ops";
@@ -73,6 +73,7 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
       if (Date.now() - lastOps >= 60_000) {
         lastOps = Date.now();
         await scheduleOpsJobs(getPool(), new Date()).catch((e) => console.error("[worker] jadwal operasi gagal:", safeErrorMessage(e)));
+        await scheduleCatalogJob(getPool(), new Date()).catch((e) => console.error("[worker] jadwal katalog gagal:", safeErrorMessage(e)));
       }
       const n = await tick(id, () => stop).catch((e) => {
         console.error("[worker] tick gagal:", safeErrorMessage(e));

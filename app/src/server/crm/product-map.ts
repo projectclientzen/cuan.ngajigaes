@@ -12,6 +12,7 @@ import { audit } from "@/server/audit";
 import type { AuthContext } from "@/server/auth";
 import { appendOutbox } from "@/server/db/outbox";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
+import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { destKeyOfContact } from "@/server/woowa/pg-outbound";
 import type { z } from "zod";
 import { CrmError, crmNow, db, parseId, requireStoreUuid } from "./common";
@@ -265,7 +266,8 @@ export async function recordReply(tx: Queryable, storeUuid: string, contactId: s
 async function storeProducts(q: Queryable, storeUuid: string): Promise<{ id: string; name: string; active: boolean }[]> {
   return rows(
     q,
-    "select distinct p.id, p.name, p.sales_status in ('active', 'testing') as active from products p join product_map m on m.product_id = p.id where m.store_id = $1 order by p.name",
+    `select p.id, ${NAMA_PILIHAN} as name, p.sales_status in ('active', 'testing') and m.missing_at is null as active
+       from products p join product_map m on m.product_id = p.id where m.store_id = $1 order by p.name`,
     [storeUuid],
   );
 }

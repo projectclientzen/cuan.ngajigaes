@@ -16,6 +16,7 @@ import { pgSettings } from "../../src/server/ops/settings";
 import { getPlanStore, type PlanBasis } from "../../src/server/plans";
 import { RETENTION_SETTING_KEY } from "../../src/server/privacy/retention";
 import { createPgStore } from "../../src/server/produk/store-pg";
+import { KUNCI_KATALOG } from "../../src/server/scalev/catalog-sync";
 import { konfigurasiAlarm, PERAN, peranDiToko, retensiDari, semuaPeran, type Keputusan } from "./skema";
 
 const ALASAN = "Impor keputusan aktivasi B1–B5";
@@ -42,7 +43,10 @@ const stabil = (v: unknown): string =>
 
 /** Harus dipanggil di dalam `dalamSatuTransaksi`. */
 export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolean): Promise<Hasil> {
-  if (terapkan) await tx.query("select pg_advisory_xact_lock(hashtext('ngajigaes:aktivasi'))");
+  if (terapkan) {
+    await tx.query("select pg_advisory_xact_lock(hashtext('ngajigaes:aktivasi'))");
+    await tx.query(KUNCI_KATALOG); // sinkron katalog Scalev tidak boleh berjalan di tengah impor
+  }
   const langkah: Langkah[] = [];
   const catatan: string[] = [];
   const tambah = (butir: string, teks: string, jalankan: () => Promise<void>) => langkah.push({ butir, teks, jalankan });
@@ -115,32 +119,74 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
   }
 
   // ---------- B3.1 SKU dan pemetaan ----------
+  // Produk hasil sinkron Scalev (SKU "SCV-<id varian>") dicocokkan lewat ID varian dan dipakai ulang, tidak digandakan.
+  const dipakai = new Set<string>();
   for (const p of k["B3.1"]) {
-    const ada = await maybeOne<{ id: string; name: string; price: string }>(tx, "select id, name, price::text from products where sku = $1", [p.sku]);
+    type Produk = { id: string; sku: string; name: string; price: string; sales_status: string };
+    const KOLOM = "pr.id, pr.sku, pr.name, pr.price::text, pr.sales_status";
+    let ada = await maybeOne<Produk>(tx, `select ${KOLOM} from products pr where pr.sku = $1`, [p.sku]);
+    let ambil = false;
+    for (const [code, varian] of ada ? [] : Object.entries(p.varian_scalev)) {
+      const r = await maybeOne<Produk>(tx, `select ${KOLOM} from product_map m join stores s on s.id = m.store_id join products pr on pr.id = m.product_id where s.code = $1 and m.external_variant_id = $2 and pr.sku = 'SCV-' || m.external_variant_id`, [code, varian]);
+      if (!r || dipakai.has(r.id)) continue;
+      ada = r;
+      ambil = true;
+      break;
+    }
+    if (ada) dipakai.add(ada.id);
+
     if (!ada) {
       tambah("B3.1", `buat produk ${p.sku} seharga ${rp(p.harga)}`, async () => {
         await tx.query("insert into products (sku, name, price, sales_status) values ($1, $2, $3, 'active')", [p.sku, p.nama, p.harga]);
         await catat("product", p.sku, "aktivasi.product.create", null, { price: p.harga });
       });
-    } else if (ada.name !== p.nama || toSafeInt(ada.price) !== p.harga) {
-      tambah("B3.1", `ubah produk ${p.sku}: harga ${rp(toSafeInt(ada.price))} → ${rp(p.harga)}`, async () => {
-        await tx.query("update products set name = $2, price = $3, revision = revision + 1 where id = $1", [ada.id, p.nama, p.harga]);
-        await catat("product", p.sku, "aktivasi.product.update", { price: toSafeInt(ada.price) }, { price: p.harga });
-      });
+    } else {
+      const { id, sku: lama, sales_status: status } = ada;
+      if (ambil) {
+        tambah("B3.1", `pakai produk hasil sinkron Scalev ${lama} sebagai ${p.sku}`, async () => {
+          await tx.query("update products set sku = $2, sales_status = case when sales_status = 'inactive' then 'active' else sales_status end, revision = revision + 1 where id = $1", [id, p.sku]);
+          await catat("product", p.sku, "aktivasi.product.adopt", { sku: lama, sales_status: status }, { sku: p.sku });
+        });
+      }
+      // Nama dan harga produk yang tersinkron mengikuti Scalev; berkas hanya mengisi harga bila Scalev tidak punya.
+      const scalev = await maybeOne<{ external_price: string | null }>(tx, "select external_price::text from product_map where product_id = $1 and source = 'scalev' order by created_at, id limit 1", [id]);
+      const nama = scalev ? ada.name : p.nama;
+      const harga = scalev?.external_price != null ? toSafeInt(ada.price) : p.harga;
+      if (scalev && (ada.name !== p.nama || toSafeInt(ada.price) !== p.harga)) catatan.push(`B3.1: ${p.sku} mengikuti nama/harga Scalev (${ada.name}, ${rp(toSafeInt(ada.price))}); nilai di berkas tidak dipakai.`);
+      if (ada.name !== nama || toSafeInt(ada.price) !== harga) {
+        const sebelum = toSafeInt(ada.price);
+        tambah("B3.1", `ubah produk ${p.sku}: harga ${rp(sebelum)} → ${rp(harga)}`, async () => {
+          await tx.query("update products set name = $2, price = $3, revision = revision + 1 where id = $1", [id, nama, harga]);
+          await catat("product", p.sku, "aktivasi.product.update", { price: sebelum }, { price: harga });
+        });
+      }
     }
+
     for (const [code, varian] of Object.entries(p.varian_scalev)) {
-      const map = await maybeOne<{ external_variant_id: string }>(
-        tx, "select m.external_variant_id from product_map m join stores s on s.id = m.store_id join products pr on pr.id = m.product_id where s.code = $1 and pr.sku = $2", [code, p.sku]);
+      const map = ada
+        ? await maybeOne<{ external_variant_id: string }>(tx, "select m.external_variant_id from product_map m join stores s on s.id = m.store_id where s.code = $1 and m.product_id = $2", [code, ada.id])
+        : null;
       if (map?.external_variant_id === varian) continue;
-      const pemakai = await maybeOne<{ sku: string }>(
-        tx, "select pr.sku from product_map m join stores s on s.id = m.store_id join products pr on pr.id = m.product_id where s.code = $1 and m.external_variant_id = $2", [code, varian]);
-      if (pemakai) throw new Error(`B3.1: ID varian untuk ${p.sku} di toko ${code} sudah dipakai SKU ${pemakai.sku}.`);
+      const pemakai = await maybeOne<{ id: string; sku: string }>(
+        tx, "select pr.id, pr.sku from product_map m join stores s on s.id = m.store_id join products pr on pr.id = m.product_id where s.code = $1 and m.external_variant_id = $2", [code, varian]);
+      if (pemakai && pemakai.id === ada?.id) continue;
+      const otomatis = pemakai?.sku === `SCV-${varian}`;
+      if (pemakai && !otomatis) throw new Error(`B3.1: ID varian untuk ${p.sku} di toko ${code} sudah dipakai SKU ${pemakai.sku}.`);
       tambah("B3.1", `${map ? "ganti" : "petakan"} varian Scalev ${p.sku} di toko ${code}`, async () => {
         const store = (await idToko(code))!;
         const prod = (await idProduk(p.sku))!;
+        // Varian masih dipegang produk otomatis: pindahkan pemetaan beserta data sinkronnya (ditolak basis data bila sudah dirujuk).
+        const pindah = otomatis
+          ? await maybeOne<{ source: string; synced_at: Date | null; item_type: string | null; jenis: string | null; external_product_id: string | null; external_ref: string | null; external_price: string | null }>(
+              tx, "delete from product_map where store_id = $1 and external_variant_id = $2 returning source, synced_at, item_type, jenis, external_product_id, external_ref, external_price::text", [store, varian])
+          : null;
         await tx.query(
-          "insert into product_map (store_id, product_id, external_variant_id) values ($1, $2, $3) on conflict (store_id, product_id) do update set external_variant_id = excluded.external_variant_id",
-          [store, prod, varian]);
+          `insert into product_map (store_id, product_id, external_variant_id, source, synced_at, item_type, jenis, external_product_id, external_ref, external_price)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           on conflict (store_id, product_id) do update set external_variant_id = excluded.external_variant_id, source = excluded.source, synced_at = excluded.synced_at, missing_at = null,
+             item_type = excluded.item_type, jenis = excluded.jenis, external_product_id = excluded.external_product_id, external_ref = excluded.external_ref, external_price = excluded.external_price`,
+          [store, prod, varian, pindah?.source ?? "manual", pindah?.synced_at ?? null, pindah?.item_type ?? null, pindah?.jenis ?? null, pindah?.external_product_id ?? null, pindah?.external_ref ?? null, pindah?.external_price ?? null]);
+        if (pindah) await tx.query("update order_items set product_id = $3 where store_id = $1 and external_variant_id = $2", [store, varian, prod]);
         await catat("product", p.sku, "aktivasi.product.map", map ? { variant: map.external_variant_id } : null, { variant: varian }, store);
       });
     }
