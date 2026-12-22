@@ -47,6 +47,27 @@ export interface ProductRow {
   contribution: Metric<Money>;
   owner: UserRef | null;
   revision: number;
+  /** Varian tidak ada lagi di katalog Scalev pada sinkron terakhir. */
+  missing_in_scalev: boolean;
+}
+
+/** Hasil satu kali sinkron katalog Scalev untuk satu toko. Hitungan per varian. */
+export interface RingkasanKatalog {
+  toko: string;
+  /** true = katalog sintetis (mode demo/test). */
+  simulasi: boolean;
+  disimpan: boolean;
+  varian: number;
+  baru: number;
+  berubah: number;
+  hilang: number;
+  tanpa_harga: number;
+  /** Varian bertipe fisik di Scalev; tetap diimpor, periksa bila tidak seharusnya ada. */
+  fisik: number;
+  /** Pemetaan manual yang ID variannya tidak ada di katalog. */
+  tidak_cocok: number;
+  /** Dilewati: produknya sudah dipetakan ke varian lain di toko ini. */
+  bentrok: number;
 }
 
 export interface UnmappedSummary {
@@ -70,6 +91,8 @@ export interface ProductListResponse extends Envelope {
   /** null = ringkasan tidak ditampilkan untuk cakupan akun ini (akun terbatas produk). */
   unmapped: UnmappedSummary | null;
   recommendations: { enabled: boolean; reasons: string[] };
+  /** Waktu sinkron katalog Scalev terakhir untuk toko; null = belum pernah. */
+  catalog_synced_at: string | null;
 }
 
 export interface ChecklistItem {

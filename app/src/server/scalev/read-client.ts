@@ -97,13 +97,29 @@ export class HttpScalevReadClient implements ScalevReadClient {
     this.f = o.fetchImpl ?? fetch;
   }
 
-  private async get(path: string, params: Record<string, string | number | undefined> = {}): Promise<unknown> {
+  /** `tries` > 1 mengulang hanya untuk 429 dan 5xx (hormati Retry-After, maks 5 detik per jeda). */
+  private async get(path: string, params: Record<string, string | number | undefined> = {}, tries = 1): Promise<unknown> {
     const u = new URL(path, this.o.baseUrl.endsWith("/") ? this.o.baseUrl : this.o.baseUrl + "/");
     for (const [k, v] of Object.entries(params)) if (v !== undefined) u.searchParams.set(k, String(v));
-    const r = await this.f(u, { headers: { Authorization: `Bearer ${this.o.apiKey}`, Accept: "application/json" }, redirect: "error" });
-    if (r.status === 404) return null;
-    if (!r.ok) throw new DetailUnavailableError(`API baca Scalev membalas ${r.status}.`);
-    return r.json();
+    for (let n = 1; ; n++) {
+      const r = await this.f(u, { headers: { Authorization: `Bearer ${this.o.apiKey}`, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(30_000) });
+      if (r.status === 404) return null;
+      if (r.ok) return r.json();
+      if (n >= tries || (r.status !== 429 && r.status < 500)) throw new DetailUnavailableError(`API baca Scalev membalas ${r.status}.`);
+      const after = r.headers.get("retry-after");
+      const wait = after !== null && /^\d+$/.test(after) ? Number(after) * 1000 : 500 * 2 ** (n - 1);
+      await new Promise((done) => setTimeout(done, Math.min(wait, 5000)));
+    }
+  }
+
+  /** Katalog (scope product:list). Badan dikembalikan mentah; pengurai toleran ada di catalog.ts. */
+  listProducts(q: { storeId: string | null; cursor: string | null; pageSize: number }): Promise<unknown> {
+    return this.get("products", { page_size: q.pageSize, next_cursor: q.cursor ?? undefined, store_id: q.storeId ?? undefined }, 4);
+  }
+
+  /** Detail produk berikut varian (scope product:read). */
+  getProduct(externalId: string): Promise<unknown> {
+    return this.get(`products/${encodeURIComponent(externalId)}`, {}, 4);
   }
 
   async listOrders(q: ListOrdersQuery) {
