@@ -110,6 +110,11 @@ export async function forgetTestNumbers(tx: Queryable, storeUuid: string, contac
   const ids = await rows<{ value_enc: string }>(tx, "select value_enc from identities where contact_id = $1 and kind = 'phone'", [contactId]);
   const own = new Set(ids.map((i) => normalizePhoneId(decryptValue(i.value_enc))).filter((n): n is string => n !== null));
   if (own.size === 0) return;
+  // Daftar uji per broadcast (R-39). Pemicu 1091 hanya mengizinkan pengurangan pada broadcast yang sudah dijadwalkan.
+  for (const b of await rows<{ id: string; internal_numbers: string[] }>(tx, "select id, internal_numbers from broadcasts where store_id = $1 and internal_numbers <> '{}' for update", [storeUuid])) {
+    const left = b.internal_numbers.filter((v) => !own.has(decryptValue(v) ?? ""));
+    if (left.length < b.internal_numbers.length) await tx.query("update broadcasts set internal_numbers = $2::text[] where id = $1", [b.id, left]);
+  }
   await tx.query("update woowa_flow_tests set provider_ref = null where store_id = $1 and dest_masked = any($2::text[])", [storeUuid, [...own].map((n) => maskPhone(n))]);
   const p = await maybeOne<{ config: { internalNumbers?: string[] } }>(tx, "select config from woowa_policy where store_id = $1 for update", [storeUuid]);
   const list = p?.config.internalNumbers ?? [];

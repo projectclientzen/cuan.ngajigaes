@@ -27,6 +27,24 @@ const verdict = (m: MessageMeta, f: SendFacts) => {
   return d.action === "send" ? "send" : `${d.action}:${d.code}`;
 };
 
+describe("R-35 antrean basi di penyimpanan memori", () => {
+  it("hanya broadcast nyata yang sudah jatuh tempo, dan dibatalkan", async () => {
+    const r = rig();
+    const now = r.store.now();
+    const old = new Date(now.getTime() - 16 * 60_000);
+    const base = { storeId: "s", sourceRef: "x", contactId: "c", destKey: "d", purpose: "promo" as const, mode: "production" as const, templateKey: "promo_umum", templateVersion: 1, holds: 0, expiresAt: null, context: {}, createdAt: old, updatedAt: old };
+    await r.store.insertMessages([
+      { ...base, source: "broadcast", broadcastId: "b", notBefore: old, dedupKey: "basi" },
+      { ...base, source: "broadcast", broadcastId: "b", notBefore: new Date(now.getTime() + 3_600_000), dedupKey: "nanti" },
+      { ...base, source: "flow", broadcastId: null, notBefore: old, dedupKey: "alur" },
+    ] as never, old);
+    const cutoff = new Date(now.getTime() - 15 * 60_000);
+    expect(await r.store.countStaleQueue(cutoff, now)).toBe(1);
+    expect(await r.store.dropStaleQueue(cutoff, now)).toBe(1);
+    expect(await r.store.countStaleQueue(cutoff, now)).toBe(0);
+  });
+});
+
 describe("B7 jam kirim per jenis pesan", () => {
   it("jenis pesan: hanya info dan pascabeli dari alur yang layanan; broadcast selalu promosi", () => {
     expect(kindOf("flow", "info")).toBe("layanan");

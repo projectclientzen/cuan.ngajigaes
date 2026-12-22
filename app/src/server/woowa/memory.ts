@@ -423,12 +423,17 @@ export class MemoryWoowaStore implements WoowaStore {
     }, now);
     return true;
   }
-  // Penyimpanan memori (demo) tidak punya saklar kirim nyata, jadi tidak ada antrean nyata yang ditahan (R-35).
-  async countStaleQueue(): Promise<number> {
-    return 0;
+  // Penyimpanan memori (demo) tidak punya saklar kirim nyata, jadi hanya broadcast nyata yang bisa basi (R-35).
+  private staleQueue(createdBefore: Date, now: Date): OutMessage[] {
+    return [...this.messages.values()].filter((m) => m.source === "broadcast" && m.status === "queued" && m.mode === "production" && m.createdAt < createdBefore && (m.notBefore <= now || m.holdCode !== null || m.attempts > 0));
   }
-  async dropStaleQueue(): Promise<number> {
-    return 0;
+  async countStaleQueue(createdBefore: Date, now: Date): Promise<number> {
+    return this.staleQueue(createdBefore, now).length;
+  }
+  async dropStaleQueue(createdBefore: Date, now: Date): Promise<number> {
+    const stale = this.staleQueue(createdBefore, now);
+    for (const m of stale) this.patch(m.id, { status: "cancelled", blockCode: "STALE_AFTER_HALT", holdCode: null }, now);
+    return stale.length;
   }
   async leaveUnknown(_by: string, staleBefore: Date, now: Date): Promise<number> {
     let n = 0;
