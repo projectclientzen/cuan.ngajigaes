@@ -13,7 +13,9 @@ import { mutate, MutationError } from "@/features/crm/mutate";
 import { conversionLabel, durationLabel, MapDiagram, numbersList, rungLabel } from "@/features/product-map/MapDiagram";
 import styles from "@/features/product-map/map.module.css";
 import { LoadError } from "@/features/ui";
+import { RealSendBadge } from "@/features/woowa/RealSendBadge";
 import type { MapIssueDto, MapListDto, RungDto, ThemeDto, VersionDto } from "@/types/product-map";
+import type { LiveStatusDto } from "@/types/woowa";
 
 interface EditRung {
   key: string;
@@ -59,6 +61,8 @@ export function MapView() {
   const [last, setLast] = useState<MapListDto | null>(null);
   if (data && data !== last) setLast(data);
   const list = data ?? last;
+
+  const live = useApi<LiveStatusDto>("/api/v1/woowa/live").data;
 
   const [themeId, setThemeId] = useState("");
   const [shown, setShown] = useState<"active" | "draft" | "">("");
@@ -163,6 +167,7 @@ export function MapView() {
                 <h2>{editing ? editing.name : theme.name}</h2>
                 <div className={crm.row}>
                   <StatusBadge tone={theme.status === "active" ? "green" : "gray"}>{THEME_STATUS_LABEL[theme.status]}</StatusBadge>
+                  <RealSendBadge flow={`theme:${theme.id}`} live={live} />
                   <small>
                     {editing ? "Mengedit draf" : version ? (side === "draft" ? `Draf v${version.version}` : `Versi aktif v${version.version}`) : "Belum ada versi"}
                     {!editing && version?.published_at ? ` · aktif sejak ${fmtDateTime(version.published_at)}` : ""}
