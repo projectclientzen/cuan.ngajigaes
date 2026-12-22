@@ -17,8 +17,13 @@ const shot = async (page: Page, name: string) => {
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
 const errors: string[] = [];
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
+  // Pelanggaran CSP (mis. zod memakai eval di browser) ikut dihitung sebagai galat halaman.
+  await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.error(`CSP ${e.violatedDirective} ${e.blockedURI}`)));
+  page.on("console", (m) => {
+    if (m.text().startsWith("CSP ")) errors.push(`${page.url()}: ${m.text()}`);
+  });
 });
 test.afterAll(async ({ browser, baseURL }) => {
   const page = await browser.newPage({ baseURL });
@@ -120,8 +125,13 @@ test("izin per peran", async ({ page }) => {
   await page.goto("/peta-produk");
   await expect(page.getByRole("button", { name: "Ubah draf" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Arsipkan" })).toHaveCount(0);
+  const activate = { data: { revision: 1, reason: "uji izin" } };
+  const anyId = "00000000-0000-4000-8000-000000000000";
+  expect((await page.request.post(`/api/v1/product-maps/${anyId}/activate`, activate)).status()).toBe(403);
 
   await loginAs(page, "Customer Service");
+  expect((await page.request.post("/api/v1/product-maps", { data: { name: "Coba CS", description: "" } })).status()).toBe(403);
+  expect((await page.request.post(`/api/v1/product-maps/${anyId}/activate`, activate)).status()).toBe(403);
   await page.goto("/peta-produk");
   await expect(page.getByRole("button", { name: "Simulasikan" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ubah draf" })).toHaveCount(0);
@@ -166,6 +176,32 @@ test("impor tag (pratinjau lalu terapkan) dan simulasi balasan WA", async ({ pag
   await expect(page.getByText("Balasan disimulasikan.")).toBeVisible();
   await page.goto("/tugas");
   await expect(page.getByText("Balas pelanggan").first()).toBeVisible();
+});
+
+test("templat webinar: isi tiga jadwal di editor lalu aktifkan", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginAs(page);
+  await page.goto("/pipeline");
+  await page.getByRole("button", { name: "Buat alur" }).click();
+  const dlg = page.getByRole("dialog", { name: "Buat alur" });
+  await dlg.getByLabel("Nama alur").fill("Webinar uji");
+  await dlg.getByLabel("Mulai dari").selectOption({ label: "Templat: After-sales webinar (contoh)" });
+  await dlg.getByLabel("Produk asal").selectOption({ label: "Webinar Pranikah (contoh)" });
+  await expect(dlg.getByLabel("Produk tujuan")).toHaveCount(0);
+  await dlg.getByRole("button", { name: "Buat draf" }).click();
+  await expect(page).toHaveURL(/\/editor$/);
+
+  const nav = page.getByRole("region", { name: "Daftar blok" });
+  const props = page.getByRole("complementary", { name: "Properti blok" });
+  for (const [label, at] of [["Tunggu H-1", "2026-12-20T10:00"], ["Tunggu 1 jam", "2026-12-21T18:00"], ["Tunggu 2 jam", "2026-12-21T21:00"]] as const) {
+    await nav.getByRole("button", { name: new RegExp(label) }).click();
+    await props.getByLabel(/Tanggal dan jam|Waktu|Pada/).last().fill(at);
+  }
+  await expect(page.getByRole("status").filter({ hasText: /Tersimpan/ })).toBeVisible({ timeout: 8000 });
+  await page.getByRole("button", { name: "Tinjau versi" }).click();
+  await page.getByRole("dialog", { name: "Tinjau versi" }).getByRole("button", { name: "Aktifkan versi 1" }).click();
+  await expect(page.getByText(/Versi 1 diaktifkan/)).toBeVisible();
+  await shot(page, "editor-webinar-desktop-1440");
 });
 
 test("ponsel 390: daftar bertingkat tanpa gulir samping", async ({ page }) => {

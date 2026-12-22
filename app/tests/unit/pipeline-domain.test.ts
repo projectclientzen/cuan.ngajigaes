@@ -9,7 +9,12 @@ import { definitionSchema, hasErrors, validateDefinition } from "@/domain/pipeli
 const SRC = "11111111-1111-4111-8111-111111111111";
 const TGT = "22222222-2222-4222-8222-222222222222";
 
-const full = (id: (typeof TEMPLATE_IDS)[number]): Definition => buildTemplate(id, { source_product_id: SRC, target_product_id: TGT });
+// Yang wajib diisi pemilik sebelum aktivasi: produk, dan jadwal untuk templat webinar.
+const SCHEDULE: Record<string, string> = { tunggu_h1: "2026-12-20T10:00", tunggu_1jam: "2026-12-21T18:00", tunggu_usai: "2026-12-21T21:00" };
+const full = (id: (typeof TEMPLATE_IDS)[number]): Definition => {
+  const d = buildTemplate(id, { source_product_id: SRC, target_product_id: TGT });
+  return { ...d, steps: d.steps.map((s) => (s.step_key in SCHEDULE && id === "aftersales_webinar" ? { ...s, config: { ...s.config, at: SCHEDULE[s.step_key]! } } : s)) };
+};
 const codes = (d: Definition) => validateDefinition(d).filter((i) => i.level === "error").map((i) => i.code);
 
 describe("templat alur", () => {
@@ -17,6 +22,12 @@ describe("templat alur", () => {
     const d = full(id);
     expect(definitionSchema.safeParse(d).success).toBe(true);
     expect(validateDefinition(d).filter((i) => i.level === "error")).toEqual([]);
+  });
+
+  it("templat webinar tanpa jadwal tetap draf: tiga blok jeda ditandai", () => {
+    const d = buildTemplate("aftersales_webinar", { source_product_id: SRC });
+    const flagged = validateDefinition(d).filter((i) => i.level === "error").map((i) => i.step_key);
+    expect(flagged).toEqual(Object.keys(SCHEDULE));
   });
 
   it("templat upsell tanpa produk gagal validasi sampai produk dipilih (draf, bukan aktif)", () => {

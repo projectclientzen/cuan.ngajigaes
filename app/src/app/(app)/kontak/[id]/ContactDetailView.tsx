@@ -1,5 +1,6 @@
 "use client";
 
+import "@/features/zod-tanpa-jit";
 import { ArrowLeft, Ban, MessageCircle, Plus, ShieldAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";

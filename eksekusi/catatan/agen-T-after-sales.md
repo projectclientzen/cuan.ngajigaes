@@ -28,6 +28,51 @@ Spesifikasi: [2026-12-22-after-sales-peta-produk.md](../spesifikasi/2026-12-22-a
 | Batas frekuensi | Pesan tawaran peta dan pesan kartu after-sales ditunda; pesan lain tetap dibatalkan seperti sekarang | Spesifikasi 3.3 butir 5 tanpa mengubah alur lama |
 | Tunggu webinar | Mode tunggu baru `datetime` (tanggal + jam WIB) | Mode `clock` hanya "jam HH:MM berikutnya", tidak bisa H-1 |
 
-## Sisa kerja
+## Hasil uji (22 Des 2026)
 
-Diperbarui di akhir sesi.
+| Perintah (di `app/`) | Hasil |
+|---|---|
+| `npm run lint`, `npm run typecheck`, `npm run build` | lulus |
+| `npm test` | 742/742 (basis 734) |
+| `npm run db:up && db:reset && db:up && db:migrate && db:seed:test`, lalu `npm run test:integration` | 364/364 (basis 352) |
+| e2e demo (`playwright.config.ts`) | 167 lulus, 7 skip (basis 161 + 7) |
+| e2e P4 (`playwright.p4.config.ts`) | 10/10 |
+
+Dua belas uji spesifikasi bagian 9: `tests/integration/peta-produk.test.ts` (PostgreSQL). Klik UI: `tests/e2e/after-sales.spec.ts`. Screenshot: `BUKTI_AFTERSALES=1`, hasil di `bukti/after-sales/`.
+
+Masih simulasi: pesan WA (transport perekam), balasan WA (tombol di detail kontak), data contoh berlabel "(contoh)".
+
+## Menyimpang dari spesifikasi
+
+| Spesifikasi | Yang dibangun | Alasan |
+|---|---|---|
+| 6: panel kanan untuk mengatur anak tangga | Dialog (layar penuh di ponsel) | Komponen yang ada, diagram tetap lebar |
+| 5: tunggu sampai waktu WIB "sudah ada" | Ditambah mode tunggu `datetime` | Mode `clock` hanya "jam HH:MM berikutnya"; spesifikasi perlu dikoreksi |
+
+## Perubahan di luar fitur
+
+- Template info after-sales ditandai `flowOnly`: tidak muncul dan ditolak di broadcast.
+- `Editor.tsx` memuat `zod-tanpa-jit` (menurut kode, pelanggaran CSP `eval` di editor sudah ada sebelumnya).
+- `tests/unit/pipeline-domain.test.ts`: helper mengisi jadwal templat webinar; assertion lama tetap, ditambah satu tes draf tanpa jadwal ditolak.
+
+## Sisa kerja dan batas
+
+- Pembeli webinar setelah jam pengingat menerima pengingat yang terlewat (diberi jarak batas frekuensi).
+- Impor tag demo mencocokkan ID kontak saja dan tidak membatasi CS ke kontak yang ditugaskan; PostgreSQL mencocokkan ID atau ID pelanggan dan membatasi.
+- Sidebar tidak menyaring menu per peran (perilaku lama): Keuangan melihat tautan Peta Produk, halamannya menolak.
+- Diagram draf dengan lebih dari satu siklus bisa menumpuk label.
+- Jumlah pemilik produk asal dihitung per kontak; ganti kueri set bila kontak sudah puluhan ribu.
+- Belum dicek: Firefox/Safari, pembaca layar, zoom 200%, ponsel fisik.
+
+## Gerbang UI (antislop)
+
+Bacaan desain: editor CRM internal, bahasa dashboard yang ada, ENERGY 1 / RHYTHM 1 / MOTION 1.
+
+| Butir | Status dan bukti |
+|---|---|
+| Tanpa em dash, angka atau klaim karangan | PASS: 0 baris baru berisi em dash; data berlabel contoh |
+| Ponsel 390 tanpa gulir samping, target 44px | PASS: e2e mengukur lebar dan tinggi kartu |
+| Semua tombol bekerja | PASS: e2e mengklik tema, draf, simpan, aktifkan, arsip, simulasi, impor tag, balasan, jadwal webinar |
+| Kosong, memuat, galat | PASS (kode): `EmptyState`, `Skeleton`, `LoadError`; hanya kosong dan galat validasi yang diklik |
+| Keyboard dan fokus | PASS (kode): tombol dan isian asli, fokus global; e2e hanya menguji Escape |
+| Kontras, kursor, reduced motion | PASS (kode): token warna dan aturan global yang ada; tidak diukur alat |

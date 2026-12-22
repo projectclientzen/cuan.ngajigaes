@@ -41,13 +41,15 @@ export interface MessageTemplate {
   key: string;
   version: number;
   purpose: MessagePurpose;
+  /** Hanya untuk alur otomatis: isinya mengandaikan konteks pembelian, tidak boleh dipilih di broadcast. */
+  flowOnly?: boolean;
   title: string;
   body: string;
   /** Variabel wajib pada body: nama -> pengikat yang diizinkan. */
   variables: Record<string, readonly VariableBinding[]>;
 }
 
-const info = (key: string, title: string, body: string): MessageTemplate => ({ key, version: 1, purpose: "info", title, body, variables: { nama: ["contact.first_name"] } });
+const info = (key: string, title: string, body: string): MessageTemplate => ({ key, version: 1, purpose: "info", title, body, variables: { nama: ["contact.first_name"] }, flowOnly: true });
 
 export const MESSAGE_TEMPLATES: readonly MessageTemplate[] = [
   info("aftersales_akses", "Sambutan akses aktif", "Halo {nama}, akses Anda sudah aktif. Silakan mulai belajar dari akun Anda, dan balas pesan ini kalau ada kendala."),

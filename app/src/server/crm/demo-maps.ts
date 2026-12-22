@@ -368,6 +368,9 @@ export function seedOfferProgress(s: State): void {
       move(d, "menang", paidAt, "Order hasil penawaran terverifikasi", "event");
       d.resultOrder = id;
       d.link = { state: "linked", reason: null, candidates: [], actualValue: d.potential };
+      // Antrean lanjutan pemenang contoh ditutup: tawaran susulan akan menambah peluang dan pesan pada data demo lain.
+      const card = s.maps.queue.find((q) => q.offerDealId === d.id)!.cardId;
+      for (const q of s.maps.queue) if (q.cardId === card && q.state === "queued") Object.assign(q, { state: "cancelled", reason: CLOSE_REASON.queueDone });
     }
   });
 }

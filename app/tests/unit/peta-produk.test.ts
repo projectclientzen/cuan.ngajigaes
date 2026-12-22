@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseTagCsv, tagImportResult } from "@/domain/tag-import";
 import { layout } from "@/features/product-map/MapDiagram";
+import { templateOptions } from "@/server/woowa/broadcasts";
 import type { RungDto } from "@/types/product-map";
 
 const rung = (key: string, source: string, target: string) => ({ key, source, target, source_name: source, target_name: target }) as RungDto;
@@ -27,5 +28,13 @@ describe("impor tag CSV", () => {
     const known = new Map([["PETA-W2", "1"], ["abc-uuid", "2"]]);
     const r = tagImportResult(parsed.rows, (k) => (known.has(k) ? { id: known.get(k)!, tags: new Set<string>() } : null));
     expect(r.add).toEqual([{ contactId: "1", tag: "webinar-hadir:x" }, { contactId: "2", tag: "webinar-absen:x" }]);
+  });
+});
+
+describe("template after-sales", () => {
+  it("tidak ditawarkan sebagai template broadcast", () => {
+    const keys = templateOptions().map((t) => t.key);
+    expect(keys).toContain("promo_produk");
+    expect(keys.filter((k) => k.startsWith("aftersales_") || k.startsWith("webinar_"))).toEqual([]);
   });
 });

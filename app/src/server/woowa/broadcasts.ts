@@ -64,7 +64,7 @@ function validateContent(c: { mode: string; template_key?: string; template_vers
   const t = findWoowaTemplate(c.template_key ?? "", c.template_version ?? 1);
   if (!t) throw new CrmError(422, "TEMPLATE_NOT_FOUND", "Template tidak ditemukan.");
   if (t.status !== "approved") throw new CrmError(422, "TEMPLATE_NOT_APPROVED", "Template belum disetujui untuk dikirim.");
-  if (!(BROADCAST_PURPOSES as readonly string[]).includes(t.purpose)) throw new CrmError(422, "TEMPLATE_PURPOSE", "Template ini hanya untuk alur otomatis, bukan broadcast sekali kirim.");
+  if (t.flowOnly || !(BROADCAST_PURPOSES as readonly string[]).includes(t.purpose)) throw new CrmError(422, "TEMPLATE_PURPOSE", "Template ini hanya untuk alur otomatis, bukan broadcast sekali kirim.");
   if (linkBindingsOf(t).length > 0 && !c.link_url) throw new CrmError(422, "LINK_REQUIRED", "Template ini membutuhkan tautan penawaran (https).");
   const numbers = c.internal_numbers.map((n) => normalizePhoneId(n));
   if (numbers.some((n) => n === null)) throw new CrmError(422, "INVALID_NUMBER", "Ada nomor uji internal yang tidak valid.");
@@ -309,7 +309,7 @@ export async function recipientSamples(svc: Svc, id: string, mask: MaskFns) {
 }
 
 export function templateOptions() {
-  return WOOWA_TEMPLATES.filter((t) => (BROADCAST_PURPOSES as readonly string[]).includes(t.purpose) && t.status === "approved").map((t) => ({
+  return WOOWA_TEMPLATES.filter((t) => !t.flowOnly && (BROADCAST_PURPOSES as readonly string[]).includes(t.purpose) && t.status === "approved").map((t) => ({
     key: t.key, version: t.version, purpose: t.purpose, title: t.title, body: t.body, needs_link: linkBindingsOf(t).length > 0, preview: previewCases(t),
   }));
 }

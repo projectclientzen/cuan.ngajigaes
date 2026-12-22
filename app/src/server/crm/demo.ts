@@ -165,8 +165,6 @@ function build(): State {
   seedMaps(s);
   demoPlan(s, clock);
   seedOfferProgress(s);
-  demoPlan(s, clock); // pemenang contoh langsung mendapat tawaran berikutnya dalam antrean
-  seedOfferProgress(s);
   flowMessages.length = queuedBefore;
   return s;
 }

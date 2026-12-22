@@ -1,5 +1,6 @@
 "use client";
 
+import "@/features/zod-tanpa-jit";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Dialog, Notice } from "@/components/ui";
 import { num } from "@/domain/format";
