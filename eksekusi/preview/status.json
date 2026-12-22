@@ -1,6 +1,6 @@
 {
  "headline": "Preview NgajiGaes",
- "sub": "Layar dari aplikasi yang sedang dibangun. Diperbarui setiap kali hasil agen lolos tinjauan dan digabung. P0 sampai P2 selesai; layar kosong masih dikerjakan agen.",
+ "sub": "Layar dari aplikasi yang sedang dibangun. P0–P7, Fase A, after-sales dan Peta Produk selesai lokal dengan data simulasi. Sedang dikerjakan: adaptor WooWa nyata (mati) dan tinjauan keamanan menyeluruh.",
  "labels": {
   "done": "Selesai",
   "run": "Dikerjakan",
@@ -14,35 +14,39 @@
   },
   "ringkasan": {
    "st": "done",
-   "note": "P1"
+   "note": "P1 + label sementara/parsial F16 (Fase A)"
   },
   "keuangan": {
-   "st": "run",
-   "note": "Agen B (P3)"
+   "st": "done",
+   "note": "P3 Agen B, digabung"
   },
   "target": {
    "st": "done",
-   "note": "P1, revisi target oleh Agen B"
+   "note": "P1 + revisi target berversi P3"
   },
   "produk": {
-   "st": "run",
-   "note": "Agen C (P3)"
+   "st": "done",
+   "note": "P3 Agen C; disambung ke HPP/iklan oleh Agen G"
   },
   "iklan": {
    "st": "done",
-   "note": "P1, data Meta oleh Agen D (P4)"
+   "note": "P4 + rekonsiliasi Meta 7 hari dan grafik belanja harian (Fase A, Agen J)"
   },
   "kontak": {
-   "st": "run",
-   "note": "Agen E (P5)"
+   "st": "done",
+   "note": "P5 Agen E (demo in-memory)"
   },
   "pipeline": {
-   "st": "run",
-   "note": "Agen E (P5)"
+   "st": "done",
+   "note": "P5 + tahap after-sales, tawaran berprioritas (22 Des)"
+  },
+  "peta": {
+   "st": "done",
+   "note": "After-sales + tangga upsell/cross-sell per tema (Agen T, 22 Des)"
   },
   "broadcast": {
-   "st": "wait",
-   "note": "P6, menunggu P5"
+   "st": "done",
+   "note": "P6 Agen H: transport tiruan, tanpa kirim"
   },
   "data": {
    "st": "done",
@@ -54,7 +58,7 @@
   },
   "pengaturan": {
    "st": "done",
-   "note": "P1"
+   "note": "P1 + panel Alarm dan Retensi (Fase A, Agen K)"
   }
  },
  "agents": [
