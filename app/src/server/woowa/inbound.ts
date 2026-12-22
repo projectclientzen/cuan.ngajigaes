@@ -58,7 +58,7 @@ async function contactsByPhone(pool: Pool, storeId: string, e164: string): Promi
   return [...new Set(ids.filter((i) => normalizePhoneId(decryptValue(i.value_enc)) === e164).map((i) => i.contact_id))];
 }
 
-export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer): Promise<InboundResult> {
+export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Record<string, string | undefined> = process.env): Promise<InboundResult> {
   let payload: unknown;
   try {
     payload = JSON.parse(rawBody.toString("utf8"));
@@ -66,17 +66,25 @@ export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer): Promise<
     return { status: 400, body: { status: "bukan_json" } };
   }
   const m = parseInbound(payload);
-  // Teks ikut kunci: bila `id` ternyata tetap per percakapan, "STOP" tidak boleh dianggap ulangan "halo". Tanggal membatasi
-  // dampaknya pada balasan yang sama persis di hari lain.
+  // Teks ikut kunci: bila msgId ternyata tidak unik per pesan, pesan berbeda tetap berbeda. Tanggal membatasi dampaknya pada
+  // balasan yang sama persis di hari lain.
   const basis = m.msgId ? `${m.phone}\n${m.msgId}\n${m.text}` : rawBody.toString("utf8");
   const key = `${digest(basis).toString("hex").slice(0, 40)}:${new Date().toISOString().slice(0, 10)}`;
-  if (await maybeOne(pool, "select 1 as x from woowa_inbound where event_key = $1", [key])) return { status: 200, body: { status: "duplikat" } };
+  const stop = !m.ignore && m.phone !== null && isStopKeyword(m.text);
+  // STOP tidak pernah dilewati oleh cek ulangan: penghentiannya sudah idempoten sendiri (kunci bukti per toko).
+  if (!stop && (await maybeOne(pool, "select 1 as x from woowa_inbound where event_key = $1", [key]))) return { status: 200, body: { status: "duplikat" } };
 
   // Pemrosesan di bawah idempoten (kunci unik per toko), jadi event baru dicatat SETELAH berhasil: gagal = penyedia boleh mengulang.
   let outcome: InboundOutcome = m.ignore ? "ignored" : m.phone ? "unknown_number" : "unrecognized";
   if (!m.ignore && m.phone) {
-    const stop = isStopKeyword(m.text);
-    for (const s of await rows<{ id: string }>(pool, "select id from stores where status = 'active' order by code")) {
+    // Satu token = satu toko (R-24): balasan hanya dicatat di toko itu. STOP tetap berlaku di semua toko.
+    const bound = env.WOOWA_WEBHOOK_STORE?.trim();
+    if (!stop && !bound) {
+      outcome = "ignored";
+      console.warn("[woowa] balasan diabaikan: WOOWA_WEBHOOK_STORE belum diisi kode toko");
+    }
+    for (const s of await rows<{ id: string; code: string }>(pool, "select id, code from stores where status = 'active' order by code")) {
+      if (!stop && s.code !== bound) continue;
       const now = await crmNow(s.id, pool);
       if (stop) {
         // Nomor tak dikenal pun diblokir: bila kelak diimpor, ia sudah berhenti.

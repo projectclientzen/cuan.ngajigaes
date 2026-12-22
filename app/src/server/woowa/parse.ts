@@ -82,6 +82,16 @@ export function isNotRegistered(raw: unknown): boolean {
   );
 }
 
+const DISCONNECTED = /^\s*(disconnected|not[ _-]?connected|logged[ _-]?out|terputus|(belum|tidak) (terhubung|tersambung))\s*$/i;
+
+/** true HANYA bila respons `qr_status` jelas menyatakan perangkat terputus. */
+export function isDisconnected(raw: unknown): boolean {
+  if (typeof raw === "string") return DISCONNECTED.test(raw);
+  return containers(raw).some(
+    (o) => o.connected === false || o.is_connected === false || ["status", "qr_status", "state", "result", "message"].some((k) => typeof o[k] === "string" && DISCONNECTED.test(o[k])),
+  );
+}
+
 export interface Inbound {
   /** E.164 pengirim; null bila tidak ditemukan atau tidak valid. */
   phone: string | null;
@@ -99,7 +109,8 @@ export function parseInbound(raw: unknown): Inbound {
   const s = from === undefined ? "" : String(from);
   const group = s.endsWith("@g.us") || list.some((o) => o.is_group === true || o.isGroup === true);
   const fromMe = list.some((o) => o.from_me === true || o.fromMe === true);
-  const msgId = pick(list, [...MSG_ID, "id"], idValue);
+  // Bukan `id` generik: bisa berupa id percakapan, sehingga pesan berbeda terlihat sama (R-21).
+  const msgId = pick(list, MSG_ID, idValue);
   return {
     phone: group ? null : normalizePhoneId(s.replace(/@(c\.us|s\.whatsapp\.net)$/, "")),
     text: pick(list, ["message", "text", "body", "msg", "content"], textValue) ?? null,

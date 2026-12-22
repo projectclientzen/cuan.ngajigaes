@@ -58,11 +58,11 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   }
 
   // (B) Permintaan keluar. Lewat batas ini hasilnya bisa ambigu.
-  let res: SendResult | { kind: "locked" };
+  let res: SendResult | { kind: "locked"; halt?: string };
   try {
     res = await transport.send({ idempotencyKey: a.claim.idempotencyKey, to: a.claim.to, text: a.claim.text, template: a.claim.template });
   } catch (e) {
-    res = e instanceof WoowaLockedError ? { kind: "locked" } : { kind: "timeout" };
+    res = e instanceof WoowaLockedError ? { kind: "locked", halt: e.halt } : { kind: "timeout" };
   }
 
   // (C) Catat hasil.
@@ -74,6 +74,7 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   } else if (res.kind === "locked") {
     await store.markRetry(id, new Date(at.getTime() + limits.recheckMinutes * MIN), "TRANSPORT_DOWN", at);
     out = { id, result: "retry", code: "TRANSPORT_DOWN" };
+    if (res.halt) await autoStop(store, res.halt, at);
   } else if (res.kind === "rejected") {
     const delay = res.retryable ? retryDelayMinutes(a.claim.attempt, limits) : null;
     if (res.retryable && delay !== null) {
@@ -90,6 +91,13 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   }
   await syncBroadcast(store, m0.broadcastId);
   return out;
+}
+
+/** Henti darurat oleh sistem. Pemulihannya sama dengan yang manual: hanya pemilik, lewat `recover`. */
+export async function autoStop(store: WoowaStore, reason: string, now: Date): Promise<void> {
+  if ((await store.getSender()).halted) return;
+  await store.setSender({ halted: true, haltedAt: now, haltedBy: null, reason });
+  await store.audit("woowa.auto_stop", null, null, { reason }, now);
 }
 
 export interface DueSummary {

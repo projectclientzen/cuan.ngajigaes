@@ -241,14 +241,24 @@ Otomasi WhatsApp tidak resmi: nomor bisa diblokir. Pakai nomor khusus otomasi bi
 
 Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor internal berizin, `IDENTITY_KEY` terisi.
 
-1. **Jaringan.** Izinkan keluar HTTPS dari VPS ke `notifapi.com`.
-2. **Rahasia di server** (env web dan worker, bukan Git): `WOOWA_API_KEY` (dari menu My WhatsApp, Get Key) dan `WOOWA_WEBHOOK_TOKEN` (`openssl rand -hex 32`). Unit/compose yang dipakai harus meneruskan variabel ini ke proses.
-3. **Log proksi.** Token ada di path URL. Matikan access log untuk `/api/webhooks/woowa/` (nginx: `location /api/webhooks/woowa/ { access_log off; ... }` dengan `limit_req` dan `proxy_pass` yang sama). Templat di `deploy/` belum memuatnya.
+1. **Jaringan (Hermes).** Izinkan keluar HTTPS dari VPS ke `notifapi.com`. Di compose, jaringan `backend` itu `internal: true`: tambahkan jaringan `egress` ke layanan `worker` DAN `worker-woowa` (keduanya menjalankan pekerjaan WooWa). Ini juga membuka jalur keluar untuk konektor lain di `worker`, jadi hanya setelah izin pemilik.
+2. **Env di server (Hermes), bukan Git:** `WOOWA_API_KEY` (menu My WhatsApp, Get Key), `WOOWA_WEBHOOK_TOKEN` (`openssl rand -hex 32`), `WOOWA_WEBHOOK_STORE` (kode toko pemilik nomor itu, `select code from stores`), `WOOWA_WEBHOOK_TOKEN_PREVIOUS` (kosong kecuali rotasi). Compose meneruskannya lewat `env_file` ke web dan worker; unit systemd harus memuatnya sendiri.
+3. **Log proksi (Hermes).** Token ada di path URL. Di nginx host tambahkan lokasi sendiri, di atas `location /api/webhooks/`; templat di `deploy/` belum memuatnya:
+   ```nginx
+   location /api/webhooks/woowa/ {
+     include /etc/nginx/snippets/proxy-headers.conf;
+     access_log off;
+     limit_req zone=webhooks_staging burst=40 nodelay;  # nama zona ikuti konfigurasi host
+     limit_req_log_level info;                          # agar URL tidak masuk error_log saat dibatasi
+     proxy_pass http://ngajigaes_staging_app;           # upstream ikuti konfigurasi host
+   }
+   ```
+   Galat upstream (502/504) tetap menulis URL ke `error_log`: batasi akses berkas itu, dan ganti token bila log pernah dibagikan.
 4. Migrasi (`npm run db:migrate`, termasuk 1030), mulai ulang web dan worker. Flag kirim masih `false`.
 5. **Pasang webhook** di WooWa: `POST https://notifapi.com/webhook` dengan header `x-output: standard_json` dan body `{"key":"<kunci>","action":"set","url":"https://<subdomain>/api/webhooks/woowa/<token>"}`. Jalankan dari server, jangan tempel kunci di chat atau riwayat bersama.
-6. **Uji masuk.** Kirim pesan dari satu nomor internal yang ada sebagai kontak: harus muncul tugas "Balas pelanggan". Kirim `STOP`: nomor terblokir. Simpan contoh payload tersamar dan jalankan `npm run woowa:cek-kontrak`.
-7. **Uji keluar, satu nomor internal dulu.** Set `CONNECTORS_ENABLED=true` dan `WOOWA_SEND_ENABLED=true`, mulai ulang. Buat broadcast mode **Uji internal** dengan daftar nomor internal saja. Perhatikan: `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi (Scalev, Meta).
-8. Pemutus: bila log memuat `pemutus terbuka`, kunci, sesi, kuota atau bentuk respons bermasalah; kiriman berhenti 15 menit sendiri. Perbaiki dulu.
+6. **Uji masuk.** Kirim pesan dari satu nomor internal yang ada sebagai kontak di toko `WOOWA_WEBHOOK_STORE`: harus muncul tugas "Balas pelanggan". Kirim `STOP`: nomor terblokir. Simpan contoh payload tersamar dan jalankan `npm run woowa:cek-kontrak`.
+7. **Uji keluar, satu nomor internal dulu.** Hanya bisa di `APP_MODE=live`; staging (`APP_MODE=test`) hanya bisa menguji webhook masuk. Selesaikan dulu soal pesan `unknown` (kontrak §5, "Risiko yang diterima"). Set `CONNECTORS_ENABLED=true` dan `WOOWA_SEND_ENABLED=true`, mulai ulang. Buat broadcast mode **Uji internal** dengan daftar nomor internal saja. Perhatikan: `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi (Scalev, Meta).
+8. Pemutus. **Henti darurat otomatis** (kunci/akun ditolak 3 kali atau perangkat terputus): alasan tampil di layar pesan; betulkan, lalu pemilik menjalankan pemulihan. Log `pemutus terbuka`: jeda 15 menit yang pulih sendiri, periksa batas kirim atau bentuk respons.
    Periksa status pesan: `Diterima penyedia` berarti `msg_id` dikenali. `Belum diketahui` berarti bentuk respons belum cocok: matikan `WOOWA_SEND_ENABLED`, jangan kirim ulang, sesuaikan `parse.ts`.
 9. Pesan alur/after-sales/pascapembelian tetap ditahan (`Pesan simulasi`) sampai pemilik memutuskan mengaktifkannya; itu perubahan kode terpisah.
 

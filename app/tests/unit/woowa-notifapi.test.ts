@@ -10,9 +10,10 @@ import { selectTransport } from "@/server/woowa";
 import { rateLimited, tokenMatches } from "@/server/woowa/inbound";
 import { LockedWoowaTransport } from "@/server/woowa/locked";
 import { NotifapiTransport } from "@/server/woowa/notifapi";
-import { isNotRegistered, maskShape, parseInbound, parseReport, parseSendResponse, parseStatusResponse } from "@/server/woowa/parse";
+import { isDisconnected, isNotRegistered, maskShape, parseInbound, parseReport, parseSendResponse, parseStatusResponse } from "@/server/woowa/parse";
 import { RecordingTransport } from "@/server/woowa/recording";
 import { periksa } from "../../scripts/woowa-cek-kontrak";
+import { crossOriginReason } from "@/server/security-headers";
 import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 afterEach(() => vi.restoreAllMocks());
@@ -81,13 +82,20 @@ describe("pengurai respons yang toleran tetapi tidak menebak", () => {
     for (const v of [{}, { status: false }, { status: "success" }, "error", { exists: true }]) expect(isNotRegistered(v), JSON.stringify(v)).toBe(false);
   });
   it("masuk: nomor dinormalisasi; grup dan gema keluar diabaikan", () => {
-    expect(parseInbound({ data: { from: "6281233000001@c.us", text: "STOP", id: "m1" } })).toEqual({ phone: "+6281233000001", text: "STOP", msgId: "m1", ignore: false });
+    expect(parseInbound({ data: { from: "6281233000001@c.us", text: "STOP", msg_id: "m1" } })).toEqual({ phone: "+6281233000001", text: "STOP", msgId: "m1", ignore: false });
     expect(parseInbound({ phone_no: "0812-3300-0001", message: "halo" })).toMatchObject({ phone: "+6281233000001", text: "halo", msgId: null });
     expect(parseInbound({ from: "12036@g.us", message: "STOP" })).toMatchObject({ phone: null, ignore: true });
     expect(parseInbound({ from: "6281233000001", message: "x", from_me: true }).ignore).toBe(true);
     expect(parseInbound({ apa: "saja" }).phone).toBeNull();
     // Nomor perangkat sendiri di akar tidak mengalahkan field pengirim.
     expect(parseInbound({ phone_no: "6281200000009", data: { from: "6281233000001", message: "STOP" } }).phone).toBe("+6281233000001");
+  });
+  it("R-21: id generik (bisa id percakapan) bukan msgId", () => {
+    expect(parseInbound({ id: "6281233000001@c.us", phone_no: "6281233000001", message: "halo" }).msgId).toBeNull();
+  });
+  it("perangkat terputus hanya bila jawabannya jelas", () => {
+    for (const v of [{ status: "disconnected" }, { data: { connected: false } }, { message: "Belum terhubung" }, "not_connected"]) expect(isDisconnected(v), JSON.stringify(v)).toBe(true);
+    for (const v of [{}, { status: false }, { status: "success" }, { status: "connected" }, { error: "disconnected_reason_unknown" }, "error"]) expect(isDisconnected(v), JSON.stringify(v)).toBe(false);
   });
   it("bentuk tersamar tidak memuat nomor atau isi", () => {
     const s = JSON.stringify(maskShape({ from: "6281233000001@c.us", message: "rahasia keluarga", n: 6281233000001, "6281233000001": { a: ["Budi"] } }));
@@ -146,6 +154,13 @@ describe("rute webhook (tanpa database)", () => {
     expect(last).toBe(429);
     expect(await hit(t, "x".repeat(65 * 1024))).toBe(413);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("penjaga proksi", () => {
+  it("POST webhook WooWa dari server lain tidak diblokir CSRF, juga bila token memuat titik", () => {
+    for (const pathname of ["/api/webhooks/woowa/abc", "/api/webhooks/woowa/a.b.c"])
+      expect(crossOriginReason({ method: "POST", pathname, origin: "https://penyedia.test", host: "app.test", forwardedHost: null, secFetchSite: "cross-site" })).toBeNull();
   });
 });
 

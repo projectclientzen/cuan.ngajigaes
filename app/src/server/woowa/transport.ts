@@ -39,7 +39,11 @@ export interface WoowaTransport {
 
 /** Dilempar bila adaptor terkunci diminta bekerja. Tidak pernah ada permintaan keluar sebelum ini. */
 export class WoowaLockedError extends Error {
-  constructor(message = "Pengiriman WooWa terkunci.") {
+  constructor(
+    message = "Pengiriman WooWa terkunci.",
+    /** Diisi = masalahnya menetap (kunci, akun, perangkat): pengendali memasang henti darurat dengan alasan ini. */
+    readonly halt?: string,
+  ) {
     super(message);
     this.name = "WoowaLockedError";
   }

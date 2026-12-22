@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePool } from "@/server/db/pool";
+import { recover } from "@/server/woowa/broadcasts";
 import { dispatchDue, dispatchMessage } from "@/server/woowa/controller";
 import { encryptValue, phoneDestKey } from "@/server/woowa/identity";
 import { NotifapiTransport } from "@/server/woowa/notifapi";
@@ -134,7 +135,49 @@ describe("kirim lewat server tiruan", () => {
     expect(sent("async_send_message")).toHaveLength(1);
   });
 
-  it.each([401, 403, 429])("%s: pemutus terbuka, tidak ada pesan digagalkan, antrean berhenti memanggil", async (status) => {
+  const sender = () => store().getSender();
+  const statuses = async (ids: string[]) => Promise.all(ids.map(async (id) => (await state(id)).status));
+  const messages = async (n: number) => {
+    const list = [];
+    for (let i = 0; i < n; i++) list.push(await message(i));
+    return list;
+  };
+
+  it.each([
+    ["401", { status: 401 }],
+    ["403", { status: 403 }],
+    ["400 berisi invalid key", { status: 400, body: { message: "invalid key" } }],
+  ] as const)("%s tiga kali beruntun: henti darurat otomatis, tidak ada pesan gagal, pulih hanya manual", async (_n, mock) => {
+    on("async_send_message", mock);
+    const list = await messages(5);
+    await dispatchDue(deps());
+    await dispatchDue(deps());
+    expect(sent("async_send_message")).toHaveLength(3);
+    expect(await statuses(list)).toEqual(["queued", "queued", "queued", "queued", "queued"]);
+    expect(await sender()).toMatchObject({ halted: true, haltedBy: null, reason: expect.stringContaining("Otomatis: WooWa menolak kunci") });
+    expect((await pool.query("select 1 from audit_log where action = 'woowa.auto_stop' and store_id = $1", [storeA])).rowCount).toBeGreaterThan(0);
+
+    // Kunci sudah dibetulkan: tanpa pemulihan manual tetap tidak ada yang keluar.
+    on("async_send_message", { status: 200, body: { msg_id: "WW-pulih" } });
+    const later = { store: new PgWoowaStore(pool, storeA, () => new Date(T0.getTime() + 2 * 3_600_000)), transport: api(), sendEnabled: true };
+    await dispatchDue(later);
+    expect(sent("async_send_message")).toHaveLength(3);
+    await recover(later, { id: "owner", can: () => true }, { reason: "kunci sudah diganti", confirm_payments: true, confirm_optouts: true, confirm_sent: true });
+    const after = { ...later, store: new PgWoowaStore(pool, storeA, () => new Date(T0.getTime() + 4 * 3_600_000)) };
+    await dispatchDue(after);
+    expect((await statuses(list)).filter((s) => s === "accepted").length).toBeGreaterThan(0);
+  });
+
+  it("penolakan kunci yang diselingi hasil lain tidak menghentikan pengirim", async () => {
+    const no = { status: 401 };
+    on("async_send_message", no, no, { status: 400, body: { error: "nomor" } }, no, no, { status: 200, body: { msg_id: "WW" } });
+    await messages(6);
+    await dispatchDue(deps());
+    expect(sent("async_send_message")).toHaveLength(6);
+    expect(await sender()).toMatchObject({ halted: false });
+  });
+
+  it.each([404, 429])("%s: jeda sementara tanpa henti darurat, antrean berhenti memanggil", async (status) => {
     on("async_send_message", { status });
     const a = await message(3);
     const b = await message(4);
@@ -142,6 +185,7 @@ describe("kirim lewat server tiruan", () => {
     await dispatchDue(deps());
     for (const id of [a, b]) expect(await state(id)).toMatchObject({ status: "queued", block_code: null });
     expect(sent("async_send_message")).toHaveLength(1);
+    expect(await sender()).toMatchObject({ halted: false });
   });
 
   it("tiga respons tak dikenal beruntun membuka pemutus: sisa antrean tidak ikut menjadi unknown", async () => {
@@ -222,6 +266,38 @@ describe("putaran worker dengan adaptor nyata", () => {
   });
 });
 
+describe("perangkat terputus", () => {
+  const tick = async (at: Date) => {
+    vi.resetModules();
+    vi.doMock("@/server/woowa/index", async () => {
+      const fresh = await import("@/server/woowa/notifapi");
+      return { selectTransport: () => new fresh.NotifapiTransport({ key: KEY, mode: "test", baseUrl }), woowaSendUnlocked: () => true };
+    });
+    const { woowaTick } = await import("@/server/woowa/tick");
+    const r = await woowaTick(storeA, at);
+    vi.doUnmock("@/server/woowa/index");
+    await (await import("@/server/db/pool")).closePool();
+    return r;
+  };
+
+  it("qr_status jelas terputus: henti darurat sebelum ada kiriman", async () => {
+    on("qr_status", { status: 200, body: { data: { status: "disconnected" } } });
+    const id = await message(0);
+    expect(await tick(T0)).toMatchObject({ sent: 0 });
+    expect(sent("async_send_message")).toHaveLength(0);
+    expect(await state(id)).toMatchObject({ status: "queued" });
+    expect(await store().getSender()).toMatchObject({ halted: true, reason: expect.stringContaining("perangkat WooWa terputus") });
+  });
+
+  it("qr_status gagal atau tidak dikenal bukan bukti terputus", async () => {
+    on("qr_status", { status: 500 });
+    on("async_send_message", { status: 200, body: { msg_id: "WW" } });
+    await message(1);
+    expect(await tick(T0)).toMatchObject({ sent: 1 });
+    expect(await store().getSender()).toMatchObject({ halted: false });
+  });
+});
+
 describe("rekonsiliasi status", () => {
   it("status_msg_id menaikkan pesan diterima menjadi dibaca, tidak ditanya lagi sebelum jeda; report_json hanya untuk pesan kita", async () => {
     on("async_send_message", { status: 200, body: { msg_id: "WW-7" } }, { status: 200, body: { msg_id: "WW-8" } });
@@ -248,13 +324,18 @@ describe("webhook masuk", () => {
   const count = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rowCount;
   const contactCount = () => count("select 1 from contacts");
 
-  beforeAll(() => {
+  let storeB: string;
+  beforeAll(async () => {
+    const stores = (await pool.query<{ id: string; code: string }>("select id, code from stores where status = 'active'")).rows;
+    process.env.WOOWA_WEBHOOK_STORE = stores.find((s) => s.id === storeA)!.code;
+    storeB = stores.find((s) => s.id !== storeA)!.id;
     process.env.WOOWA_WEBHOOK_TOKEN = TOKEN;
     process.env.WOOWA_WEBHOOK_TOKEN_PREVIOUS = OLD_TOKEN;
   });
   afterAll(() => {
     delete process.env.WOOWA_WEBHOOK_TOKEN;
     delete process.env.WOOWA_WEBHOOK_TOKEN_PREVIOUS;
+    delete process.env.WOOWA_WEBHOOK_STORE;
   });
 
   it("balasan kontak dikenal: contact_replies dan tugas sekali, payload ganda idempoten, isi tidak disimpan", async () => {
@@ -282,6 +363,38 @@ describe("webhook masuk", () => {
     await post({ from: id, id, message: "halo" });
     expect((await post({ from: id, id, message: "STOP" })).body.status).toBe("diterima");
     expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(11))])).toBe(1);
+  });
+
+  it("R-24: balasan hanya dicatat di toko pemilik token; STOP berlaku di semua toko", async () => {
+    const other = (await pool.query<{ id: string }>("select id from contacts where store_id = $1 order by id limit 1", [storeB])).rows[0]!.id;
+    await pool.query("insert into identities (contact_id, kind, namespace, lookup_hash, value_enc) values ($1, 'phone', 'wa', $2, $3)", [other, createHmac("sha256", "nb").update(phoneAt(8)).digest("hex"), encryptValue(phoneAt(8))]);
+    const replies = (contact: string) => count("select 1 from contact_replies where contact_id = $1", [contact]);
+    const [mine, theirs] = [(await replies(contacts[8]!))!, (await replies(other))!];
+    await post({ from: phoneAt(8), message: "halo" });
+    expect([await replies(contacts[8]!), await replies(other)]).toEqual([mine + 1, theirs]);
+    await post({ from: phoneAt(8), message: "STOP" });
+    expect(await count("select 1 from message_blocks where dest_key = $1 and store_id = any($2)", [phoneDestKey(phoneAt(8)), [storeA, storeB]])).toBe(2);
+  });
+
+  it("R-24: tanpa WOOWA_WEBHOOK_STORE balasan diabaikan, STOP tetap diproses", async () => {
+    const code = process.env.WOOWA_WEBHOOK_STORE;
+    delete process.env.WOOWA_WEBHOOK_STORE;
+    const before = await count("select 1 from contact_replies");
+    await post({ from: phoneAt(7), message: "halo lagi" });
+    expect(await count("select 1 from contact_replies")).toBe(before);
+    expect((await pool.query("select outcome from woowa_inbound")).rows).toEqual([{ outcome: "ignored" }]);
+    await post({ from: phoneAt(7), message: "STOP" });
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(7))])).toBe(1);
+    process.env.WOOWA_WEBHOOK_STORE = code;
+  });
+
+  it("R-21: STOP tidak pernah dilewati cek ulangan", async () => {
+    const body = { from: phoneAt(6), message: "STOP", msg_id: "S-1" };
+    await post(body);
+    // Seolah penghentian pertama tidak tersimpan padahal event sudah tercatat.
+    await pool.query("truncate message_events, message_blocks cascade");
+    expect((await post(body)).body.status).toBe("diterima");
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(6))])).toBe(1);
   });
 
   it("nomor tak dikenal: disimpan tanpa membuat kontak; STOP tetap memblokir nomornya", async () => {

@@ -55,14 +55,22 @@ Semua di bawah teruji hanya terhadap server tiruan 127.0.0.1. Belum ada satu pun
 | Adaptor harus mati di luar produksi | Dipilih hanya bila `APP_MODE=live`, `WOOWA_SEND_ENABLED=true`, `CONNECTORS_ENABLED=true` dan kunci ada. Flag menyala tanpa kunci = adaptor terkunci (semua ditahan). Selain itu perekam. Demo tidak bisa membuatnya; test hanya ke 127.0.0.1 |
 | Bentuk respons tidak diketahui | `parse.ts`: berhasil hanya bila ada `msg_id`/`message_id` tanpa tanda gagal. Selain itu pesan `unknown`, ditahan, tidak dikirim ulang |
 | Ulang percobaan | Kirim: diulang hanya bila permintaan pasti belum sampai (koneksi ditolak, DNS). 5xx atau timeout saat kirim = `unknown`, TIDAK diulang (bisa ganda). 4xx isi (mis. 400, 422) gagal tanpa ulang. Endpoint baca (`check_number`, `status_msg_id`, `report_json`, `qr_status`) diulang maks. 2 kali pada 5xx/timeout |
-| Kunci salah, kuota, atau bentuk respons tidak cocok | Pemutus: 401/402/403/404/429 mengembalikan pesan ke antrean, dan 3 hasil kirim tidak diketahui beruntun menghentikan kiriman 15 menit (per proses). Antrean tidak gagal atau menjadi `unknown` massal |
+| Kunci salah, akun atau perangkat bermasalah | 401/402/403, atau 4xx yang isinya menyebut kunci: pesan kembali ke antrean; yang ke-3 beruntun memasang **henti darurat** toko itu (alasan tercatat, pulih hanya manual). `qr_status` yang jelas menyatakan terputus (diperiksa saat ada antrean, jawaban dipakai ulang 10 menit): henti darurat sebelum mengirim |
+| Batas laju, alamat salah, bentuk respons tidak cocok | 404/429 mengembalikan pesan ke antrean; itu dan 3 hasil kirim tidak diketahui beruntun menjeda kiriman 15 menit (per proses) |
 | Risiko blokir | `check_number` sebelum kirim (hanya "tidak terdaftar" yang jelas yang menghentikan), jeda acak 3-8 detik antar kiriman di live, batas frekuensi dan jam kirim yang sudah ada |
 | Pesan mode `simulation` | Ditahan dengan kode `SIMULATION_ONLY` oleh adaptor nyata. Semua pesan alur, pascapembelian dan after-sales saat ini dibuat bermode `simulation`, jadi TIDAK terkirim sampai pemilik memutuskan mengubahnya. Yang bisa terkirim: broadcast `internal_test` dan `production` |
-| Webhook tanpa tanda tangan | `POST /api/webhooks/woowa/<token>`: token aktif + sebelumnya (waktu-konstan; di live token lemah ditolak), maks. 64 KB, token salah dibatasi 120/menit per alamat, demo 404. Kunci ulangan memuat teks agar STOP tidak tertelan. Balasan kontak dikenal memicu `message.replied`; STOP memblokir nomor di semua toko (juga nomor tak dikenal); kontak tidak pernah dibuat. Yang disimpan hanya bentuk payload (`woowa_inbound`, migrasi 1030) |
+| Webhook tanpa tanda tangan | `POST /api/webhooks/woowa/<token>`: token aktif + sebelumnya (waktu-konstan; di live token lemah ditolak), maks. 64 KB, token salah dibatasi 120/menit per alamat, demo 404. Token terikat satu toko (`WOOWA_WEBHOOK_STORE` = kode toko): balasan kontak dikenal dicatat dan memicu `message.replied` hanya di toko itu; kosong = balasan diabaikan. STOP memblokir nomor di semua toko (juga nomor tak dikenal) dan tidak pernah dilewati cek ulangan. Kontak tidak pernah dibuat. Yang disimpan hanya bentuk payload (`woowa_inbound`, migrasi 1030) |
 | Tidak ada callback status | `reconcile.ts`: `status_msg_id` untuk pesan `accepted` (20 per putaran, ulang 30 menit, maks. 48 jam) dan `report_json` kemarin sekali sehari. Hanya kata persis `delivered`/`sampai`/`read`/`dibaca` yang mengubah status |
 | Gambar/berkas | Belum dibangun: antarmuka kirim saat ini teks saja |
 
+### Risiko yang diterima
+
+- **R-23, token webhook bocor:** pemegang token bisa mengirim `STOP` palsu dan memblokir nomor mana pun. Tindakan: ganti token (`eksekusi/OPERASI.md` §12). Belum ada fitur buka blokir di aplikasi; nomor yang terlanjur diblokir hanya bisa dibuka pemilik teknis di basis data (baris `message_blocks` dan persetujuan baru di `consent_log`), setelah orangnya terbukti memang tidak meminta berhenti.
+- **Pesan `unknown` menahan pemulihan:** pemulihan henti darurat ditolak selama ada pesan `sending`/`unknown`, sedangkan `unknown` dari WooWa tidak bisa dicari (tanpa kunci idempotensi) dan aplikasi belum punya tombol untuk menutupnya manual. Satu timeout saat kirim cukup untuk mengunci pemulihan. Harus diputuskan sebelum kirim nyata.
+
 ## 6. Bukti yang masih dibutuhkan (pemilik atau Hermes, setelah subdomain ada)
+
+Pesan alur, after-sales dan pascapembelian masih dibuat bermode `simulation`, jadi TIDAK terkirim walau `APP_MODE=live` dan flag kirim menyala. Mengubahnya adalah keputusan pemilik (B9) dan tugas terpisah.
 
 Tempel contoh (tanpa kunci) ke `app/fase0-mentah/woowa/` (di-gitignore) dengan nama `send*.json`, `check*.json`, `status*.json`, `report*.json`, `webhook*.json`, lalu jalankan `npm run woowa:cek-kontrak` di `app/`. Hasil "TIDAK" berarti pengurai di `parse.ts` harus disesuaikan.
 
@@ -71,3 +79,4 @@ Tempel contoh (tanpa kunci) ke `app/fase0-mentah/woowa/` (di-gitignore) dengan n
 3. Respons `check_number` untuk nomor terdaftar dan tidak terdaftar, `status_msg_id` pesan dibaca, `report_json`, `qr_status` saat perangkat terputus (cek sesi saat ini hanya melihat panggilan berhasil).
 4. Konfirmasi layanan yang dipakai (Server/Extension/Android) dan batas kirim paket Eco.
 5. Host `notifapi.com` diizinkan di jaringan VPS.
+6. Respons saat kunci sengaja salah. Bila WooWa menjawab 200 dengan teks galat (bukan 401/403), pemutus kunci tidak bekerja: pesan menjadi `unknown` 3 per 15 menit. Sesuaikan `notifapi.ts` sebelum kirim nyata.
