@@ -1,0 +1,51 @@
+# Agen V · tinjauan keamanan ketiga (22 Des 2026)
+
+Cabang `agen/keamanan-3` dari `agen/after-sales` (`a1a1e2a`). Tinjauan kode, tes lokal dan skill `security-review` (dijalankan sendiri tanpa subagent). Bukan uji penetrasi: tidak ada pemindaian host, jaringan keluar (selain registri paket), token atau deploy. Ringkasan temuan R-14 sampai R-20 dan gerbang konektor ada di [KEAMANAN.md](../KEAMANAN.md) bagian 3b dan 6.
+
+## Hasil
+
+Tidak ada temuan Tinggi atau Sedang (keyakinan sedang: dasar tinjauan kode manual dan tes, belum ada uji pihak luar). Enam temuan Rendah diperbaiki (R-14 sampai R-19), satu terbuka (R-20).
+
+## Diperiksa dan dinilai cukup
+
+| Area | Yang dilihat |
+|---|---|
+| Rute Peta Produk | Izin `maps.*` per rute; tema dikunci menurut `store_id`; produk anak tangga divalidasi milik toko; akun terbatas produk dan PIC kehilangan `maps.*`; `viewer` hanya agregat; aktivasi dan arsip butuh MFA segar. |
+| Impor tag CSV | Batas 200 KB (karakter) dan 5.000 baris; pola tag ketat; disaring menurut toko dan PIC; kontak di luar cakupan dijawab "tidak ditemukan"; tag tidak diekspor; `csvCell` menetralkan `= + - @`, tab dan CR pada ekspor. |
+| Mesin after-sales dan antrean tawaran | Isolasi toko; kunci per kontak; batas frekuensi ditegakkan terpusat di `domain/woowa/dispatch` (penundaan hanya menahan); STOP menutup kartu dan tawaran; pesan yang dicabut/diblokir dibatalkan; transport tetap mode simulasi dengan kirim mati. |
+| Simulasi balasan WA | Hanya pemilik (`demo.control`), 404 di live, kontak diperiksa milik toko. |
+| SSE | Hanya jenis dan revisi, disaring izin; tertutup saat akses dicabut atau cakupan berubah. Perubahan daftar produk tidak dibandingkan (tidak ada data yang ikut terkirim). |
+| Sesi | Rotasi saat login, pencabutan saat keluar, pengguna nonaktif langsung putus, `__Host-` + Secure + HttpOnly + Lax di live, login dibatasi laju. |
+| Webhook Scalev | HMAC `timingSafeEqual` atas isi mentah, batas 256 KB, dedup, karantina 500/jam, `business.test_event` tanpa tanda tangan dibalas 200 tanpa disimpan, replay sesudah retensi ditahan pemeriksaan usia event order. |
+| Cache, ekspor, rahasia | Kunci cache per toko dengan sidik cakupan; kekuatan rahasia live diperiksa; `secret_ref` tidak dicatat. |
+| Dependensi | `npm audit --omit=dev`: 0 kerentanan. |
+
+## Sisa dari Agen T (hitungan peserta se-toko)
+
+Diputuskan diperbaiki (R-16): perubahan kecil di `server/crm/pipelines.ts`.
+
+## Catatan yang bukan temuan
+
+- Mengarsipkan tema membatalkan antrean, tetapi tawaran yang sudah dibuat dan pesan yang sudah antre tetap ada. Ini perilaku bisnis; pemilik perlu tahu.
+- Balasan masuk nyata: `recordReply` tidak menyimpan isi pesan, jadi penanganan kata STOP harus ada di lapisan webhook. Dua balasan yang datang bersamaan bisa membuat dua tugas balas.
+- Tidak ada pembatas laju untuk impor dan API terautentikasi (R-06), tidak diubah.
+- R-13 tetap menunggu keputusan pemilik.
+
+## Belum diperiksa
+
+- `agen/woowa-adaptor` (adaptor nyata dan webhook masuk): menunggu permintaan orchestrator.
+- Infrastruktur VPS dan proksi, perilaku Scalev/Meta/WooWa nyata, rantai pasok di luar `npm audit`.
+
+## Hasil uji
+
+| Perintah | Hasil |
+|---|---|
+| lint, typecheck | bersih |
+| `npm test` | 750 lulus |
+| `test:integration` (basis data baru) | 387 lulus |
+| build | lulus |
+| e2e demo | 167 lulus, 7 dilewati |
+| e2e P4 | 10 lulus |
+| `npm audit --omit=dev` | 0 kerentanan |
+
+E2E memakai konfigurasi Playwright sementara (Chromium `/opt/pw-browsers/chromium`, tanpa trace), tidak di-commit.
