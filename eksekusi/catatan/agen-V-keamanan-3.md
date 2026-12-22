@@ -82,3 +82,7 @@ Temuan R-29 (Sedang), R-30, R-31 (Rendah) di `KEAMANAN.md` bagian 3d, dikirim ke
 Cek ulang `c0b236b`: R-29 dan R-30 diperbaiki, R-31 diaudit. Siap digabung.
 
 Susulan `6f2a4e6`: nomor kontak ditolak sebagai nomor uji. Siap digabung.
+
+## Lintasan akhir atas `067f08e` (semua saklar menyala)
+
+R-32 diperbaiki (`product-map/plan.ts`, `crm/product-map.ts`, tes di `peta-produk.test.ts`; gagal tanpa perbaikan). R-33 sampai R-36 dicatat di `KEAMANAN.md` bagian 3e dan 6. E2E tidak dijalankan.
