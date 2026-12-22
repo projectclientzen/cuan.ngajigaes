@@ -6,6 +6,13 @@
   servers {
     protocols h1 h2
   }
+  # Token webhook WooWa ada di path. Access log tidak dinyalakan, tetapi log galat (mis. upstream mati) memuat URI permintaan.
+  log default {
+    format filter {
+      wrap json
+      request>uri regexp (?i)/api/webhooks/woowa/[^?]+ /api/webhooks/woowa/***
+    }
+  }
 }
 
 {$STAGING_HOST} {
