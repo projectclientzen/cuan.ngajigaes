@@ -1,6 +1,6 @@
 # Agen X · Katalog produk dari Scalev
 
-Permintaan pemilik (22 Des 2026): "Untuk produk nanti pake yang aku udah setup di scalev". Branch `agen/katalog-scalev` dari `main-g5fjx8`. Migrasi 1050. Operasi: [OPERASI.md bagian 12](../OPERASI.md).
+Permintaan pemilik (22 Des 2026): "Untuk produk nanti pake yang aku udah setup di scalev". Branch `agen/katalog-scalev` dari `main-g5fjx8`. Migrasi 1050. Operasi: [OPERASI.md bagian 13](../OPERASI.md).
 
 ## Keputusan desain
 

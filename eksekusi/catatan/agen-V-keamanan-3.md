@@ -69,3 +69,8 @@ Susulan (izin orchestrator): `deploy/caddy/Caddyfile` menyaring `request>uri` di
 ## Batas ukuran isi proksi (temuan Agen Y)
 
 Dua rute CSV iklan diberi 2m di kedua templat nginx dan `Caddyfile`; rute lain tetap 512k. Uji `nginx:stable` dan `caddy:2`: 1,5 MB ke rute impor diteruskan utuh, 2,5 MB ditolak 413, 600 KB ke rute lain (termasuk approve/review dan webhook) ditolak 413, impor tag 450 KB lolos; token WooWa tetap 0 baris di log.
+
+## Tinjauan ulang WooWa `f38072a`
+
+R-27, R-28 dan R-24 diperbaiki; tidak ada temuan Tinggi/Sedang baru yang menahan penggabungan. Sebelum kirim nyata ada dua syarat di gerbang (`KEAMANAN.md` bagian 6): `unknown` tidak bisa diselesaikan, dan respons kunci salah belum diketahui. Cek di worktree: lint, typecheck, unit 795, integrasi 429, build lulus; e2e tidak dijalankan.
+

@@ -447,6 +447,19 @@ export class PgWoowaStore implements WoowaStore {
       await this.attempt(tx, id, "rejected_temporary", code, now);
     }, this.pool);
   }
+  async markGated(id: string, notBefore: Date, max: number, now: Date): Promise<"queued" | "failed"> {
+    return withTx(async (tx) => {
+      await this.attempt(tx, id, "rejected_temporary", "GATE_REJECT", now);
+      const n = toSafeInt((await maybeOne<{ n: string }>(tx, "select count(*)::text as n from message_attempts where message_id = $1 and code = 'GATE_REJECT'", [id]))?.n ?? "0");
+      const failed = n >= max;
+      await tx.query(
+        "update messages set status = $2, attempts = attempts - 1, not_before = $3, block_code = $4, last_error = $5, hold_code = null, updated_at = $6 where id = $1 and status = 'sending'",
+        [id, failed ? "failed" : "queued", notBefore, failed ? "GATE_EXHAUSTED" : null, failed ? "GATE_EXHAUSTED" : "TRANSPORT_DOWN", now],
+      );
+      if (failed) await appendOutbox(tx, this.storeId, "contact", id);
+      return failed ? "failed" : "queued";
+    }, this.pool);
+  }
   async markFailed(id: string, code: string, now: Date): Promise<void> {
     await withTx(async (tx) => {
       await tx.query("update messages set status = 'failed', block_code = $2, last_error = $2, updated_at = $3 where id = $1 and status = 'sending'", [id, code, now]);

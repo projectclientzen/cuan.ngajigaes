@@ -212,6 +212,11 @@ export interface WoowaStore {
   markRetry(id: string, notBefore: Date, code: string, now: Date): Promise<void>;
   markFailed(id: string, code: string, now: Date): Promise<void>;
   /**
+   * Ditolak pemutus (kunci, akun, batas laju) sebelum diterima: jatah percobaan dikembalikan. Penolakan ke-`max` pada pesan
+   * yang sama menggagalkannya (GATE_EXHAUSTED) agar tidak menahan antrean selamanya.
+   */
+  markGated(id: string, notBefore: Date, max: number, now: Date): Promise<"queued" | "failed">;
+  /**
    * Hasil pemeriksaan status oleh pengendali (bukan callback). not_found hanya membuka percobaan ulang bila `retryAt` ada
    * (penyedia dapat dicari secara otoritatif); null = tetap unknown atau, bila `exhausted`, gagal.
    */

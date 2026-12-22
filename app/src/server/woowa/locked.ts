@@ -1,6 +1,5 @@
-// Adaptor nyata WooWa: ADA tetapi TERKUNCI. Kontrak API WooWa Eco belum divalidasi (STATUS.md: "Belum diuji"), jadi tidak
-// ada satu pun permintaan jaringan yang ditulis di sini. Membuka kunci butuh mandat, nomor uji, validasi sesi dan
-// persetujuan eksplisit (PRD 11). Sampai itu terjadi, ready() = false sehingga semua pesan ditahan (TRANSPORT_DOWN).
+// Adaptor terkunci: dipakai bila live dan kedua flag menyala tetapi WOOWA_API_KEY belum ada. ready() = false sehingga
+// semua pesan ditahan (TRANSPORT_DOWN) tanpa permintaan jaringan.
 import type { Env } from "@/server/env";
 import { WoowaLockedError, type LookupResult, type SendResult, type WoowaTransport } from "./transport";
 
@@ -18,10 +17,10 @@ export class LockedWoowaTransport implements WoowaTransport {
   }
 
   async send(): Promise<SendResult> {
-    throw new WoowaLockedError("Adaptor WooWa nyata terkunci: kontrak API belum divalidasi.");
+    throw new WoowaLockedError("Adaptor WooWa terkunci: WOOWA_API_KEY belum ada.");
   }
 
   async lookup(): Promise<LookupResult> {
-    throw new WoowaLockedError("Adaptor WooWa nyata terkunci: kontrak API belum divalidasi.");
+    throw new WoowaLockedError("Adaptor WooWa terkunci: WOOWA_API_KEY belum ada.");
   }
 }

@@ -1,0 +1,103 @@
+// Penerimaan webhook pesan masuk WooWa (inti, tanpa Next). WooWa tidak menandatangani webhook, jadi satu-satunya bukti asal
+// adalah token acak di path; karena itu event hanya boleh melakukan dua hal yang aman: mencatat balasan (pemicu
+// `message.replied`) dan menghentikan kiriman (STOP). Kontak tidak pernah dibuat dari webhook. Isi pesan tidak disimpan.
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Pool } from "pg";
+import { isStopKeyword, normalizePhoneId } from "@/domain/woowa/phone";
+import { crmNow } from "@/server/crm/common";
+import { weakSecretReason } from "@/server/env";
+import { recordReply } from "@/server/crm/product-map";
+import { maybeOne, rows, withTx } from "@/server/db/tx";
+import { decryptValue } from "./identity";
+import { maskShape, parseInbound } from "./parse";
+import { PgWoowaStore } from "./pg";
+
+export const MAX_INBOUND_BYTES = 64 * 1024;
+export const MIN_TOKEN_LENGTH = 32;
+const PER_MINUTE = 120;
+
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+/** Token aktif atau sebelumnya (rotasi). Perbandingan waktu-konstan; token pendek (dan di live, lemah) tidak pernah diterima. */
+export function tokenMatches(got: string, env: Record<string, string | undefined> = process.env): boolean {
+  let ok = false;
+  for (const want of [env.WOOWA_WEBHOOK_TOKEN, env.WOOWA_WEBHOOK_TOKEN_PREVIOUS]) {
+    const w = want?.trim();
+    if (!w || w.length < MIN_TOKEN_LENGTH || (env.APP_MODE === "live" && weakSecretReason(w))) continue;
+    if (timingSafeEqual(digest(got), digest(w))) ok = true;
+  }
+  return ok;
+}
+
+// shortcut: hitungan per proses di memori (nginx juga membatasi /api/webhooks/); pindahkan ke DB bila web jadi >1 proses.
+const hits = new Map<string, { minute: number; n: number }>();
+export function rateLimited(client: string, now = Date.now()): boolean {
+  const minute = Math.floor(now / 60_000);
+  const h = hits.get(client);
+  if (!h || h.minute !== minute) {
+    if (hits.size > 5000) hits.clear();
+    hits.set(client, { minute, n: 1 });
+    return false;
+  }
+  return ++h.n > PER_MINUTE;
+}
+
+export type InboundOutcome = "stop" | "reply" | "unknown_number" | "ignored" | "unrecognized";
+export interface InboundResult {
+  status: number;
+  body: { status: string };
+}
+
+// shortcut: dekripsi semua identitas telepon toko (pola yang sama dengan STOP); pakai indeks HMAC bila kontak > puluhan ribu.
+async function contactsByPhone(pool: Pool, storeId: string, e164: string): Promise<string[]> {
+  const ids = await rows<{ contact_id: string; value_enc: string }>(
+    pool,
+    "select i.contact_id, i.value_enc from identities i join contacts c on c.id = i.contact_id where c.store_id = $1 and i.kind = 'phone'",
+    [storeId],
+  );
+  return [...new Set(ids.filter((i) => normalizePhoneId(decryptValue(i.value_enc)) === e164).map((i) => i.contact_id))];
+}
+
+export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Record<string, string | undefined> = process.env): Promise<InboundResult> {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody.toString("utf8"));
+  } catch {
+    return { status: 400, body: { status: "bukan_json" } };
+  }
+  const m = parseInbound(payload);
+  // Teks ikut kunci: bila msgId ternyata tidak unik per pesan, pesan berbeda tetap berbeda. Tanggal membatasi dampaknya pada
+  // balasan yang sama persis di hari lain.
+  const basis = m.msgId ? `${m.phone}\n${m.msgId}\n${m.text}` : rawBody.toString("utf8");
+  const key = `${digest(basis).toString("hex").slice(0, 40)}:${new Date().toISOString().slice(0, 10)}`;
+  const stop = !m.ignore && m.phone !== null && isStopKeyword(m.text);
+  // STOP tidak pernah dilewati oleh cek ulangan: penghentiannya sudah idempoten sendiri (kunci bukti per toko).
+  if (!stop && (await maybeOne(pool, "select 1 as x from woowa_inbound where event_key = $1", [key]))) return { status: 200, body: { status: "duplikat" } };
+
+  // Pemrosesan di bawah idempoten (kunci unik per toko), jadi event baru dicatat SETELAH berhasil: gagal = penyedia boleh mengulang.
+  let outcome: InboundOutcome = m.ignore ? "ignored" : m.phone ? "unknown_number" : "unrecognized";
+  if (!m.ignore && m.phone) {
+    // Satu token = satu toko (R-24): balasan hanya dicatat di toko itu. STOP tetap berlaku di semua toko.
+    const bound = env.WOOWA_WEBHOOK_STORE?.trim();
+    if (!stop && !bound) {
+      outcome = "ignored";
+      console.warn("[woowa] balasan diabaikan: WOOWA_WEBHOOK_STORE belum diisi kode toko");
+    }
+    for (const s of await rows<{ id: string; code: string }>(pool, "select id, code from stores where status = 'active' order by code")) {
+      if (!stop && s.code !== bound) continue;
+      const now = await crmNow(s.id, pool);
+      if (stop) {
+        // Nomor tak dikenal pun diblokir: bila kelak diimpor, ia sudah berhenti.
+        await new PgWoowaStore(pool, s.id, () => now).stopDestination(m.phone, "stop_reply_webhook_tanpa_tanda_tangan", `inbound:woowa:${key}`, now, null);
+        outcome = "stop";
+        continue;
+      }
+      for (const contactId of await contactsByPhone(pool, s.id, m.phone)) {
+        await withTx((tx) => recordReply(tx, s.id, contactId, `woowa:${key}:${contactId.slice(0, 8)}`, now), pool);
+        outcome = "reply";
+      }
+    }
+  }
+  await pool.query("insert into woowa_inbound (event_key, outcome, shape) values ($1, $2, $3::jsonb) on conflict do nothing", [key, outcome, JSON.stringify(maskShape(payload))]);
+  return { status: 200, body: { status: "diterima" } };
+}
