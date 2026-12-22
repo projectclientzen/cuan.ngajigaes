@@ -51,6 +51,8 @@ Dibutuhkan untuk: Fase 2. Dasar: PRD 02. Satu orang boleh memegang beberapa pera
 
 ## B3 · Katalog, HPP, refund, pencairan
 
+> **Keputusan pemilik 22 Des 2026:** "Untuk produk nanti pake yang aku udah setup di scalev". Daftar produk dan varian diambil dari katalog Scalev (sinkron baca saja, Agen X), bukan diketik ulang. Yang tetap diisi pemilik di sini: HPP/biaya per produk, refund dan pencairan.
+
 Dibutuhkan untuk: Fase 2 (laba operasional dan batas CPA benar). Dasar: PRD 13, 15, 27.
 
 | No | Pertanyaan | Usulan | Keputusan MZ |

@@ -37,7 +37,7 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 | R-03 | `style-src 'unsafe-inline'`: 30 komponen memakai atribut `style` (lebar bar, grafik). Injeksi CSS masih mungkin; injeksi skrip tidak (skrip bernonce, tanpa `unsafe-inline`/`unsafe-eval`). | Rendah | Pindahkan gaya dinamis ke variabel CSS atau kelas bila ingin menutupnya. |
 | R-04 | CSRF memakai `Host`/`X-Forwarded-Host`. Proksi yang tidak meneruskan `Host` asli membuat **semua** mutasi browser ditolak 403 (gagal tertutup, bukan celah). | Operasional | Konfigurasi proksi harus meneruskan `Host` (`proxy_set_header Host $host`) atau `X-Forwarded-Host`. Uji di staging. |
 | R-05 | Alamat klien untuk pembatas laju diambil dari entri terakhir `X-Forwarded-For`. Tanpa proksi tepercaya di depan, klien bisa memalsukannya dan menghindari bucket IP (bucket akun tetap berlaku). | Rendah | Server hanya mendengar di `127.0.0.1`; wajib di belakang proksi yang menimpa `X-Forwarded-For`. |
-| R-06 | Tidak ada pembatas laju atau batas ukuran isi untuk API terautentikasi di luar login/MFA/webhook (ekspor, pencarian, impor CSV). Pengguna sah yang disusupi bisa membebani server. | Rendah | Batas di proksi (`limit_req`, `client_max_body_size`); pembatas aplikasi bila perlu. |
+| R-06 | **Laju: diperbaiki** (Agen Y, 22 Des 2026). API terautentikasi dibatasi per pengguna dan toko: mutasi 60/menit, impor CSV dan aktivasinya 10/jam, ekspor 20/jam, pencarian (`?q=`) 120/menit, SSE 3 aliran per pengguna; tanpa sesi 60/menit per IP. 429 + `Retry-After`, tercatat di `audit_log` (`rate_limit.blocked`). **Sisa:** ukuran isi tetap dijaga proksi; baca tanpa `?q=` tidak dibatasi; batas SSE per proses; demo tidak dibatasi. Rincian: [catatan/agen-Y-rate-limit.md](catatan/agen-Y-rate-limit.md). Tes: `rate-limit.test.ts` (unit dan integrasi). | Rendah | Angka masih usulan, menunggu keputusan pemilik. |
 | R-07 | HSTS `max-age` 1 tahun tanpa `includeSubDomains`/preload (disengaja agar subdomain lain tidak ikut terkunci). Aplikasi mengirimnya hanya di `APP_MODE=live`; proksi `deploy/` membuang kiriman itu dan memasang miliknya (bagian 4a). | Info | Pasang aplikasi selalu di belakang proksi `deploy/`; tanpa proksi itu, staging (`test`) tidak punya HSTS. |
 | R-08 | Satu pengecekan `npm audit` pada satu waktu; tidak ada pemindaian berkala, SAST atau pindai rahasia otomatis di CI. | Sedang | Jadwalkan `npm audit --omit=dev` dan pindai rahasia di CI staging. |
 | R-09 | Demo/test mengizinkan rahasia lemah dan akun seed `.test`. Hanya aman bila lingkungan itu tidak terbuka ke internet. | Rendah | Staging (`APP_MODE=test`) tetap di balik TLS dan, sebaiknya, daftar IP atau SSO proksi; jangan isi data pelanggan nyata. |
@@ -72,7 +72,7 @@ Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan 
 
 ## 3c. Tinjauan adaptor WooWa nyata dan webhook masuk (Agen V, 22 Des 2026, `c5ec18a`)
 
-Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Commit sesudah `c5ec18a` (termasuk pemutus 4xx) **belum** ditinjau.
+Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Tabel pertama adalah temuan pada `c5ec18a`; status sesudah perbaikan ada di tinjauan ulang di bawahnya.
 
 | ID | Temuan | Tingkat | Saran perbaikan |
 |---|---|---|---|
@@ -84,6 +84,22 @@ Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Commit sesudah `c
 | R-26 | Pembatas 120/menit per IP berlaku sebelum cek token, padahal semua webhook sah datang dari satu IP. Lonjakan balasan dijawab 429 dan perilaku ulang WooWa tidak diketahui, jadi STOP bisa hilang. | Rendah | Batasi hanya permintaan bertoken salah; biarkan proksi membatasi laju total. |
 
 Sudah cukup di `c5ec18a`: perbandingan token waktu-konstan dengan rotasi (`_PREVIOUS`); token salah dijawab 404 seperti rute tak ada; isi dibatasi 64 KB; galat tidak dikembalikan dan isi pesan tidak disimpan (hanya bentuk payload); kontak tidak pernah dibuat dari webhook; `key` hanya di body permintaan, tidak pernah ke log atau galat, `redirect: "error"`, alamat terkunci ke `notifapi.com` di live; adaptor nyata hanya bila live, `WOOWA_SEND_ENABLED`, `CONNECTORS_ENABLED` dan `WOOWA_API_KEY`; pesan bermode simulasi ditahan (`SIMULATION_ONLY`); rekonsiliasi status dibatasi toko; skrip `woowa:cek-kontrak` hanya mencetak bentuk.
+
+### Tinjauan ulang `9b9b117` (perbaikan di `a705562`)
+
+Diuji di worktree terpisah: typecheck, lint, unit 766, integrasi 410, build lulus. E2E tidak dijalankan.
+
+| ID | Status |
+|---|---|
+| R-21 | **Diperbaiki.** Kunci = `hash(nomor, id, teks)` + tanggal. Ulangan hanya dicatat sesudah diproses, jadi STOP kedua yang sama persis di hari yang sama aman (nomor sudah diblokir, blokir tidak bisa dihapus). |
+| R-22 | **Diperbaiki untuk nginx** (`deploy/nginx/`): `location /api/webhooks/woowa/` dengan `access_log off` dan `error_log … crit`, juga di server port 80. Diuji dengan `nginx:stable`: baris log bertoken dari 204 menjadi 0 (normal, isi besar, banjir `limit_req`, upstream mati, port 80). Caddy (`deploy/caddy/Caddyfile`): URI disamarkan di log galat; dengan `caddy:2`, baris bertoken dari 5 menjadi 0. **`Caddyfile.berkas` belum diubah** (dipakai bila `CADDYFILE=Caddyfile.berkas`). |
+| R-23 | Diterima sebagai risiko (keputusan orchestrator). |
+| R-24 | Tidak diubah. Bisa diterima **selama hanya satu toko aktif** (syarat di bagian 6). |
+| R-25, R-26 | **Diperbaiki.** |
+| R-27 (Sedang, baru) | `parse.ts` berhenti pada field pengirim pertama yang panjangnya cocok, belum tentu nomor. `{phone_no: nomor, sender: "Budi Santoso", message: "STOP"}` (juga `from` berisi `…@lid` atau `chat_id` buram) menghasilkan pengirim kosong: STOP dibalas 200 dan nomor tidak diblokir. Dibuktikan dengan 3 kasus sementara; di `c5ec18a` `phone_no` masih menang. Bentuk payload nyata belum diketahui. Saran: ambil kandidat pertama yang lolos `normalizePhoneId`, dan tandai grup bila kandidat mana pun berakhiran `@g.us`. |
+| R-28 (Rendah, baru) | Dari baca kode: pesan yang ditolak pemutus tetap menambah `attempts` (komentar menyebut sebaliknya) dan kembali paling depan antrean. Bila 403/404 ternyata berlaku per nomor, satu pesan menahan seluruh antrean terus-menerus. Saran: kembalikan `attempts`, atau gagalkan pesan sesudah N kali ditolak pemutus. |
+
+Pemutus sudah cukup untuk hal lain: tidak ada kirim ganda (4xx berarti belum diterima, klaim pesan atomik di database), tidak ada putaran panas (pesan ditahan 15 menit). Keadaannya per proses, jadi worker utama dan `worker:woowa` masing-masing bisa mencoba sekali (atau 3 hasil tidak diketahui) sebelum berhenti.
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
@@ -102,6 +118,8 @@ Diperiksa setelah `deploy/` (Agen L) digabung. Sumber tiap header:
 |---|---|---|
 | CSP bernonce (halaman, 404, API), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, COOP, CORP | **Aplikasi saja** (`src/proxy.ts`, `next.config.ts`) | Proksi tidak menambah satu pun. CSP berubah per permintaan (nonce): proksi dilarang menambah atau menimpanya. |
 | Strict-Transport-Security | **Proksi saja** (nginx dan Caddy di `deploy/`, nilai `max-age=31536000`) | Aplikasi tetap mengirimnya di `APP_MODE=live`, tetapi proksi membuangnya: `proxy_hide_header Strict-Transport-Security;` di server 443 nginx, `header_down -Strict-Transport-Security` di setiap `reverse_proxy` Caddy. |
+
+Batas ukuran isi di proksi: 512k, kecuali `/api/v1/ads/imports` dan `/api/v1/ads/reconciliations` (CSV sampai 1 MB) yang 2m. Impor tag (maks 200 KB) muat di 512k. `Caddyfile.berkas` masih 512KB di semua rute.
 
 HSTS ganda sudah dihapus. Diuji lokal dengan upstream tiruan yang mengirim HSTS sendiri (`nginx:stable`, `caddy:2`): satu header di halaman, SSE dan webhook; tanpa direktif buang jadi dua. `deploy/latihan/bukti-proksi.sh port` menghitung header HSTS (harus 1, selain itu keluar gagal). Belum diulang di VPS. Alasan proksi jadi sumber: staging berjalan `APP_MODE=test` sehingga aplikasi tidak mengirim HSTS sama sekali.
 
@@ -126,7 +144,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 
 **Semua konektor**
 - [ ] Bagian 4 terpenuhi, terutama peran database terpisah dan aplikasi bukan superuser (R-01). Paket staging sekarang masih memakai superuser (bagian 4a).
-- [ ] Proksi membatasi ukuran isi dan laju, termasuk di `/api/webhooks/` dan impor CSV (R-06). Aplikasi tidak punya pembatas laju di sana.
+- [ ] Proksi membatasi ukuran isi dan laju, termasuk di `/api/webhooks/` (aplikasi tidak membatasi laju webhook). Impor CSV dan API terautentikasi punya batas laju di aplikasi; ukuran isi tetap di proksi (R-06).
 - [ ] Rahasia hanya lewat `secret_ref` (`env:` atau berkas rahasia), berbeda antara staging dan produksi, tidak pernah masuk log, Git atau jawaban API. Periksa log sesudah uji pertama.
 - [ ] `npm audit --omit=dev`, unit, integrasi dan e2e lulus.
 - [ ] Uji penetrasi eksternal terjadwal (belum pernah dilakukan).
@@ -143,10 +161,11 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] Tidak ada jalur tulis ke akun iklan.
 
 **WooWa (nyata, lewat `agen/woowa-adaptor`)**
-- [ ] R-21 diperbaiki dan diuji; commit sesudah `c5ec18a` ditinjau (bagian 3c).
+- [ ] R-27 diperbaiki dan diuji (bagian 3c).
+- [ ] Tepat satu toko berstatus aktif di database live. Sebelum toko kedua aktif: ikat token webhook dan kunci WooWa ke satu toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
-- [ ] Token webhook tidak tercatat di access log proksi (R-22).
-- [ ] Kunci salah atau 429 tidak menggagalkan permanen seluruh antrean (pemutus 4xx bekerja).
+- [ ] Token webhook tidak tercatat di access log **dan** error log proksi (R-22). Cek di server nyata sesudah uji pertama: `grep -c <token> /var/log/nginx/*.log` harus 0. Jangan pakai `Caddyfile.berkas` untuk WooWa: log galatnya belum disaring.
+- [ ] Contoh galat nyata (401, 403, 404, 429) diketahui: status mana yang soal akun dan mana yang soal satu nomor (R-28).
 - [ ] Webhook tanpa tanda tangan: token acak panjang di path, bisa dirotasi, tidak tercatat di log proksi; isi divalidasi ketat, ukuran dan laju dibatasi, hanya nomor kontak yang dikenal.
 - [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).
 - [ ] Balasan STOP mencabut izin dan memblokir nomor, bukan hanya dicatat sebagai balasan. Uji dengan nomor internal.

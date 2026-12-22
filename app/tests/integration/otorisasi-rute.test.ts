@@ -194,6 +194,8 @@ beforeAll(async () => {
   passwords = Object.fromEntries(SEED_USERS.map((u) => [u.login, "Sandi-" + u.key + "-12345"]));
   await seedTestData(url, passwords);
   useTestMode(url);
+  // Sapuan semua rute x semua peran melebihi batas laju nyata; batas nyata diuji di rate-limit.test.ts.
+  process.env.NG_RATE_FACTOR = "100";
   pool = newPool(url);
 
   const demo = await one("select id from stores where code = 'store-demo'");
@@ -239,6 +241,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   sess.current = null;
+  delete process.env.NG_RATE_FACTOR;
   await pool.end();
   const { getPool } = await import("../../src/server/db/pool");
   await getPool().end().catch(() => {});

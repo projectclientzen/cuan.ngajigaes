@@ -33,7 +33,7 @@ Diputuskan diperbaiki (R-16): perubahan kecil di `server/crm/pipelines.ts`.
 
 ## Belum diperiksa
 
-- `agen/woowa-adaptor` sesudah `c5ec18a` (termasuk pemutus 4xx dan hasil merge dengan `main`).
+- E2E pada `agen/woowa-adaptor`.
 - Infrastruktur VPS dan proksi, perilaku Scalev/Meta/WooWa nyata, rantai pasok di luar `npm audit`.
 
 ## Hasil uji
@@ -55,3 +55,17 @@ E2E memakai konfigurasi Playwright sementara (Chromium `/opt/pw-browsers/chromiu
 Temuan R-21 (Sedang) sampai R-26 (Rendah) dan yang dinilai cukup: [KEAMANAN.md](../KEAMANAN.md) bagian 3c. Cara: baca diff, jalankan `woowa-notifapi.test.ts` cabang itu (17 lulus) dan dua kiriman webhook sementara di worktree terpisah untuk R-21. Tidak ada berkas Agen W yang diubah.
 
 Saat cabang itu digabung, tes "R-10: rute di luar /api/v1" di `otorisasi-rute.test.ts` akan gagal sampai rute `webhooks/woowa/[token]` ditambahkan ke daftarnya.
+
+## Tinjauan ulang `9b9b117`
+
+R-21, R-25, R-26 diperbaiki. Baru: R-27 (Sedang, STOP hilang bila field pengirim pertama bukan nomor) dan R-28 (Rendah, pemutus). R-24 bisa diterima selama satu toko aktif. Rincian di `KEAMANAN.md` bagian 3c. Uji di cabang itu: typecheck, lint, unit 766, integrasi 410, build lulus.
+
+## R-22: log proksi
+
+Izin orchestrator untuk templat nginx di `deploy/nginx/`. `access_log off` saja tidak cukup: penolakan `limit_req`, upstream mati dan isi besar mencatat baris permintaan di error log, jadi ditambah `error_log /var/log/nginx/error.log crit` pada lokasi itu (galat upstream untuk jalur ini tidak lagi tercatat di nginx; aplikasi dan jalur lain tidak berubah). Uji: `nginx -t` dan permintaan nyata terhadap `nginx:stable` dengan upstream tiruan, untuk kedua templat: 0 baris bertoken, satu header HSTS, `X-Forwarded-For` tetap ditimpa, webhook Scalev tetap tercatat. Caddy (`caddy:2`, tidak diubah): 1 baris bertoken saat upstream mati.
+
+Susulan (izin orchestrator): `deploy/caddy/Caddyfile` menyaring `request>uri` di log bawaan. Uji `caddy:2` (validate, teruskan utuh, isi besar, upstream putus/mati, respons terpotong, huruf besar, query): 5 baris bertoken menjadi 0, URI rute lain tetap utuh. `Caddyfile.berkas` di luar izin, belum diubah.
+
+## Batas ukuran isi proksi (temuan Agen Y)
+
+Dua rute CSV iklan diberi 2m di kedua templat nginx dan `Caddyfile`; rute lain tetap 512k. Uji `nginx:stable` dan `caddy:2`: 1,5 MB ke rute impor diteruskan utuh, 2,5 MB ditolak 413, 600 KB ke rute lain (termasuk approve/review dan webhook) ditolak 413, impor tag 450 KB lolos; token WooWa tetap 0 baris di log.
