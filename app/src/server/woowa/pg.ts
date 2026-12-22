@@ -453,6 +453,13 @@ export class PgWoowaStore implements WoowaStore {
     await q.query("insert into message_attempts (message_id, n, outcome, code, at) select id, greatest(attempts, 1), $2, $3, $4 from messages where id = $1", [id, outcome, code, now]);
   }
 
+  // shortcut: mendekripsi semua nomor seperti STOP; hanya dipakai saat pemilik menyimpan atau menguji nomor internal.
+  async matchesContact(e164s: string[]): Promise<boolean> {
+    const want = new Set(e164s);
+    const all = await rows<{ value_enc: string }>(this.pool, "select value_enc from identities where kind = 'phone'");
+    return all.some((i) => want.has(normalizePhoneId(decryptValue(i.value_enc)) ?? ""));
+  }
+
   private async getPolicyOn(q: Queryable): Promise<StorePolicy> {
     const r = await maybeOne<{ config: Partial<StorePolicy> }>(q, "select config from woowa_policy where store_id = $1", [this.storeId]);
     return { service: { ...DEFAULT_SERVICE, ...r?.config.service }, internalNumbers: r?.config.internalNumbers ?? [] };

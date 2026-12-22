@@ -432,6 +432,9 @@ export class MemoryWoowaStore implements WoowaStore {
     }
     return n;
   }
+  async matchesContact(e164s: string[]): Promise<boolean> {
+    return e164s.some((n) => this.world.contactsByPhone(n).length > 0);
+  }
   async getPolicy(): Promise<StorePolicy> {
     return structuredClone(this.policy);
   }
