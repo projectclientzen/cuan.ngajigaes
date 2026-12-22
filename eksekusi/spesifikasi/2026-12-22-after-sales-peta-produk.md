@@ -79,14 +79,14 @@ Tahap baku (tidak bisa diganti nama), urutan:
 | `message.replied` (pemicu) | Webhook pesan masuk WooWa; sekarang adaptor simulasi + tombol demo | Alur after-sales/penawaran kontak itu dijeda; buat tugas CS "Balas pelanggan" dengan tenggat; otomatisasi lanjut setelah CS menandai selesai |
 | `contact.has_tag` (fakta, sudah ada) | Tag dari CS atau impor CSV | Dipakai untuk webinar: `webinar-hadir:<kode>` / `webinar-absen:<kode>` |
 | Impor tag CSV | Unggah di halaman kontak (pemilik/CS) | Kolom: ID kontak, tag. Dry-run dulu, baris tak cocok dilaporkan |
-| Tunggu sampai waktu WIB (sudah ada) | Editor alur | Untuk "tunggu sampai jam webinar + 2 jam", lalu cabang hadir/tidak hadir |
+| Tunggu sampai tanggal + jam WIB (koreksi 22 Des: sebelumnya keliru ditulis "sudah ada"; Agen T menambah mode `datetime`) | Editor alur | Untuk "tunggu sampai jam webinar + 2 jam", lalu cabang hadir/tidak hadir |
 
 ## 6. Tampilan
 
 - Menu baru di bawah Pipeline: **Peta Produk**.
 - Daftar tema; klik tema = diagram tangga (kotak produk, panah anak tangga berlabel jenis, jeda, prioritas). Pakai gaya editor diagram yang ada (BRIEF-DESIGN: sidebar putih, emerald, DM Sans).
 - Tiap anak tangga menampilkan periode terpilih: pemilik produk asal, ditawari, berminat, menang, omzet tujuan, konversi (menang/ditawari) dan jumlah antre karena prioritas/batas frekuensi.
-- Panel kanan untuk mengatur anak tangga. Tombol Simpan draf, Simulasikan (data contoh, tanpa kirim), Aktifkan (pemilik).
+- Dialog (koreksi 22 Des: dibangun sebagai dialog, bukan panel kanan) untuk mengatur anak tangga. Tombol Simpan draf, Simulasikan (data contoh, tanpa kirim), Aktifkan (pemilik).
 - Ponsel: daftar bertingkat (bukan diagram) per tema, sesuai antislop layout mobile.
 - Hak akses: pemilik ubah dan aktifkan; marketing ubah draf dan lihat angka; CS lihat saja; pengamat lihat angka agregat.
 
