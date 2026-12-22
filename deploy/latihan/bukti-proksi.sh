@@ -81,6 +81,11 @@ bukti_port() {
     -d "{\"login\":\"owner@ngajigaes.test\",\"password\":\"$PW\"}" | tr -d '\r' | grep -iE '^(HTTP|set-cookie|strict-transport)' | redact
   echo "--- HSTS pada halaman biasa, SSE dan 404:"
   for p in /masuk /api/v1/events /tidak-ada; do printf '%-18s ' "$p"; cv -sI "https://$H$p" | tr -d '\r' | awk 'BEGIN{h="(tanpa HSTS)"} /^HTTP/{s=$0} tolower($0) ~ /^strict-transport-security/{h=$0} END{print s " | " h}'; done
+  echo "--- jumlah header Strict-Transport-Security per respons (harus 1, satu sumber = proksi):"
+  for p in /masuk /api/v1/events /tidak-ada; do
+    local n; n="$(cv -sI --max-time 5 "https://$H$p" 2>/dev/null | grep -ci '^strict-transport-security:')"
+    if [ "$n" = 1 ]; then echo "  $p: 1 OK"; else echo "  $p: $n GAGAL"; GAGAL=1; fi
+  done
   echo "--- http:80 dialihkan ke https:"
   curl -sSI --noproxy '*' "http://127.0.0.1/masuk" -H "Host: $H" | tr -d '\r' | grep -iE '^(HTTP|location)'
   echo "--- Host tak dikenal ditolak:"
@@ -115,3 +120,4 @@ case "$WHAT" in
   kontrol) kontrol_buffer;;
   semua) bukti_port; bukti_xff; bukti_sse_header; bukti_sse; kontrol_buffer;;
 esac
+exit "${GAGAL:-0}"

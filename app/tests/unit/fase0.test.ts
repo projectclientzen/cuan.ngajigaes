@@ -434,6 +434,14 @@ describe("fase0: jaminan keamanan alat", () => {
     expect(nyata, "minimal satu sampel respons nyata tersamarkan").toBeGreaterThan(0);
   });
 
+  it("fixture nyata-tersamarkan tidak memuat phone, email atau alamat pelanggan", () => {
+    const kunci = (v: unknown): string[] =>
+      v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...kunci(x)]) : [];
+    const nyata = muat("scalev").concat(muat("woowa")).filter((s) => s.meta.label === "nyata-tersamarkan");
+    expect(nyata.length).toBeGreaterThan(0);
+    for (const s of nyata) expect(kunci(s.body).filter((k) => /phone|email|address|alamat|telepon/i.test(k)), s.berkas).toEqual([]);
+  });
+
   it("CLI cocokkan: kode keluar 0 untuk sampel bersih, 1 untuk selisih, 2 untuk masukan rusak; keluaran --json valid", () => {
     const jalan = (...a: string[]) => spawnSync("npx", ["tsx", "scripts/fase0/cocokkan.ts", ...a], { encoding: "utf8" });
     const ok = jalan("--sumber", "scalev", "--masuk", "tests/fixtures/fase0/scalev", "--json");

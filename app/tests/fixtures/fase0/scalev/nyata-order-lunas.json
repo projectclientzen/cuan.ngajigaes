@@ -9,7 +9,7 @@
     "catatan": "Respons NYATA Scalev 2026-12-19, disamarkan via npm run fase0:samarkan. Direduksi ke bidang yang dibaca adaptor; bidang token/URL/media/QRIS dibuang sebelum disamarkan. Detail order di root (tanpa amplop data) sesuai GET /v3/orders/{id} nyata."
   },
   "body": {
-    "order_id": "261219CMKADGV",
+    "order_id": "261219ZWBDSNN",
     "status": "completed",
     "payment_status": "paid",
     "last_updated_at": "2026-12-19T10:34:54Z",
@@ -20,14 +20,14 @@
     "unique_code_discount": "0.00",
     "draft_time": "2026-12-19T10:34:25Z",
     "customer": {
-      "id": 28530565,
+      "id": 80056776,
       "name": "Pelanggan Samar efc1f7"
     },
     "orderlines": [
       {
-        "id": "01a28ddd-fc0a-766b-a01b-7b3dcdd0b4be",
+        "id": "02abe826-dae0-7ffe-8650-8b7d3b35147e",
         "quantity": 1,
-        "variant": 46172,
+        "variant": 77562,
         "variant_price": "150000.00",
         "discount": "52000.00",
         "discount_code_discount": "0.00"

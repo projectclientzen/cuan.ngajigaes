@@ -40,6 +40,8 @@ server {
 
   # HSTS. Setiap location yang memakai add_header sendiri harus mengulang baris ini (add_header tidak diwarisi bila ada di level bawah).
   add_header Strict-Transport-Security "max-age=31536000" always;
+  # Proksi satu-satunya sumber: buang HSTS dari aplikasi (APP_MODE=live). Diwarisi semua location selama tidak ada proxy_hide_header di location.
+  proxy_hide_header Strict-Transport-Security;
 
   client_max_body_size 512k;   # webhook dibatasi 256 KiB di aplikasi; ekspor CSV tidak diunggah
 

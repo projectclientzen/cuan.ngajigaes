@@ -1,22 +1,22 @@
-# Laporan kesiapan NgajiGaes (P7, 18 Des 2026)
+# Laporan kesiapan NgajiGaes (P7, 18 Des 2026; bagian 1, 2, 5, 6 diperbarui 22 Des 2026)
 
-**Status selesai lokal tidak mengizinkan deployment.** P0–P7 selesai di pengembangan lokal dengan data sintetis dan transport tiruan. Tidak ada konektor asli, akun asli, VPS, domain, DNS atau pesan nyata yang dipakai atau dibuat. Aplikasi belum boleh dipasang di produksi, dihubungkan ke akun asli atau dipakai mengirim pesan. Izin rilis adalah keputusan pemilik per sumber, setelah bukti eksternal di bawah ada. Matriks uji lengkap: [UJI.md](UJI.md). Operasi: [OPERASI.md](OPERASI.md). Uji beban: [bukti-perf](bukti-perf/README.md).
+**Status selesai lokal tidak mengizinkan deployment.** P0–P7 selesai di pengembangan lokal. Sesudahnya (19–20 Des 2026) Hermes membaca Meta dan Scalev asli (baca saja) dan memasang staging sebagian di VPS dengan data uji. Tidak ada pesan nyata, perubahan iklan atau pemasangan produksi. Aplikasi belum boleh dipasang di produksi atau dipakai mengirim pesan. Izin rilis adalah keputusan pemilik per sumber, setelah bukti eksternal di bawah ada. Matriks uji lengkap: [UJI.md](UJI.md). Operasi: [OPERASI.md](OPERASI.md). Uji beban: [bukti-perf](bukti-perf/README.md).
 
 ## 1. Status per sumber
 
-Skala: **simulasi** (hanya adaptor sintetis/tiruan, tidak ada kontak ke sumber), **belum diuji** (belum ada uji sama sekali terhadap sumber nyata), **lolos uji eksternal** (bukti dari sumber nyata ada), **bermasalah** (uji eksternal dijalankan dan gagal). Tidak ada sumber yang berstatus lolos uji eksternal atau bermasalah karena tidak satu pun diuji secara eksternal.
+Skala: **simulasi** (hanya adaptor sintetis/tiruan, tidak ada kontak ke sumber), **belum diuji** (belum ada uji sama sekali terhadap sumber nyata), **lolos sebagian** (sebagian bukti dari sumber nyata ada, sisanya disebut), **lolos uji eksternal** (bukti lengkap), **bermasalah** (uji eksternal dijalankan dan gagal).
 
 | Sumber | Status | Yang ada (lokal) | Yang belum ada (eksternal) |
 |---|---|---|---|
-| **Scalev** | **simulasi** | Webhook berverifikasi tanda tangan (adaptor uji), inbox unik, pembaruan status dalam transaksi, urutan event terbalik, paid lalu settled, rekonsiliasi dengan sumber baca tiruan, SSE (U01, U15–U17). `paid_at` tertulis satu kali. Replay 100 event lokal: 100/100 dalam 10 detik, p95 ≈ 24 ms (bukan angka koneksi nyata). | Toko nyata, jenis event dan urutan sebenarnya, validasi tanda tangan webhook nyata, status dan waktu pembayaran, event checkout/intent (fitur ditandai belum tersedia bila tidak terbukti), rekonsiliasi dengan API baca nyata, tampilan 10 detik dari Scalev nyata. |
-| **Meta Ads Insights** | **simulasi** (H01–H08 dan H10 **belum diuji**; H09 hitungan lulus lokal) | Sinkron harian dan periode dengan sumber sintetis, staging lalu terbit atomik, hasil parsial tidak menggantikan snapshot lengkap, akses ditolak menahan saran, impor CSV dua langkah dengan persetujuan MFA, atribusi satu kredit utama, mesin saran PRD 17 (P7). Klien HTTP terkunci: `CONNECTORS_ENABLED` dan `META_SYNC_ENABLED` mati, nol panggilan ke `graph.facebook.com`. | Seluruh H01–H10 di [PROMPT-HERMES.md](PROMPT-HERMES.md): token baca dan identitas akun, kontrak respons nyata (nama field, paginasi), rekonsiliasi tujuh hari dengan Ads Manager (wajib untuk laporan lengkap, PRD 19), bukti klik/UTM dari Scalev nyata, rotasi token. Alur input dan layar rekonsiliasi belum dibuat. |
+| **Scalev** | **lolos sebagian** (API baca tervalidasi, webhook belum) | Adaptor baca diluruskan ke kontrak nyata; 4.326 order nyata terbaca dan direkonsiliasi, jalankan ulang tanpa data baru ([catatan](catatan/hermes-scalev-nyata.md)). Webhook `/api/webhooks/orderscalev` diuji lokal (U01, U15–U17). | Webhook dan tanda tangan nyata (belum dipasang), event refund nyata, urutan event, UTM/checkout intent (tidak ada di respons API order), latensi dan tampilan 10 detik dari Scalev nyata, API key baca saja. |
+| **Meta Ads Insights** | **lolos sebagian** (H01, H03, H04, H06 lulus data nyata; H02 bersyarat) | Sinkron nyata baca saja, rekonsiliasi ekspor Ads Manager 13–19 Des: 6/7 hari identik, 19 Des selisih Rp4 + 1 impresi ([catatan](catatan/hermes-meta-validasi-3.md)). H05, H08, H09 lulus simulasi. | Ulang H02 untuk 19 Des setelah data stabil, token baca saja (H01), H07 jejak order (menunggu webhook Scalev), rotasi token asli (H10 sebagian), H08/H09 dengan data nyata. `META_SYNC_ENABLED` belum dinyalakan. |
 | **WooWa Eco** | **simulasi** (adaptor nyata sengaja terkunci, tanpa kode jaringan) | Pengendali pengiriman, normalisasi nomor, STOP lintas kampanye dan alur, timeout menjadi `unknown` tanpa kirim ulang buta, callback idempoten, bukti wajib untuk sampai, henti darurat, pemulihan tiga konfirmasi (U03–U05, U22, F10, F12). Semua pesan hanya direkam. | Kontrak API (kirim, status, webhook, tanda tangan), sesi WooWa, batas kirim, balasan STOP nyata, nomor uji berizin, mandat pengiriman internal, bukti izin penerima, webhook publik, kirim ulang, metrik pemulihan 72 jam dan penawaran 7 hari. Batas kirim dan template memakai parameter uji (`DEFAULT_LIMITS`). |
-| **VPS, domain, TLS, backup luar VPS** | **belum diuji** | Skrip backup/restore dan pemantauan, latihan lokal lulus ([OPERASI.md](OPERASI.md)). | Seluruh pemasangan: staging terpisah, TLS, proksi (SSE tanpa buffering diuji di proksi nyata), penyimpanan backup di luar VPS, latihan restore dari sana, uji kapasitas VPS. |
+| **VPS, domain, TLS, backup luar VPS** | **lolos sebagian** (staging sebagian; uji beban di VPS gagal) | Stack mode test jalan di VPS pemilik, backup lokal dan restore 7 detik lulus ([laporan](bukti-ops/fase1-vps/LAPORAN-STAGING.md)). | Subdomain, TLS asli, proksi (SSE, X-Forwarded-For), backup di luar VPS. Uji beban 100.000 order di VPS bersama: p95 4.618 ms, di atas sasaran 3.000 ms; ulang di jam sepi. |
 | **Produksi** | **belum diaktifkan** | – | Tinjauan pemilik sesuai lingkup rilis. |
 
 ## 2. Hasil uji lokal (ringkas)
 
-Ringkasan jumlah per status ada di [UJI.md](UJI.md): 53 ID, 40 lulus lokal (simulasi) termasuk U11 dan F05, 2 belum diuji (U07, F16) dan 11 menunggu bukti eksternal (H01–H08, H10, U24, U25). Rincian angka perintah terakhir ada di [STATUS.md](STATUS.md) dan [catatan Agen I](catatan/agen-I-p7-rilis.md).
+Dihitung dari baris [UJI.md](UJI.md) (tabel ringkasan di bagian bawah berkas itu masih angka 18 Des): 53 ID = 41 lulus lokal (simulasi), 3 lulus (simulasi: H05, H08, H09), 4 lulus data nyata (H01, H03, H04, H06), 1 lulus bersyarat (H02), 1 sebagian (H10), 3 menunggu bukti eksternal (H07, U24, U25). Rincian angka perintah ada di [STATUS.md](STATUS.md) dan catatan agen.
 
 Uji beban lokal (100.000 order, 10 pengguna bersamaan, satu mesin 4 vCPU): p95 ringkasan 1.959 ms, sasaran ≤ 3.000 ms lulus lokal. Ini bukan janji kapasitas VPS (PRD 18). Latensi browser dicatat terpisah (p95 4.714 ms untuk 10 pengguna dengan Chromium di mesin yang sama).
 
@@ -66,19 +66,19 @@ Centang hanya yang sudah terbukti. Urutan: laporan lebih dulu, kanal pesan terak
 
 Rujukan: [BRIEF-HERMES-META-ADS.md](../BRIEF-HERMES-META-ADS.md) dan [PROMPT-HERMES.md](PROMPT-HERMES.md). Hermes tidak mengubah iklan, anggaran atau data Scalev, dan tidak mengirim token melalui dokumen.
 
-- [ ] **H01 Akses**: bisnis, aplikasi, akun iklan dan pengguna teknis terkait; token disimpan sebagai `secret_ref` di server; identitas, zona dan mata uang akun tercatat; akun di luar cakupan ditolak; daftar request membuktikan tidak ada operasi ubah.
-- [ ] **Kontrak respons**: satu hari tutup tingkat iklan dengan field persis `DAILY_FIELDS`; bandingkan dengan `http-client.ts` dan `source.ts`; simpan fixture tersamarkan; perbaiki kode seminimal mungkin dengan tes.
-- [ ] **Sinkron uji** di database terpisah: satu hari, tujuh hari tutup, lalu histori 30 hari; ulangi sinkron, total tidak berubah (H04).
-- [ ] **H02 Rekonsiliasi tujuh hari** dengan Ads Manager (akun, zona, mata uang, tingkat, filter sama): spend cocok sampai presisi sumber, impresi dan klik cocok setelah stabil; isi `ad_reconciliations`; selisih yang belum selesai berarti gagal.
-- [ ] **H03, H05, H06**: iklan tanpa order dan dihentikan tetap berbiaya; halaman kedua gagal, token dicabut (hanya dengan persetujuan), kuota habis; reach/frequency per periode dan tingkat.
-- [ ] **H07 Jejak order**: contoh order nyata dengan ID iklan, tanpa ID, ambigu dan dibantu WA; rekomendasi UTM.
-- [ ] **H08 Impor darurat CSV** lalu API pulih tanpa penjumlahan, dengan persetujuan pemilik.
-- [ ] **H10 Keamanan dan pemulihan**: token tidak muncul di browser, Git, log atau ekspor; rotasi dan pemulihan teruji tanpa merusak data Scalev.
-- [ ] Tabel H01–H10 diisi Lulus/Gagal/Belum diuji dengan bukti tersamarkan di [UJI.md](UJI.md), dan status akhir SIAP DIAKTIFKAN atau TERTAHAN dengan alasan.
+- [x] **H01 Akses** (lulus data nyata; sisa: token baca saja dari pemilik): bisnis, aplikasi, akun iklan dan pengguna teknis terkait; token disimpan sebagai `secret_ref` di server; identitas, zona dan mata uang akun tercatat; akun di luar cakupan ditolak; daftar request membuktikan tidak ada operasi ubah.
+- [x] **Kontrak respons**: satu hari tutup tingkat iklan dengan field persis `DAILY_FIELDS`; bandingkan dengan `http-client.ts` dan `source.ts`; simpan fixture tersamarkan; perbaiki kode seminimal mungkin dengan tes.
+- [x] **Sinkron uji** di database terpisah: satu hari, tujuh hari tutup, lalu histori 30 hari; ulangi sinkron, total tidak berubah (H04).
+- [ ] **H02 Rekonsiliasi tujuh hari** (lulus bersyarat; ulang 19 Des setelah stabil) dengan Ads Manager (akun, zona, mata uang, tingkat, filter sama): spend cocok sampai presisi sumber, impresi dan klik cocok setelah stabil; isi `ad_reconciliations`; selisih yang belum selesai berarti gagal.
+- [x] **H03, H05, H06** (H05 baru simulasi): iklan tanpa order dan dihentikan tetap berbiaya; halaman kedua gagal, token dicabut (hanya dengan persetujuan), kuota habis; reach/frequency per periode dan tingkat.
+- [ ] **H07 Jejak order** (menunggu webhook Scalev): contoh order nyata dengan ID iklan, tanpa ID, ambigu dan dibantu WA; rekomendasi UTM.
+- [ ] **H08 Impor darurat CSV** (lulus simulasi; CSV nyata belum) lalu API pulih tanpa penjumlahan, dengan persetujuan pemilik.
+- [ ] **H10 Keamanan dan pemulihan** (sebagian; rotasi token asli menunggu pemilik): token tidak muncul di browser, Git, log atau ekspor; rotasi dan pemulihan teruji tanpa merusak data Scalev.
+- [x] Tabel H01–H10 diisi di [UJI.md](UJI.md) dengan bukti tersamarkan; status akhir Hermes: SIAP DIAKTIFKAN dengan catatan (H01 token, H07, H10).
 - [ ] Hasil rekonsiliasi dipakai pemilik untuk memutuskan kapan `META_SYNC_ENABLED` dinyalakan; setelah aktif, sinkron 30 menit, terlambat 60 menit, cek ulang tujuh hari tiap malam.
 
 ## 6. Pernyataan batas
 
-- Hasil "Lulus lokal (simulasi)" membuktikan perilaku kode pada data sintetis. Tidak membuktikan bahwa sumber nyata mengirim data yang kode ini harapkan.
+- Hasil "Lulus lokal (simulasi)" membuktikan perilaku kode pada data sintetis. Tidak membuktikan bahwa sumber nyata mengirim data yang kode ini harapkan. Bukti sumber nyata terbatas pada yang disebut di bagian 1.
 - Aplikasi tidak mengubah budget, iklan atau pesan di platform mana pun. Saran iklan hanya dicatat internal; perubahan dikerjakan manual di Ads Manager.
-- Tidak ada rahasia, token atau data pelanggan nyata dalam repositori, bukti atau laporan ini.
+- Tidak ada rahasia atau token dalam repositori, bukti atau laporan ini. Sampel Scalev `nyata-tersamarkan` memakai ID sintetis tanpa telepon, email dan alamat; angka uang, status dan waktu asli. Riwayat Git sebelum 22 Des 2026 masih memuat ID order, ID pelanggan dan kursor asli.
