@@ -5,6 +5,7 @@ import { loadMetaConfig } from "@/server/meta/config";
 import { getPool } from "@/server/db/pool";
 import { maybeOne, rows, toSafeInt, type Queryable } from "@/server/db/tx";
 import type { SourceKey, SourceState, SourceStatus } from "@/types/api";
+import { freshFlight } from "./flight";
 import { createAdsReader } from "./postgres-ads";
 import {
   NotAvailableError,
@@ -99,10 +100,13 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         `select o.external_id,
                 to_char(coalesce(o.paid_on, o.ordered_on), 'YYYY-MM-DD') as date,
                 o.contact_id,
-                (select i.product_id from order_items i where i.order_id = o.id order by i.external_line limit 1) as product_id,
+                p.product_id,
                 o.goods_net::int8 as amount,
                 (o.paid_at is not null) as paid
            from orders o
+           -- Produk item pertama per order, sekali jalan (bukan subkueri per order).
+           left join (select distinct on (order_id) order_id, product_id from order_items
+                       where store_id = $1 order by order_id, external_line) p on p.order_id = o.id
           where o.store_id = $1 and o.order_status <> 'draft'
           order by o.ordered_at, o.external_id`,
         [storeId],
@@ -111,30 +115,39 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     ]);
     const pIdx = new Map(prods.map((p, i) => [p.pid, i]));
     const cIdx = new Map(contacts.map((c, i) => [c.id, i]));
-    return freezeOrders(orders.map<RawOrder>((o) => ({
-      id: o.external_id,
-      day: dateToDay(o.date),
-      date: o.date,
-      // -1 = produk/kontak belum terpetakan (pencarian di dataset menghasilkan kosong)
-      product: o.product_id ? (pIdx.get(o.product_id) ?? -1) : -1,
-      contact: o.contact_id ? (cIdx.get(o.contact_id) ?? -1) : -1,
-      amount: toSafeInt(o.amount),
-      ad: orderAd.get(o.external_id)?.ad ?? null,
-      status: o.paid ? "Lunas" : "Menunggu",
-      ...(adsDb
-        ? (() => {
-            const a = orderAd.get(o.external_id);
-            return { attr: a?.attr ?? ("unmatched" as const), waAssist: a?.waAssist ?? false, ambiguousAds: a?.ambiguousAds ?? [] };
-          })()
-        : {}),
-    })));
+    // 100.000 baris, puluhan tanggal: tanggal diurai sekali per nilai, objek diisi langsung (tanpa spread).
+    const days = new Map<string, number>();
+    const dayOf = (date: string): number => days.get(date) ?? (days.set(date, dateToDay(date)), days.get(date)!);
+    return freezeOrders(orders.map<RawOrder>((o) => {
+      const a = orderAd.get(o.external_id);
+      const row: RawOrder = {
+        id: o.external_id,
+        day: dayOf(o.date),
+        date: o.date,
+        // -1 = produk/kontak belum terpetakan (pencarian di dataset menghasilkan kosong)
+        product: o.product_id ? (pIdx.get(o.product_id) ?? -1) : -1,
+        contact: o.contact_id ? (cIdx.get(o.contact_id) ?? -1) : -1,
+        amount: toSafeInt(o.amount),
+        ad: a?.ad ?? null,
+        status: o.paid ? "Lunas" : "Menunggu",
+      };
+      if (adsDb) {
+        row.attr = a?.attr ?? "unmatched";
+        row.waAssist = a?.waAssist ?? false;
+        row.ambiguousAds = a?.ambiguousAds ?? [];
+      }
+      return row;
+    }));
   }
 
-  // Cache daftar order per toko. Memuat 100.000 order + atribusi dan memetakannya ke objek memakan ~0,5 dtk per permintaan, jadi
-  // hasil dipakai ulang selama sidik jari data tidak berubah (jumlah dan waktu ubah terakhir tabel yang dibaca, plus revisi
-  // outbox). Sidik jari dihitung ulang di setiap permintaan, sehingga perubahan (webhook, SQL langsung, sinkron) tidak pernah
-  // terlayani dengan data lama. Permintaan serempak ikut satu pemuatan yang sedang berjalan.
+  // Cache daftar order per toko. Memuat 100.000 order + atribusi dan memetakannya ke objek memakan ~0,5 dtk, jadi hasil
+  // dipakai ulang selama sidik jari data tidak berubah (jumlah dan waktu ubah terakhir tabel yang dibaca, plus revisi
+  // outbox). Sidik jari dihitung sesudah permintaan datang, sehingga perubahan (webhook, SQL langsung, sinkron) tidak pernah
+  // terlayani dengan data lama. Saat ada tulisan, permintaan serempak berbagi satu sidik jari dan satu pemuatan berikutnya
+  // (freshFlight) alih-alih memuat sendiri-sendiri.
   const ordersCache = new Map<string, { fp: string; value: Promise<readonly RawOrder[]> }>();
+  const fingerprintFlight = freshFlight<string>();
+  const loadFlight = freshFlight<readonly RawOrder[]>();
 
   async function ordersFingerprint(storeId: string): Promise<string> {
     const r = await maybeOne<{ fp: string }>(
@@ -153,16 +166,26 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     return r?.fp ?? "";
   }
 
+  /** Sidik jari terbaru yang dilihat pemanggil; selalu diambil sebelum pemuatan yang memakainya sebagai label. */
+  const seen = new Map<string, string>();
+
   async function getOrdersCached(storeId: string): Promise<readonly RawOrder[]> {
-    const fp = await ordersFingerprint(storeId);
+    // Pemuatan yang belum mulai pasti segar bagi kita: ikut saja, tanpa menghitung sidik jari.
+    const waiting = loadFlight.waiting(storeId);
+    if (waiting) return waiting;
+    const fp = await fingerprintFlight(storeId, () => ordersFingerprint(storeId));
     const hit = ordersCache.get(storeId);
     if (hit && hit.fp === fp) return hit.value;
-    const value = loadOrders(storeId);
-    ordersCache.set(storeId, { fp, value });
-    value.catch(() => {
-      if (ordersCache.get(storeId)?.value === value) ordersCache.delete(storeId);
+    seen.set(storeId, fp);
+    return loadFlight(storeId, () => {
+      // Label = sidik jari terakhir SEBELUM memuat: tidak pernah lebih baru daripada datanya (paling buruk memuat sekali lagi).
+      const value = loadOrders(storeId);
+      ordersCache.set(storeId, { fp: seen.get(storeId)!, value });
+      value.catch(() => {
+        if (ordersCache.get(storeId)?.value === value) ordersCache.delete(storeId);
+      });
+      return value;
     });
-    return value;
   }
 
   return {

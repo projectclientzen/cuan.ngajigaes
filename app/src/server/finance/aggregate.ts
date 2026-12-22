@@ -4,18 +4,31 @@ import type { Pool } from "pg";
 import { rows, withTx } from "../db/tx";
 import { COST_RANGES, JOIN_COST, ROW_COST } from "./sql";
 
+// dirty/cost = generasi saat diperiksa: agregat yang dibangun sampai generasi itu memuat semua commit sebelum pemeriksaan.
 const STALE_SQL = `
-  select d::date::text as day
+  select d::date::text as day, coalesce(a.dirty_gen, 0)::text as dirty, (select gen from agg_cost_gen)::text as cost
     from generate_series($2::date, $3::date, interval '1 day') d
     left join agg_days a on a.store_id = $1 and a.day = d::date
    where a.store_id is null or a.built_gen <> a.dirty_gen
       or a.built_cost_gen <> (select gen from agg_cost_gen)`;
 
+/** Tanggal yang BELUM dibangun sampai generasi yang dilihat pemanggil. Tulisan sesudah pemeriksaan tidak dihitung. */
+const BEHIND_SQL = `
+  select 1
+    from unnest($2::date[], $3::bigint[], $4::bigint[]) w(day, dirty, cost)
+    left join agg_days a on a.store_id = $1 and a.day = w.day
+   where a.store_id is null or a.built_gen < w.dirty or a.built_cost_gen < w.cost
+   limit 1`;
+
 /** Satu pembangunan ulang per pool dan toko; permintaan lain menunggu hasil yang sama. */
 const running = new WeakMap<Pool, Map<string, Promise<void>>>();
 
-async function staleDays(pool: Pool, store: string, from: string, to: string): Promise<string[]> {
-  return (await rows<{ day: string }>(pool, STALE_SQL, [store, from, to])).map((r) => r.day);
+type Stale = { day: string; dirty: string; cost: string };
+
+const staleDays = (pool: Pool, store: string, from: string, to: string): Promise<Stale[]> => rows<Stale>(pool, STALE_SQL, [store, from, to]);
+
+async function caughtUp(pool: Pool, store: string, seen: Stale[]): Promise<boolean> {
+  return (await rows(pool, BEHIND_SQL, [store, seen.map((x) => x.day), seen.map((x) => x.dirty), seen.map((x) => x.cost)])).length === 0;
 }
 
 async function rebuild(pool: Pool, store: string, days: string[]): Promise<void> {
@@ -88,24 +101,30 @@ async function rebuild(pool: Pool, store: string, days: string[]): Promise<void>
 }
 
 /**
- * true bila seluruh tanggal [from, to] toko ini segar di tabel agregat (dibangun ulang bila perlu). false = pakai tabel
- * mentah: agregat sedang dipegang penulis, atau pembangunan gagal (dicatat; hasil layar tetap benar dari tabel mentah).
+ * true bila seluruh tanggal [from, to] toko ini memuat semua commit sebelum panggilan ini (dibangun ulang bila perlu).
+ * Tanggal yang dikotori LAGI selama pembangunan tidak membatalkan hasil: itu tulisan sesudah permintaan datang.
+ * false = pakai tabel mentah: tanggal sedang dipegang penulis, atau pembangunan gagal (dicatat; hasil layar tetap benar).
  */
 export async function ensureAggregates(pool: Pool, store: string, from: string, to: string): Promise<boolean> {
   try {
-    if ((await staleDays(pool, store, from, to)).length === 0) return true;
+    const seen = await staleDays(pool, store, from, to);
+    if (seen.length === 0) return true;
     let byStore = running.get(pool);
     if (!byStore) running.set(pool, (byStore = new Map()));
-    // Tunggu pembangunan yang sedang jalan untuk toko ini; lalu klaim giliran (tanpa await di antaranya).
-    while (byStore.has(store)) await byStore.get(store);
+    // Tunggu pembangunan yang sedang jalan untuk toko ini; bila belum mencakup kebutuhan kita, ambil giliran
+    // (tanpa await antara pemeriksaan peta dan pendaftaran).
+    while (byStore.has(store)) {
+      await byStore.get(store);
+      if (await caughtUp(pool, store, seen)) return true;
+    }
     const job = (async () => {
       const stale = await staleDays(pool, store, from, to);
-      if (stale.length > 0) await rebuild(pool, store, stale);
+      if (stale.length > 0) await rebuild(pool, store, stale.map((x) => x.day));
     })();
     const flight = byStore;
     flight.set(store, job.catch(() => undefined).finally(() => flight.delete(store)));
     await job;
-    return (await staleDays(pool, store, from, to)).length === 0;
+    return await caughtUp(pool, store, seen);
   } catch (e) {
     console.error("[agregat] pembangunan gagal, memakai tabel mentah:", e instanceof Error ? e.message : e);
     return false;

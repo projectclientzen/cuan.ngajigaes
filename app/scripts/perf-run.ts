@@ -1,6 +1,7 @@
 // npm run perf:run — latensi API ringkasan pada DB beban (perf:seed) dengan 10 pengguna bersamaan.
 // Menjalankan `next start` (APP_MODE=test) pada DB ngajigaes_perf, login 10 sesi, lalu menembak endpoint.
 // Sasaran PRD 18 / IMPLEMENTASI P7: p95 permintaan API ringkasan <= 3000 ms. Hasil ke eksekusi/bukti-perf/.
+// PERF_WRITE_MS=500,100 menambah skenario yang sama sambil satu order diubah tiap N ms (hanya DB ngajigaes_perf*).
 // Perlu `npm run build` lebih dulu. Variabel: PERF_USERS=10 PERF_ITER=30 PERF_P95_MS=3000 PERF_PORT=3199 PERF_BASE_URL (server sudah jalan)
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -71,6 +72,31 @@ async function runScenario(name: string, cookies: string[], iter: number) {
   return { skenario: name, pengguna: cookies.length, permintaan: samples.length, durasi_dtk: Number(wall.toFixed(1)), rps: Number((samples.length / wall).toFixed(1)), ...stats(samples), per_endpoint: byPath };
 }
 
+/** Jalankan skenario sambil satu order lunas (rentang laporan) diubah tiap `ms`: confirmed <-> shipped, nilai tetap. */
+async function withWrites(ms: number, run: () => ReturnType<typeof runScenario>) {
+  if (!/\/ngajigaes_perf[a-z0-9_]*$/.test(dbUrl)) throw new Error("Tulisan beban hanya untuk DB ngajigaes_perf*.");
+  const pg = new Client({ connectionString: dbUrl });
+  await pg.connect();
+  const ids = (await pg.query("select o.id from orders o join stores s on s.id = o.store_id where s.code = 'store-demo' and o.external_id like 'PF%' and o.paid_on between '2026-12-01' and '2026-12-15' order by o.external_id limit 500")).rows.map((r) => r.id as string);
+  let stop = false;
+  let writes = 0;
+  const loop = (async () => {
+    while (!stop) {
+      await pg.query("update orders set order_status = case order_status when 'shipped' then 'confirmed' else 'shipped' end where id = $1", [ids[writes % ids.length]]);
+      writes++;
+      await new Promise((r) => setTimeout(r, ms));
+    }
+  })();
+  try {
+    const out = await run();
+    return { ...out, skenario: `${out.skenario} + tulisan tiap ${ms} ms`, tulisan: writes + 0 };
+  } finally {
+    stop = true;
+    await loop;
+    await pg.end();
+  }
+}
+
 async function main() {
   let child: ChildProcess | null = null;
   if (!process.env.PERF_BASE_URL) {
@@ -97,6 +123,10 @@ async function main() {
     hasil[0]!.skenario = "ringkasan, 1 pengguna (dasar)";
     hasil.push(await runScenario("ringkasan", cookies, ITER));
     hasil.push(await runScenario("campuran", cookies, ITER));
+    for (const ms of (process.env.PERF_WRITE_MS ?? "").split(",").filter(Boolean).map(Number)) {
+      hasil.push(await withWrites(ms, () => runScenario("ringkasan", cookies, ITER)));
+      hasil.push(await withWrites(ms, () => runScenario("campuran", cookies, ITER)));
+    }
     const target = hasil[1]!;
     const out = {
       tanggal: new Date().toISOString(),

@@ -126,10 +126,11 @@ export function createAdsReader(o: AdsReaderOptions) {
     async attribution(storeUuid: string): Promise<Map<string, OrderAttribution>> {
       const list = await adList(storeUuid);
       const idx = new Map(list.map((a, i) => [a.id, i]));
-      const r = await rows<{ ext: string; kind: AttrClass; ad_id: string | null; candidates: string[]; wa: boolean }>(
+      // Puluhan ribu baris dikirim sebagai satu JSON: jauh lebih murah diurai daripada baris pg satu per satu.
+      const [packed] = await rows<{ j: string | null }>(
         o.db(),
-        `select ord.external_id as ext, c.kind, t.ad_id::text, c.candidates,
-                exists (select 1 from credits w where w.order_id = ord.id and w.kind = 'assist') as wa
+        `select json_agg(json_build_array(ord.external_id, c.kind, t.ad_id::text, c.candidates,
+                  exists (select 1 from credits w where w.order_id = ord.id and w.kind = 'assist')))::text as j
            from orders ord
            join credits c on c.order_id = ord.id and c.kind <> 'assist'
            left join touches t on t.id = c.touch_id
@@ -137,12 +138,12 @@ export function createAdsReader(o: AdsReaderOptions) {
         [storeUuid],
       );
       const out = new Map<string, OrderAttribution>();
-      for (const x of r) {
-        out.set(x.ext, {
-          ad: x.kind === "primary" && x.ad_id !== null ? (idx.get(x.ad_id) ?? null) : null,
-          attr: x.kind,
-          waAssist: x.wa,
-          ambiguousAds: (x.candidates ?? []).map((c) => idx.get(c)).filter((n): n is number => n !== undefined),
+      for (const [ext, kind, adId, candidates, wa] of JSON.parse(packed?.j ?? "[]") as [string, AttrClass, string | null, string[] | null, boolean][]) {
+        out.set(ext, {
+          ad: kind === "primary" && adId !== null ? (idx.get(adId) ?? null) : null,
+          attr: kind,
+          waAssist: wa,
+          ambiguousAds: (candidates ?? []).map((c) => idx.get(c)).filter((n): n is number => n !== undefined),
         });
       }
       return out;
