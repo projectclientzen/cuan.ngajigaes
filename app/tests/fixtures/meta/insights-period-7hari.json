@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "ad_id": "120000000000017",
+      "reach": "20",
+      "frequency": "1",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-17"
+    },
+    {
+      "ad_id": "120000000000018",
+      "reach": "242",
+      "frequency": "1.049587",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-17"
+    },
+    {
+      "ad_id": "120000000000019",
+      "reach": "4976",
+      "frequency": "1.13545",
+      "date_start": "2026-05-11",
+      "date_stop": "2026-05-17"
+    }
+  ],
+  "paging": {
+    "cursors": {
+      "before": "MAZDZD",
+      "after": "MgZDZD"
+    }
+  }
+}

@@ -55,21 +55,22 @@ async function main() {
 
   const deps: SyncDeps = { client, now: () => new Date(), config: loadMetaConfig(), sleep: async (ms) => { await new Promise((r) => setTimeout(r, ms)); }, rand: () => 0 };
 
-  // Fase 3: sinkron harian (7 hari terakhir) + backfill 30 hari
-  const daily = await runDailySync(pool, deps, { accountId, kind: "manual", since: "2026-12-10", until: "2026-12-16" });
+  // Fase 3: sinkron harian rentang berbelanja (bawaan: 7 hari tutup terakhir berbelanja)
+  const since7 = process.env.META_SYNC_SINCE ?? "2026-05-11";
+  const until7 = process.env.META_SYNC_UNTIL ?? "2026-05-17";
+  const daily = await runDailySync(pool, deps, { accountId, kind: "manual", since: since7, until: until7 });
   console.log("sinkron manual 7 hari:", JSON.stringify(daily));
-  const backfill = await runDailySync(pool, deps, { accountId, kind: "backfill", since: "2026-11-16", until: "2026-12-16" });
-  console.log("sinkron backfill 30 hari:", JSON.stringify(backfill));
-  // Periode historis yang TIDAK kosong (2025): bukti kontrak respons nyata + baris masuk DB.
-  const hist = await runDailySync(pool, deps, { accountId, kind: "manual", since: "2025-01-01", until: "2025-01-07" });
-  console.log("sinkron historis 2025-01-01..07:", JSON.stringify(hist));
+  // histori 30 hari sebelum rentang sinkron manual (bawaan META_BACKFILL_DAYS=30), bukan periode kosong
+  const backfillDays = loadMetaConfig().backfillDays ?? 30;
+  const backfillUntil = new Date(new Date(`${until7}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+  const backfillSince = new Date(new Date(`${until7}T00:00:00Z`).getTime() - backfillDays * 86400000).toISOString().slice(0, 10);
+  const backfill = await runDailySync(pool, deps, { accountId, kind: "backfill", since: backfillSince, until: backfillUntil });
+  console.log("sinkron backfill", backfillDays, "hari:", JSON.stringify(backfill));
 
-  // Fase 4: period reach/frequency 7 hari (terakhir) dan historis
+  // Fase 4: period reach/frequency pada rentang H02 yang sama dengan sinkron harian
   for (const level of ["account", "campaign", "adset", "ad"] as const) {
-    const p = await runPeriodSync(pool, deps, { accountId, level, since: "2026-12-10", until: "2026-12-16" });
-    console.log("period", level, "7 hari:", JSON.stringify(p));
-    const ph = await runPeriodSync(pool, deps, { accountId, level, since: "2025-01-01", until: "2025-01-07" });
-    console.log("period", level, "historis:", JSON.stringify(ph));
+    const p = await runPeriodSync(pool, deps, { accountId, level, since: since7, until: until7 });
+    console.log("period", level, "H02:", JSON.stringify(p));
   }
 
   const ins = await pool.query("select count(*)::int n, count(distinct ad_id) ads from ad_insights where account_id = $1", [accountId]);
