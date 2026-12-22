@@ -23,6 +23,10 @@ Menunggu ekspor ulang Ads Manager (UI) akun iklan kedua, rentang 13–19 Des 202
 
 Jendela 00.00–05.00 WIB. Saat dikerjakan (≈20.15 WIB) di luar jendela → tidak dijalankan.
 
+**Tambahan prosedur (dari pemilik) sebelum T3 jalan:**
+1. `git pull origin main-g5fjx8` **lagi** tepat sebelum uji beban, lalu catat hash commit yang diuji di laporan.
+2. **Jangan ubah kode di `app/`.** Uji beban hanya pakai `deploy/docker-compose.vps-override.yml` + `docker-compose.staging.yml`; bila p95 > 3 dtk, hanya ambil `EXPLAIN (ANALYZE, BUFFERS)` untuk 3 kueri terlama, tanpa menyentuh kode aplikasi.
+
 ## Konfirmasi
 
 - `git grep` untuk deret digit ≥12 non-sintetis, `EAA`, `Bearer`, domain produksi, token: bersih.
