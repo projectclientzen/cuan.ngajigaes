@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { aturSandi, impor } from "../../scripts/aktivasi/jalankan";
 import { migrate } from "../../scripts/lib/migrate";
 import { effectivePermissions, type Role } from "../../src/domain/permissions";
+import { storeRoles } from "../../src/server/auth-grants";
 import { isRestricted, buildStoreGrants } from "../../src/server/auth-grants";
 import { loadAccess } from "../../src/server/auth-session";
 import { verifyPassword } from "../../src/server/db/password";
@@ -109,7 +110,7 @@ describe("aktivasi:impor", () => {
       const u = await one<{ id: string; roles: Role[]; mfa_required: boolean }>(c, "select id, roles, mfa_required from users where login = $1", [login]);
       const akses = await loadAccess(c, u.id);
       const g = (await buildStoreGrants(c, u.id, akses[0]!.storeUuid, akses))!;
-      return { u, g, toko: akses.map((a) => a.code), izin: effectivePermissions(u.roles[0]!, isRestricted(g)) };
+      return { u, g, toko: akses.map((a) => a.code), izin: effectivePermissions(storeRoles(akses, akses[0]!.storeUuid), isRestricted(g)) };
     };
     const pemilik = await lihat("pemilik-contoh");
     expect(pemilik.u).toMatchObject({ roles: ["owner", "marketing"], mfa_required: true });
@@ -141,6 +142,23 @@ describe("aktivasi:impor", () => {
       { login: "pemilik-contoh", code: "toko-kedua" },
     ]);
     expect((await impor(s, { terapkan: true, env })).perubahan).toEqual([]);
+  });
+
+  it("peran ganda dan peran per toko ditulis ke akses toko, idempoten", async () => {
+    let s = ubah(contoh, "B1.1:                             # toko tahap awal\n", "B1.1:\n  - { kode: toko-kedua, nama: Toko Kedua }\n");
+    for (const [a, b] of [["50000000 }", "50000000, toko-kedua: 1000000 }"], ["10000000 }", "10000000, toko-kedua: 0 }"], ["1500000 }", "1500000, toko-kedua: 0 }"]] as const) s = ubah(s, a, b);
+    s = ubah(s, "peran: [keuangan], toko: [toko-contoh]", "peran: [marketing, keuangan], toko: [toko-contoh, toko-kedua], peran_toko: { toko-kedua: [cs] }");
+    s = ubah(s, "peran: [pemilik, marketing], toko: [toko-contoh]", "peran: [pemilik, marketing], toko: [toko-contoh, toko-kedua]");
+    await impor(s, { terapkan: true, env });
+    const peran = await c.query("select s.code, g.roles, u.roles as akun from access_grants g join users u on u.id = g.user_id join stores s on s.id = g.store_id where u.login = 'keuangan-contoh' order by 1");
+    expect(peran.rows).toEqual([
+      { code: "toko-contoh", roles: ["marketing", "finance"], akun: ["marketing", "finance", "cs"] },
+      { code: "toko-kedua", roles: ["cs"], akun: ["marketing", "finance", "cs"] },
+    ]);
+    expect((await impor(s, { terapkan: true, env })).perubahan).toEqual([]);
+    // Hanya peran yang berubah: satu butir akses per toko yang terdampak, tanpa menghapus baris akses.
+    const h = await impor(ubah(s, "peran_toko: { toko-kedua: [cs] }", "peran_toko: { toko-kedua: [keuangan] }"), { terapkan: true, env });
+    expect(h.perubahan.map((p) => p.teks)).toEqual([expect.stringMatching(/^ubah pengguna keuangan-contoh/), expect.stringMatching(/akses keuangan-contoh di toko-kedua: peran keuangan$/)]);
   });
 
   it("atur sandi: minimal 12 karakter, hanya hash tersimpan, tercatat", async () => {

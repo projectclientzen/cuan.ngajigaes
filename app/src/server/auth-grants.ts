@@ -1,3 +1,4 @@
+import type { Role } from "@/domain/permissions";
 import type { Queryable } from "./db/tx";
 import type { StoreAccessRow } from "./auth-session";
 
@@ -19,6 +20,11 @@ export interface StoreGrants {
 export const UNRESTRICTED: StoreGrants = { products: null, assignedOnly: false, assignedContacts: null };
 
 export const isRestricted = (g: StoreGrants): boolean => g.products !== null || g.assignedOnly;
+
+/** Gabungan peran pengguna di satu toko (semua baris grant toko itu). */
+export function storeRoles(access: StoreAccessRow[], storeUuid: string): Role[] {
+  return [...new Set(access.filter((a) => a.storeUuid === storeUuid).flatMap((a) => a.roles))];
+}
 
 // Urutan natural yang sama dengan createPostgresRepository: ID numerik API = indeks urut per toko.
 const NATURAL = (col: string) => `length(coalesce(${col}, '')), ${col}`;

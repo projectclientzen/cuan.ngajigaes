@@ -2,7 +2,7 @@ import { z } from "zod";
 import { audit } from "@/server/audit";
 import { ctxCan, errorJson, json, requirePermission, requireSession } from "@/server/auth";
 import { checkMutation } from "@/server/auth-http";
-import { isUuid, revokeAllSessions } from "@/server/auth-session";
+import { isUuid, loadAccess, revokeAllSessions } from "@/server/auth-session";
 import { getPool } from "@/server/db/pool";
 import { withTx } from "@/server/db/tx";
 import { getEnv } from "@/server/env";
@@ -30,6 +30,9 @@ export async function POST(req: Request) {
   if (!own && !isUuid(user_id)) return errorJson(422, "INVALID_BODY", "user_id tidak valid.");
   const target = own ? ctx.user.id : user_id!;
   if (!own && !ctxCan(ctx, "access.manage")) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
+
+  // Isolasi toko: access.manage berlaku per toko, jadi target harus punya akses ke toko sesi.
+  if (!own && !(await loadAccess(getPool(), target)).some((x) => x.storeUuid === ctx.storeUuid)) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
 
   const n = await withTx(async (tx) => {
     const count = await revokeAllSessions(tx, target, own ? "revoked_all" : "revoked_admin", { exceptId: own && keep_current ? (ctx.sessionId ?? undefined) : undefined });

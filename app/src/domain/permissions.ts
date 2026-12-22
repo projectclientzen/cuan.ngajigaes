@@ -62,8 +62,20 @@ const GRANTS: Record<Role, readonly Permission[]> = {
 GRANTS.marketing = [...GRANTS.marketing, "products.read", "experiments.read", "experiments.write"];
 GRANTS.finance = [...GRANTS.finance, "products.read", "ads.reconcile", "ads.reconcile.review"];
 
-export function permissionsOf(role: Role): Permission[] {
-  return [...GRANTS[role]];
+/** Larangan eksplisit PRD 02 yang tetap berlaku walau peran lain orang itu (selain pemilik) mengizinkannya. */
+const csLimited = (roles: readonly Role[]): boolean => roles.includes("cs") && !roles.includes("owner");
+const CS_FORBIDDEN: readonly Permission[] = ["orders.mark_paid"];
+
+/** Gabungan izin semua peran (PRD 02: satu orang boleh memegang beberapa peran), dikurangi larangan eksplisit. */
+export function permissionsOf(role: Role | readonly Role[]): Permission[] {
+  const roles = typeof role === "string" ? [role] : role;
+  const all = [...new Set(roles.flatMap((r) => GRANTS[r]))];
+  return csLimited(roles) ? all.filter((p) => !CS_FORBIDDEN.includes(p)) : all;
+}
+
+/** CS tidak boleh mengekspor kontak massal: berkas ekspornya tidak pernah memuat identitas penuh. */
+export function exportPermissions(roles: readonly Role[], permissions: readonly Permission[]): Permission[] {
+  return csLimited(roles) ? [...new Set<Permission>([...permissions.filter((p) => p !== "orders.contact.read"), "orders.contact.masked"])] : [...permissions];
 }
 
 export function can(role: Role, perm: Permission): boolean {
@@ -99,7 +111,7 @@ export function sensitivePolicy(perm: Permission): { maxAgeSec: number; label: s
 /** Akun dengan cakupan terbatas (produk/PIC) kehilangan izin yang bergantung pada total toko atau data iklan (ID iklan berbasis indeks). */
 const STORE_WIDE: readonly Permission[] = ["ads.read", "decisions.write", "targets.read", "targets.write", "finance.read", "settings.write", "access.manage", "orders.mark_paid", "demo.control", "pipelines.edit", "pipelines.activate", "broadcasts.read", "broadcasts.write", "broadcasts.approve", "broadcasts.control", "ads.reconcile", "ads.reconcile.review", "privacy.manage"];
 
-export function effectivePermissions(role: Role, productRestricted: boolean): Permission[] {
+export function effectivePermissions(role: Role | readonly Role[], productRestricted: boolean): Permission[] {
   const all = permissionsOf(role);
   return productRestricted ? all.filter((p) => !STORE_WIDE.includes(p)) : all;
 }

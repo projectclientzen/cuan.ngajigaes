@@ -943,7 +943,7 @@ export function setTag(rawId: string, name: string, op: "add" | "remove") {
 export function listTasks(ctx: AuthContext, input: z.output<typeof taskListSchema>) {
   const s = state();
   const me = userUuid(ctx.user.id);
-  const mine = (input.scope ?? (ctx.role === "owner" ? "all" : "mine")) === "mine";
+  const mine = (input.scope ?? (ctx.user.roles.includes("owner") ? "all" : "mine")) === "mine";
   let list = [...s.tasks.values()].filter((t) => t.kind !== "optout_note");
   if (mine) list = list.filter((t) => t.assigneeId === me);
   const now = s.clock;

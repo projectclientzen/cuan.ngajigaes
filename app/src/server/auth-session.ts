@@ -16,6 +16,8 @@ export interface StoreAccessRow {
   name: string;
   scope: "store" | "product" | "assigned";
   productId: string | null;
+  /** Peran di toko ini: irisan access_grants.roles dan users.roles, urut seperti users.roles (pertama = utama). */
+  roles: Role[];
 }
 
 export interface SessionUser {
@@ -68,19 +70,20 @@ export const isUuid = (v: unknown): v is string => typeof v === "string" && UUID
 
 /** Semua hak akses pengguna pada toko aktif. Toko yang dibuat paling awal menjadi toko default saat login. */
 export async function loadAccess(q: Queryable, userId: string): Promise<StoreAccessRow[]> {
-  const r = await q.query<{ store_id: string; code: string; name: string; scope: StoreAccessRow["scope"]; product_id: string | null }>(
-    `select g.store_id, st.code, st.name, g.scope, g.product_id
-       from access_grants g join stores st on st.id = g.store_id
-      where g.user_id = $1 and st.status = 'active'
+  const r = await q.query<{ store_id: string; code: string; name: string; scope: StoreAccessRow["scope"]; product_id: string | null; roles: string[] }>(
+    `select g.store_id, st.code, st.name, g.scope, g.product_id, held.roles
+       from access_grants g join stores st on st.id = g.store_id join users u on u.id = g.user_id
+      cross join lateral (select array(select x from unnest(u.roles) with ordinality t(x, i) where x = any(g.roles) order by i) as roles) held
+      where g.user_id = $1 and st.status = 'active' and cardinality(held.roles) > 0
       order by st.created_at, st.code, g.scope, g.product_id nulls first`,
     [userId],
   );
-  return r.rows.map((x) => ({ storeUuid: x.store_id, code: x.code, name: x.name, scope: x.scope, productId: x.product_id }));
+  return r.rows.map((x) => ({ storeUuid: x.store_id, code: x.code, name: x.name, scope: x.scope, productId: x.product_id, roles: x.roles.filter((v): v is Role => isRole(v)) }));
 }
 
 /**
  * Validasi sesi sisi server: tidak dicabut, belum lewat batas absolut maupun menganggur, pengguna masih aktif.
- * Peran diambil dari tabel users setiap permintaan, sehingga perubahan peran berlaku seketika.
+ * Peran akun dibaca di sini dan peran per toko di loadAccess, keduanya setiap permintaan, sehingga perubahan peran berlaku seketika.
  * Mengembalikan null untuk sesi yang tidak sah (pemanggil menghapus cookie).
  */
 export async function resolveSession(q: Queryable, sid: string, now: Date = new Date()): Promise<ResolvedSession | null> {

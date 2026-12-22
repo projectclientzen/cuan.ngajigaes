@@ -15,7 +15,7 @@ B1.5:   # { kode-toko: rupiah }
 B1.6:   # angka | usulan
 B1.7:   # { kali_target_cpa: 2 } | { rupiah: N } | usulan
 B1.8:   # { SKU: rupiah | hitung_dari_margin }
-B2.1:   # - { login, nama, inisial, peran: [..], toko: [..] }
+B2.1:   # - { login, nama, inisial, peran: [..], toko: [..], peran_toko: { kode: [..] } (opsional) }
 B2.2:   # login pemegang keuangan
 B2.3:   # login cadangan
 B2.4:   # tidak_ada | daftar pembatasan

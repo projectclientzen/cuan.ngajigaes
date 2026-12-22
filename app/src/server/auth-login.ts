@@ -116,7 +116,7 @@ export async function loginWithPassword(pool: Pool, input: LoginInput): Promise<
     sessionId: created.id,
     expiresAt: created.expiresAt,
     userId: u.id,
-    role: u.roles[0]!,
+    role: store.roles[0]!,
     storeCode: store.code,
     mfaEnrollRequired: u.mfa_required && !mfa.enrolled,
   };
