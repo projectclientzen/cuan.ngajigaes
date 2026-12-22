@@ -79,7 +79,7 @@ Tahap baku (tidak bisa diganti nama), urutan:
 | `message.replied` (pemicu) | Webhook pesan masuk WooWa; sekarang adaptor simulasi + tombol demo | Alur after-sales/penawaran kontak itu dijeda; buat tugas CS "Balas pelanggan" dengan tenggat; otomatisasi lanjut setelah CS menandai selesai |
 | `contact.has_tag` (fakta, sudah ada) | Tag dari CS atau impor CSV | Dipakai untuk webinar: `webinar-hadir:<kode>` / `webinar-absen:<kode>` |
 | Impor tag CSV | Unggah di halaman kontak (pemilik/CS) | Kolom: ID kontak, tag. Dry-run dulu, baris tak cocok dilaporkan |
-| Tunggu sampai tanggal + jam WIB (koreksi 22 Des: sebelumnya keliru ditulis "sudah ada"; Agen T menambah mode `datetime`) | Editor alur | Untuk "tunggu sampai jam webinar + 2 jam", lalu cabang hadir/tidak hadir |
+| Tunggu sampai tanggal + jam WIB (koreksi 22 Des: sebelumnya keliru ditulis "sudah ada"; Agen T menambah mode `datetime` dengan field opsional `late_minutes`, di editor "Batas terlambat (menit)": peserta yang masuk lebih dari batas itu setelah jadwal melewati langkah dengan catatan "Dilewati: lewat waktu"; bila acara sudah selesai langsung ke langkah pasca-acara) | Editor alur | Untuk "tunggu sampai jam webinar + 2 jam", lalu cabang hadir/tidak hadir |
 
 ## 6. Tampilan
 
