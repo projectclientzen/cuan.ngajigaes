@@ -48,7 +48,7 @@ Mode `--bentuk` tanpa `--terapkan` hanya membaca Scalev dan tidak membuka databa
 3. Pesan galat lengkap bila ditolak.
 4. Apakah satu ID varian dari order nyata ada di katalog (jawab ya atau tidak, tanpa ID).
 
-Sesudah bentuk cocok dan koneksi Scalev live toko sudah terpasang, jalankan dry-run `npm run katalog:scalev` (tanpa `--terapkan`) terhadap database itu dan laporkan hitungannya. `--terapkan` menunggu persetujuan pemilik.
+Jangan pakai dry-run di staging `APP_MODE=test` sebagai bukti: yang dihitung katalog sintetis. Hitungan terhadap database (`npm run katalog:scalev` tanpa `--terapkan`) baru bermakna di `APP_MODE=live` dengan koneksi Scalev live toko terpasang. `--terapkan` menunggu persetujuan pemilik.
 
 ## Hasil uji
 
