@@ -1,0 +1,27 @@
+{
+  "tanggal": "2026-12-22T18:12:21.993Z",
+  "lama": "c1b90b7",
+  "data": {
+    "orders": 100041,
+    "refunds": 84
+  },
+  "pengguna": [
+    "owner",
+    "marketing",
+    "cs",
+    "finance",
+    "viewer",
+    "cs.b",
+    "marketing.produk",
+    "owner@store-b"
+  ],
+  "url_per_pengguna": 98,
+  "permintaan": 2352,
+  "status": {
+    "200": 1509,
+    "403": 684,
+    "404": 159
+  },
+  "beda": 0,
+  "daftar_beda": []
+}
