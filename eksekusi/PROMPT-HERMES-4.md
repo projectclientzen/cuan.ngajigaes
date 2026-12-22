@@ -9,6 +9,7 @@ Kerjakan berurutan. T1 wajib selesai dulu. Bahasa laporan: Indonesia.
 - Jangan menyentuh database, container, atau konfigurasi milik 5 situs produksi (dashboard-ngajigaes, labbaika-reporting, munaja-app, zen-workspace, zenprojectspace). Hanya membaca untuk pengecekan.
 - Jangan memakai `DROP DATABASE ... WITH (FORCE)`.
 - Jika ragu di langkah mana pun: **berhenti, jangan hapus, laporkan**.
+- Agen Q dan Agen R bekerja paralel di branch `agen/performa-ringkasan` dan `agen/impor-keputusan`. Jangan ubah berkas di `app/` kecuali catatan laporanmu; kalau perlu perbaikan kode, laporkan saja.
 - Hanya `ngajigaes_meta_live` yang dihapus. `ngajigaes_meta_v2`, `ngajigaes_meta_v3`, `ngajigaes_test`, `ngajigaes_dev` tetap.
 
 ## T1 · Hapus aman `ngajigaes_meta_live` (cluster `127.0.0.1:54329`)
@@ -93,6 +94,7 @@ Sebelumnya 19 Des selisih Rp4 + 1 impresi karena data hari terakhir belum stabil
 ## T3 · Uji beban ulang di jam sepi (PROMPT-HERMES-3 T4.3)
 
 1. Jalankan hanya antara **00.00–05.00 WIB**.
+   Tepat sebelum uji: `git pull origin main-g5fjx8`, bangun ulang image staging, dan catat hash commit yang diuji di laporan. Agen Q sedang mempercepat query ringkasan; versi terbarunya yang perlu diukur. Jangan menarik branch `agen/*`.
 2. Pakai `deploy/docker-compose.vps-override.yml` (batas CPU/RAM + tuning PostgreSQL) bersama `docker-compose.staging.yml`.
 3. Skenario sama: 100k order; ringkasan 1 pengguna, ringkasan 10 pengguna, campuran 10 pengguna.
 4. Catat p50/p95/p99 dan pemakaian CPU/RAM host selama uji; cek 5 situs produksi tetap menjawab selama dan setelah uji.
