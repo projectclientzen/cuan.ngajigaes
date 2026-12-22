@@ -101,3 +101,28 @@ test("pesan belum pasti: pemilik memutuskan, lalu pemulihan dengan sisa yang dit
   await expect(page.getByText(/Pengiriman dihentikan/)).toHaveCount(0);
   await expect(daftar.getByText("Ditandai tidak pasti").first()).toBeVisible();
 });
+
+// Demo tidak punya saklar menyala, jadi jawaban STALE_QUEUE ditiru di peramban; aturannya diuji di integrasi (R-35).
+test("antrean nyata lama: dialog meminta pilihan, bawaan tidak mengirim", async ({ page }) => {
+  const sent: (string | undefined)[] = [];
+  await page.route("**/api/v1/woowa/recover", async (route) => {
+    const body = route.request().postDataJSON() as { stale_queue?: string };
+    sent.push(body.stale_queue);
+    await route.fulfill(body.stale_queue ? { json: { data: { halted: false, left_unknown: 0 } } } : { status: 409, json: { error: { code: "STALE_QUEUE", message: "3 pesan nyata sudah antre lebih dari 15 menit. Pilih dikirim atau tidak." } } });
+  });
+  await page.goto("/broadcast");
+  await page.getByRole("button", { name: "Henti darurat" }).click();
+  const stop = page.getByRole("dialog", { name: "Henti darurat pengiriman" });
+  await stop.getByLabel("Alasan").fill("Uji antrean lama");
+  await stop.getByRole("button", { name: "Hentikan semua pengiriman" }).click();
+  await page.getByRole("button", { name: "Pulihkan pengiriman" }).click();
+  const rec = page.getByRole("dialog", { name: "Pulihkan pengiriman" });
+  await rec.getByLabel("Alasan").fill("Sudah aman");
+  for (const box of await rec.getByRole("checkbox").all()) await box.check();
+  await rec.getByRole("button", { name: "Buka kembali pengiriman" }).click();
+  const kirim = rec.getByLabel("Kirim antrean lama ke pelanggan.");
+  await expect(kirim).not.toBeChecked();
+  await rec.getByRole("button", { name: "Buka kembali pengiriman" }).click();
+  await expect(rec).toBeHidden();
+  expect(sent).toEqual([undefined, "simulate"]);
+});
