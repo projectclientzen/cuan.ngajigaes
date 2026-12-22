@@ -22,6 +22,21 @@ export async function withTx<T>(fn: (tx: PoolClient) => Promise<T>, pool: Pool =
   }
 }
 
+/**
+ * withTx yang diulang (maks 3 kali) bila PostgreSQL membatalkannya karena deadlock (40P01). Hanya untuk fn yang
+ * efeknya murni di database: percobaan yang gagal sudah di-rollback penuh, efek luar tidak.
+ */
+export async function withTxRetry<T>(fn: (tx: PoolClient) => Promise<T>, pool: Pool = getPool()): Promise<T> {
+  for (let retry = 0; ; retry++) {
+    try {
+      return await withTx(fn, pool);
+    } catch (e) {
+      if (retry >= 3 || pgCode(e) !== "40P01") throw e;
+      await new Promise((done) => setTimeout(done, 10 + Math.random() * 50));
+    }
+  }
+}
+
 /** Seluruh baris hasil dengan tipe baris. */
 export async function rows<R extends QueryResultRow>(q: Queryable, text: string, values: unknown[] = []): Promise<R[]> {
   return (await q.query<R>(text, values)).rows;
