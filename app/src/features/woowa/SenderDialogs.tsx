@@ -69,6 +69,8 @@ function RecoverForm({ onClose, onDone, unresolved }: { onClose: () => void; onD
   const [c2, setC2] = useState(false);
   const [c3, setC3] = useState(false);
   const [leave, setLeave] = useState(false);
+  const [stale, setStale] = useState<string | null>(null);
+  const [sendOld, setSendOld] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function submit(e: FormEvent) {
@@ -78,11 +80,12 @@ function RecoverForm({ onClose, onDone, unresolved }: { onClose: () => void; onD
     setBusy(true);
     setErr(null);
     try {
-      await mutate("/api/v1/woowa/recover", "POST", { reason: reason.trim(), confirm_payments: true, confirm_optouts: true, confirm_sent: c3, accept_unknown: leave });
+      await mutate("/api/v1/woowa/recover", "POST", { reason: reason.trim(), confirm_payments: true, confirm_optouts: true, confirm_sent: c3, accept_unknown: leave, ...(stale ? { stale_queue: sendOld ? "send" : "simulate" } : {}) });
       toast.show("Pengiriman dibuka kembali");
       onDone();
       onClose();
     } catch (e2) {
+      if (e2 instanceof MutationError && e2.code === "STALE_QUEUE") return setStale(e2.message);
       setErr(e2 instanceof MutationError ? e2.message : "Gagal memulihkan. Coba lagi.");
     } finally {
       setBusy(false);
@@ -101,6 +104,14 @@ function RecoverForm({ onClose, onDone, unresolved }: { onClose: () => void; onD
         Alasan
         <textarea id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
       </label>
+      {stale ? (
+        <>
+          <Notice tone="red" live>{`${stale} Tanpa centang: pesan alur kembali ke simulasi dan pesan broadcast dibatalkan.`}</Notice>
+          <div className={styles.checks}>
+            <label><input type="checkbox" checked={sendOld} onChange={(e) => setSendOld(e.target.checked)} /> Kirim antrean lama ke pelanggan.</label>
+          </div>
+        </>
+      ) : null}
       {err ? <span className={styles.err} role="alert">{err}</span> : null}
       <div className={styles.actions}>
         <Button onClick={onClose} disabled={busy}>Batal</Button>

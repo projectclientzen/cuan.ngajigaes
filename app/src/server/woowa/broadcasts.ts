@@ -283,6 +283,8 @@ export async function resolveMessage(svc: Svc, actor: Actor, id: string, input: 
   return { id, status: input.outcome === "sent" ? ("accepted" as const) : ("failed" as const) };
 }
 
+const STALE_QUEUE_MS = 15 * 60_000;
+
 export const recoverSchema = z
   .object({
     reason: z.string().trim().min(3, "isi alasan pemulihan").max(300),
@@ -291,6 +293,8 @@ export const recoverSchema = z
     confirm_sent: z.boolean().default(false),
     /** Lanjut walau ada pesan tidak pasti: ditandai, tidak pernah dikirim ulang. */
     accept_unknown: z.boolean().default(false),
+    /** Wajib diisi bila ada antrean nyata berumur > 15 menit: kirim tetap, atau jangan (simulasi/batal). */
+    stale_queue: z.enum(["send", "simulate"]).optional(),
   })
   .refine((v) => v.confirm_sent || v.accept_unknown, { message: "konfirmasi pesan terkirim sudah direkonsiliasi", path: ["confirm_sent"] });
 
@@ -314,8 +318,12 @@ export async function recover(svc: Svc, actor: Actor, input: z.input<typeof reco
     unresolved = await svc.store.unresolvedCount();
   }
   if (unresolved > 0) throw new CrmError(409, "UNRESOLVED_MESSAGES", `Masih ada ${unresolved} pesan yang hasilnya belum diketahui. Periksa statusnya dulu.`, { unresolved });
+  const cutoff = new Date(now.getTime() - STALE_QUEUE_MS);
+  let stale = await svc.store.countStaleQueue(cutoff, now);
+  if (stale > 0 && !input.stale_queue) throw new CrmError(409, "STALE_QUEUE", `${stale} pesan nyata sudah antre lebih dari 15 menit. Pilih dikirim atau tidak.`, { stale });
+  if (stale > 0 && input.stale_queue === "simulate") stale = await svc.store.dropStaleQueue(cutoff, now);
   await svc.store.setSender({ halted: false, haltedAt: null, haltedBy: null, reason: null });
-  await svc.store.audit("woowa.recover", null, actor.id, { reason: input.reason, left_unknown: left }, now);
+  await svc.store.audit("woowa.recover", null, actor.id, { reason: input.reason, left_unknown: left, stale_messages: stale, stale_queue: stale > 0 ? input.stale_queue : null }, now);
   return { halted: false, left_unknown: left };
 }
 

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { effectivePermissions } from "@/domain/permissions";
 import type { AuthContext } from "@/server/auth";
 import { isRestricted, UNRESTRICTED } from "@/server/auth-grants";
+import { maskPhone } from "@/domain/woowa/phone";
 import { CrmError } from "@/server/crm/common";
 import { activatePipeline, createPipeline } from "@/server/crm/pipelines";
 import { requestDataChange } from "@/server/privacy/erase";
@@ -361,5 +362,78 @@ describe("pesan unknown di PostgreSQL", () => {
     expect(await row(left)).toMatchObject({ status: "unknown", resolution: "left_unknown" });
     expect((await api.unresolved(owner)).items.find((i) => i.id === left)).toMatchObject({ left: true, can_resolve: true });
     expect((await q1<{ n: string }>("select count(*)::text as n from audit_log where action = 'woowa.resolve_unknown'")).n).toBe("3");
+  });
+});
+
+describe("celah rendah R-33..R-35", () => {
+  const queue = async (dedup: string, contactId: string, source: "flow" | "broadcast", created: Date) => {
+    const bc = source === "broadcast" ? (await q1<{ id: string }>("insert into broadcasts (store_id, name, mode, template_key, template_version, created_by) values ($1, 'Uji basi', 'production', 'promo_umum', 1, $2) returning id", [store, ownerId])).id : null;
+    return (await q1<{ id: string }>(
+      `insert into messages (store_id, source, source_ref, broadcast_id, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, created_at)
+       values ($1, $2, $3, $4, $5, $3, 'info', 'production', 'webinar_pengingat', 1, $3, $6, $6) returning id`,
+      [store, source, dedup, bc, contactId, created],
+    )).id;
+  };
+  const state = (id: string) => q1<{ status: string; mode: string; provider_ref: string | null }>("select status, mode, provider_ref from messages where id = $1", [id]);
+
+  it("R-33: hapus data mengosongkan ID penyedia di pesan, bukti dan uji kirim, apa pun bentuknya", async () => {
+    const c = await contact();
+    const raw = `+62812888${String(seq).padStart(5, "0")}`;
+    const ref = `true_${raw.slice(1)}@c.us_ABC`;
+    const id = await queue("r33", c, "flow", at(16, "09:00"));
+    await pool.query("update messages set status = 'accepted', provider_ref = $2 where id = $1", [id, ref]);
+    const s = woowa(at(16, "09:05"));
+    await s.recordProviderEvent({ eventKey: `status:${ref}:delivered`, kind: "delivered", providerRef: ref, occurredAt: at(16, "09:05") }, at(16, "09:05"));
+    await pool.query("insert into woowa_flow_tests (store_id, flow_key, template_key, dest_masked, ok, provider_ref) values ($1, 'postpurchase', 'x', $2, true, $3)", [store, maskPhone(raw), ref]);
+    await woowa(at(16, "09:00")).setPolicy({ service: { endHour: 18, skipDailyLimit: false, maxRemindersPerEvent: null }, internalNumbers: [INTERNAL, raw] }, ownerId, at(16, "09:00"));
+
+    await requestDataChange(owner, { kind: "erase", contact_id: c, reason: "permintaan hapus" } as never);
+
+    const dump = JSON.stringify(await rowsOf("select provider_ref, event_key from message_events where message_id = $1 union all select provider_ref, dedup_key from messages where id = $1 union all select provider_ref, code from woowa_flow_tests where provider_ref = $2", [id, ref]));
+    expect(dump).not.toContain(raw.slice(1));
+    expect((await woowa(at(16, "09:00")).getPolicy()).internalNumbers).toEqual([INTERNAL]);
+    // Jawaban yang datang belakangan (pesan sedang dikirim saat dihapus) tidak menulis ID-nya lagi.
+    await pool.query("update messages set provider_ref = $2 where id = $1", [id, ref]);
+    await s.recordProviderEvent({ eventKey: `cb:${ref}:read`, kind: "read", providerRef: ref, idempotencyKey: "r33", occurredAt: at(16, "09:10") }, at(16, "09:10"));
+    expect((await state(id)).provider_ref).toBeNull();
+    expect(JSON.stringify(await rowsOf("select provider_ref, event_key from message_events where message_id = $1", [id]))).not.toContain(raw.slice(1));
+    // Bukti tetap append-only bagi aplikasi.
+    await expect(pool.query("update message_events set provider_ref = 'x' where message_id = $1", [id])).rejects.toThrow(/append-only/);
+  });
+
+  it("R-34: nomor uji internal tidak tersimpan polos", async () => {
+    await api.putPolicy(owner, { service: { end_hour: 18, skip_daily_limit: false, max_reminders_per_event: null }, internal_numbers: [INTERNAL] });
+    const stored = (await q1<{ config: string }>("select config::text as config from woowa_policy where store_id = $1", [store])).config;
+    expect(stored).not.toContain(INTERNAL.slice(1));
+    expect((await woowa(at(16, "10:00")).getPolicy()).internalNumbers).toEqual([INTERNAL]);
+  });
+
+  it("R-35: Buka kembali menolak antrean nyata lama sampai pemilik memilih", async () => {
+    const c = await contact();
+    const now = (await q1<{ t: Date }>("select virtual_now as t from crm_clock where store_id = $1", [store])).t;
+    const old = new Date(now.getTime() - 16 * 60_000);
+    const flowId = await queue("r35-flow", c, "flow", old);
+    const bcId = await queue("r35-bc", c, "broadcast", old);
+    const freshId = await queue("r35-baru", c, "flow", now);
+    const base = { reason: "aman", confirm_payments: true as const, confirm_optouts: true as const, confirm_sent: true, accept_unknown: true };
+    await pool.query("update woowa_live_switch set enabled = false where store_id = $1", [store]);
+    await api.stop(owner, { reason: "uji antrean" });
+    // Tanpa saklar menyala, pemulihan tidak meminta pilihan.
+    expect(await api.recoverSending(owner, base)).toMatchObject({ halted: false });
+    await pool.query("insert into woowa_live_switch (store_id, flow_key, enabled) values ($1, 'postpurchase', true) on conflict (store_id, flow_key) do update set enabled = true", [store]);
+    await api.stop(owner, { reason: "uji antrean" });
+    expect(await code(api.recoverSending(owner, base))).toBe("STALE_QUEUE");
+    expect((await api.status(owner)).halted).toBe(true);
+    expect(await api.recoverSending(owner, { ...base, stale_queue: "simulate" })).toMatchObject({ halted: false });
+    expect(await state(flowId)).toMatchObject({ status: "queued", mode: "simulation" });
+    expect(await state(bcId)).toMatchObject({ status: "cancelled" });
+    expect(await state(freshId)).toMatchObject({ status: "queued", mode: "production" });
+    const audit = await q1<{ after_redacted: unknown }>("select after_redacted from audit_log where action = 'woowa.recover' and after_redacted::text like '%simulate%'");
+    expect(audit).toBeTruthy();
+
+    const keep = await queue("r35-kirim", c, "flow", old);
+    await api.stop(owner, { reason: "uji antrean" });
+    await api.recoverSending(owner, { ...base, stale_queue: "send" });
+    expect(await state(keep)).toMatchObject({ status: "queued", mode: "production" });
   });
 });

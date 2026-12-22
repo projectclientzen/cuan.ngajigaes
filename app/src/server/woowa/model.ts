@@ -247,6 +247,9 @@ export interface WoowaStore {
   resolveUncertain(id: string, outcome: "sent" | "not_sent", r: { note: string; by: string }, staleBefore: Date, now: Date): Promise<boolean>;
   /** Tandai semua pesan menggantung (termasuk `sending` basi) sebagai unknown yang dibiarkan. Mengembalikan jumlah. */
   leaveUnknown(by: string, staleBefore: Date, now: Date): Promise<number>;
+  /** Antrean `production` yang dibuat sebelum batas dan sudah jatuh tempo (R-35). */
+  countStaleQueue(createdBefore: Date, now: Date): Promise<number>;
+  dropStaleQueue(createdBefore: Date, now: Date): Promise<number>;
 
   /** true bila salah satu nomor E.164 tercatat sebagai nomor kontak di toko mana pun (R-31). */
   matchesContact(e164s: string[]): Promise<boolean>;
