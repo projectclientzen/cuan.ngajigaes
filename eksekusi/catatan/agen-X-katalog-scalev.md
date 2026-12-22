@@ -51,13 +51,13 @@ Sesudah bentuk cocok dan koneksi Scalev live toko sudah terpasang, jalankan dry-
 
 ## Hasil uji
 
-Dijalankan setelah gabung `main-g5fjx8` 67f43db (22 Des 2026, data sintetis).
+Dijalankan setelah gabung `main-g5fjx8` f7e1b18 (22 Des 2026, data sintetis).
 
 | Perintah (di `app/`) | Hasil |
 |---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | lulus |
-| `npm test` | 782/782 |
-| `db:up, db:reset, db:up, db:migrate, db:seed:test`, lalu `test:integration` | 402/402 |
+| `npm test` | 802/802 |
+| `db:up, db:reset, db:up, db:migrate, db:seed:test`, lalu `test:integration` | 437/437 |
 | e2e demo | 167 lulus, 7 skip |
 | e2e P4 | 10/10 |
-| Tombol sinkron di browser, demo dan test, 1440 dan 390 | tampil, ringkasan benar, tanpa scroll horizontal atau galat halaman |
+| Tombol sinkron di browser, demo dan test, 1440 dan 390 (sebelum gabung f7e1b18) | tampil, ringkasan benar, tanpa scroll horizontal atau galat halaman |
