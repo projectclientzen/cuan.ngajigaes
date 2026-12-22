@@ -20,7 +20,7 @@ import { audit } from "../audit";
 import { enqueue } from "../db/jobs";
 import { getEnv } from "../env";
 import { appendOutbox, type OutboxKind } from "../db/outbox";
-import { maybeOne, rows, withTx, type Queryable } from "../db/tx";
+import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { DetailUnavailableError, PayloadInvalidError, safeErrorMessage } from "./errors";
 import { classifyKind, normalizeOrderData, parseEnvelope } from "./payload";
 import type { ScalevReadClient } from "./read-client";
@@ -458,7 +458,8 @@ export async function applyInboxEvent(pool: Pool, eventId: string, deps: ApplyDe
       }
     }
 
-    return await withTx(async (tx) => {
+    // Aman diulang saat deadlock: isi transaksi murni database (inbox, order, job, outbox).
+    return await withTxRetry(async (tx) => {
       const lock = await maybeOne<{ state: string }>(tx, "select state from event_inbox where id = $1 for update", [ev.id]);
       if (!lock || ["applied", "ignored", "quarantined"].includes(lock.state)) return { status: "skipped" as const, revisions: 0, note: null };
       const r = await applySnapshot(tx, { storeUuid: ev.store_id, snapshot: snap, eventTime, origin: "webhook", eventId: ev.id });
