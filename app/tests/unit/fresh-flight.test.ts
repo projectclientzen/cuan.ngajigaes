@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { freshFlight } from "@/server/repo/flight";
 
 /** fn yang selesainya diatur tes; `started` = nomor eksekusi yang sudah dimulai. */
@@ -52,5 +52,23 @@ describe("freshFlight", () => {
     expect(await b).toBe(2);
     jobs[1]!.resolve();
     expect(await other).toBe(1);
+  });
+
+  it("eksekusi yang menggantung melepas antrean sesudah batas waktu", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = freshFlight<number>(1_000);
+      const { jobs, fn } = manual();
+      void run("t", fn); // tidak pernah selesai
+      const b = run("t", fn);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(jobs).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(jobs).toHaveLength(2);
+      jobs[1]!.resolve();
+      expect(await b).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
