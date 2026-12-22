@@ -59,3 +59,7 @@ Saat cabang itu digabung, tes "R-10: rute di luar /api/v1" di `otorisasi-rute.te
 ## Tinjauan ulang `9b9b117`
 
 R-21, R-25, R-26 diperbaiki. Baru: R-27 (Sedang, STOP hilang bila field pengirim pertama bukan nomor) dan R-28 (Rendah, pemutus). R-24 bisa diterima selama satu toko aktif. Rincian di `KEAMANAN.md` bagian 3c. Uji di cabang itu: typecheck, lint, unit 766, integrasi 410, build lulus.
+
+## R-22: log proksi
+
+Izin orchestrator untuk templat nginx di `deploy/nginx/`. `access_log off` saja tidak cukup: penolakan `limit_req`, upstream mati dan isi besar mencatat baris permintaan di error log, jadi ditambah `error_log /var/log/nginx/error.log crit` pada lokasi itu (galat upstream untuk jalur ini tidak lagi tercatat di nginx; aplikasi dan jalur lain tidak berubah). Uji: `nginx -t` dan permintaan nyata terhadap `nginx:stable` dengan upstream tiruan, untuk kedua templat: 0 baris bertoken, satu header HSTS, `X-Forwarded-For` tetap ditimpa, webhook Scalev tetap tercatat. Caddy (`caddy:2`, tidak diubah): 1 baris bertoken saat upstream mati.
