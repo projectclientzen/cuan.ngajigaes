@@ -130,6 +130,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         ad: a?.ad ?? null,
         status: o.paid ? "Lunas" : "Menunggu",
       };
+      if (o.product_id) row.productKey = o.product_id;
       if (adsDb) {
         row.attr = a?.attr ?? "unmatched";
         row.waAssist = a?.waAssist ?? false;
@@ -192,6 +193,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
       const list = await productRows(await sid(storeCode));
       return list.map<RawProduct>((p, i) => ({
         id: i,
+        key: p.pid,
         name: p.name,
         short: p.attributes.short ?? p.name,
         kind: p.attributes.kind ?? p.jenis ?? "",

@@ -14,7 +14,10 @@ export function scopeDataset(ctx: AuthContext, ds: Dataset): Dataset {
 
   const prod = new Set((g.products ?? []).map((p) => Number(p.slice(8))));
   const contacts = new Set(g.assignedContacts ?? []);
-  const visible = (o: RawOrder) => prod.has(o.product) || (g.assignedOnly && contacts.has(o.contact));
+  // Kunci UUID bila ada (R-38): indeks produk bergeser saat varian baru masuk, di antara autentikasi dan pemuatan data.
+  const keys = g.productKeys && new Set(g.productKeys);
+  const orderAllowed = (o: RawOrder) => (keys ? o.productKey !== undefined && keys.has(o.productKey) : prod.has(o.product));
+  const visible = (o: RawOrder) => orderAllowed(o) || (g.assignedOnly && contacts.has(o.contact));
 
   const orders = freezeOrders(ds.orders.filter(visible));
   const ids = new Set(orders.map((o) => o.id));
@@ -22,7 +25,8 @@ export function scopeDataset(ctx: AuthContext, ds: Dataset): Dataset {
   // ID iklan API berbasis indeks daftar iklan, jadi daftar yang dipotong akan menggeser nomor. Selama model iklan
   // per produk belum ada (P4), akun terbatas tidak menerima data iklan (izin ads.read juga dicabut; lihat effectivePermissions).
   const ads: Dataset["ads"] = [];
-  const products = ds.products.filter((p) => prod.has(p.id) || orders.some((o) => o.product === p.id));
+  const allowed = (p: Dataset["products"][number]) => (keys ? p.key !== undefined && keys.has(p.key) : prod.has(p.id));
+  const products = ds.products.filter((p) => allowed(p) || orders.some((o) => o.product === p.id));
   const contactsList = ds.contacts.filter((c) => orderContacts.has(c.id));
 
   return {

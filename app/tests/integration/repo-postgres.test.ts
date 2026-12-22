@@ -19,7 +19,7 @@ afterAll(async () => {
 });
 
 // P4: baris dari PostgreSQL membawa identitas Meta dan klasifikasi atribusi tambahan; bagian bersama tetap harus identik.
-const AD_EXTRAS = ["ext", "adsetExt", "campaignExt", "freqMissing", "attr", "waAssist", "ambiguousAds"];
+const AD_EXTRAS = ["productKey", "ext", "adsetExt", "campaignExt", "freqMissing", "attr", "waAssist", "ambiguousAds"];
 const stripAdExtras = <T extends object>(l: readonly T[]): T[] =>
   l.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !AD_EXTRAS.includes(k))) as T);
 
@@ -27,7 +27,7 @@ describe("repository Postgres == repository demo (toko demo)", () => {
   const repo = pg();
 
   it("produk, kontak, iklan, insight, tugas, parameter, target dan pagu identik", async () => {
-    expect(await repo.getProducts("store-demo")).toEqual(await demo.getProducts("demo"));
+    expect((await repo.getProducts("store-demo")).map((p) => ({ ...p, key: undefined }))).toEqual(await demo.getProducts("demo"));
     // Kunci kontak Postgres = UUID (R-37), demo = indeks data sintetis: dibandingkan lewat posisinya dalam daftar.
     expect((await repo.getContacts("store-demo")).map((c, id) => ({ ...c, id }))).toEqual(await demo.getContacts("demo"));
     expect(stripAdExtras(await repo.getAds("store-demo"))).toEqual(await demo.getAds("demo"));

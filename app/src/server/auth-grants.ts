@@ -12,6 +12,8 @@ import type { StoreAccessRow } from "./auth-session";
 export interface StoreGrants {
   /** ID produk bentuk API ("product-0"); null = semua produk. */
   products: string[] | null;
+  /** UUID produk yang diizinkan. Penyaringan memakai ini (stabil saat katalog berubah); `products` hanya bentuk API-nya. */
+  productKeys?: string[];
   /** PIC: hanya kontak yang ditugaskan (contacts.owner_id = pengguna). */
   assignedOnly: boolean;
   /** Kunci kontak yang ditugaskan (UUID dari buildStoreGrants); null bila tidak assignedOnly. */
@@ -57,5 +59,5 @@ export async function buildStoreGrants(q: Queryable, userId: string, storeUuid: 
     const r = await q.query<{ id: string }>("select id from contacts where store_id = $1 and owner_id = $2", [storeUuid, userId]);
     assignedContacts = r.rows.map((row) => row.id);
   }
-  return { products, assignedOnly, assignedContacts };
+  return { products, productKeys: products === null ? undefined : [...productIds], assignedOnly, assignedContacts };
 }

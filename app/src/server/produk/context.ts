@@ -45,9 +45,11 @@ export interface ProdukContext {
 }
 
 /** Indeks produk yang terlihat: seluruh toko, atau hanya yang di-grant (kontak PIC saja tidak memberi akses katalog). */
-export function visibleIndexes(ctx: AuthContext, all: readonly number[]): Set<number> {
+export function visibleIndexes(ctx: AuthContext, metas: readonly Pick<ProductMeta, "index" | "key">[]): Set<number> {
   const g = ctx.grants;
-  if (g.products === null && !g.assignedOnly) return new Set(all);
+  if (g.products === null && !g.assignedOnly) return new Set(metas.map((m) => m.index));
+  if (g.productKeys) return new Set(metas.filter((m) => g.productKeys!.includes(m.key)).map((m) => m.index));
+  const all = metas.map((m) => m.index);
   return new Set((g.products ?? []).map((p) => parseProductId(p)).filter((n): n is number => n !== null && all.includes(n)));
 }
 
@@ -65,7 +67,7 @@ export async function loadProduk(ctx: AuthContext): Promise<ProdukContext> {
   const hold = metaHold(ds, st);
   return {
     ctx, ds, st, store, ref, metas, experiments,
-    visible: visibleIndexes(ctx, metas.map((m) => m.index)),
+    visible: visibleIndexes(ctx, metas),
     budget, budgetSource,
     metaHeld: hold.held, metaReasons: hold.reasons,
     today: wibDate(clock), now: toWibIso(clock),

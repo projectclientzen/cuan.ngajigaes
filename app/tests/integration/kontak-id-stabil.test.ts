@@ -8,6 +8,7 @@ import { buildStoreGrants } from "@/server/auth-grants";
 import { closePool } from "@/server/db/pool";
 import { exportCsv } from "@/server/exports";
 import { getOrder, listOrders } from "@/server/orders";
+import { loadProduk } from "@/server/produk/context";
 import type { OrderDetail, OrderListResponse } from "@/types/api";
 import { useTestMode } from "./auth-helpers";
 import { cloneSeeded, type ScalevCtx } from "./scalev-helpers";
@@ -85,5 +86,21 @@ describe("cakupan PIC dan ID kontak stabil", () => {
     const detail = (await (await getOrder(ctx, order)).json()) as OrderDetail;
     const contact = (await q<{ contact_id: string }>("select contact_id from orders where store_id = $1 and external_id = $2", [store, order]))[0]!.contact_id;
     expect(detail.contact?.id).toBe(`contact-${contact}`);
+  });
+});
+
+describe("cakupan produk dan sinkron katalog", () => {
+  it("varian baru di depan urutan sesudah grant dihitung: cakupan produk tidak bergeser", async () => {
+    const prod = (await q<{ product_id: string }>("select product_id from product_map where store_id = $1 order by length(coalesce(external_variant_id, '')), external_variant_id offset 2 limit 1", [store]))[0]!.product_id;
+    const grants = (await buildStoreGrants(pool, pic, store, [{ storeUuid: store, code: "store-demo", name: "Demo", scope: "product", productId: prod, roles: ["marketing"] }]))!;
+    const ctx = { ...(await picContext()), grants };
+    const before = await ids(ctx);
+    expect(before.length).toBeGreaterThan(0);
+
+    const extra = (await q<{ id: string }>("insert into products (sku, name, price) values ('uji-sisip', 'Uji Sisipan', 1) returning id"))[0]!.id;
+    await q("insert into product_map (product_id, store_id, external_variant_id) values ($1, $2, '!')", [extra, store]);
+    expect(await ids(ctx)).toEqual(before);
+    const p = await loadProduk(ctx);
+    expect(p.metas.filter((m) => p.visible.has(m.index)).map((m) => m.key)).toEqual([prod]);
   });
 });
