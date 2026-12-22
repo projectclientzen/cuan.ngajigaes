@@ -5,7 +5,11 @@ import { assertSafeDatabaseUrl, resolveDatabaseUrl } from "./url";
 const g = globalThis as { __ngPgPool?: Pool };
 
 export function poolConfig(url: string): PoolConfig {
-  return { connectionString: url, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000, application_name: "ngajigaes-app", options: "-c work_mem=32MB" };
+  return {
+    connectionString: url, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000, application_name: "ngajigaes-app",
+    // JIT mati: pada kueri 100.000 baris biaya kompilasinya (±100 ms) lebih besar dari hematnya.
+    options: "-c work_mem=32MB -c jit=off",
+  };
 }
 
 /** Pool singleton. Melempar bila DATABASE_URL tidak ada atau menunjuk server lokal 5432 di luar mode live. */

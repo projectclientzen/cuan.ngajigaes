@@ -1,0 +1,287 @@
+EXPLAIN (ANALYZE, BUFFERS), DB perf lokal 100.040 order, rentang 2026-11-16..2026-12-15, work_mem=32MB jit=off.
+productCosts dan productEconomy_paid = jalur mentah (run kedua, cache hangat). rebuild = membangun ulang 30 hari agregat satu toko.
+Waktu eksekusi: sebelum -> sesudah: productCosts 531 -> 196 ms; productEconomy_paid 286 -> 152 ms; rebuild 554 -> 356 ms. Buffer: ~343.000 -> ~4.000.
+
+################ SEBELUM (subquery korelasi per order)
+=== productCosts (534 ms)
+GroupAggregate  (cost=739580.81..740437.84 rows=200 width=28) (actual time=514.348..527.090 rows=6 loops=1)
+  Group Key: per_order.product_id
+  Buffers: shared hit=343263
+  ->  Sort  (cost=739580.81..739794.19 rows=85353 width=28) (actual time=511.533..517.910 rows=85110 loops=1)
+        Sort Key: per_order.product_id
+        Sort Method: quicksort  Memory: 7727kB
+        Buffers: shared hit=343263
+        ->  Subquery Scan on per_order  (cost=10290.14..732589.91 rows=85353 width=28) (actual time=165.135..490.277 rows=85110 loops=1)
+              Buffers: shared hit=343263
+              ->  HashAggregate  (cost=10290.14..731736.38 rows=85353 width=44) (actual time=165.134..479.695 rows=85110 loops=1)
+                    Group Key: o.id
+                    Batches: 1  Memory Usage: 17425kB
+                    Buffers: shared hit=343263
+                    ->  Hash Left Join  (cost=5032.23..9436.61 rows=85353 width=52) (actual time=36.878..119.884 rows=85110 loops=1)
+                          Hash Cond: (i.product_id = v.product_id)
+                          Join Filter: ((v.effective_at <= o.paid_at) AND ((v.until_at IS NULL) OR (o.paid_at < v.until_at)))
+                          Buffers: shared hit=3758
+                          ->  Hash Right Join  (cost=5030.61..7834.63 rows=85353 width=68) (actual time=36.769..100.356 rows=85110 loops=1)
+                                Hash Cond: (i.order_id = o.id)
+                                Buffers: shared hit=3754
+                                ->  Seq Scan on order_items i  (cost=0.00..2541.40 rows=100040 width=60) (actual time=0.007..13.111 rows=100040 loops=1)
+                                      Buffers: shared hit=1541
+                                ->  Hash  (cost=3963.70..3963.70 rows=85353 width=24) (actual time=36.365..36.367 rows=85110 loops=1)
+                                      Buckets: 131072  Batches: 1  Memory Usage: 5679kB
+                                      Buffers: shared hit=2213
+                                      ->  Seq Scan on orders o  (cost=0.00..3963.70 rows=85353 width=24) (actual time=0.014..19.054 rows=85110 loops=1)
+                                            Filter: ((paid_on >= '2026-11-16'::date) AND (paid_on <= '2026-12-15'::date) AND (store_id = '3e74501a-7268-5228-aa2c-62f1425705f7'::uuid))
+                                            Rows Removed by Filter: 14930
+                                            Buffers: shared hit=2213
+                          ->  Hash  (cost=1.50..1.50 rows=9 width=40) (actual time=0.085..0.087 rows=9 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                Buffers: shared hit=4
+                                ->  Subquery Scan on v  (cost=1.23..1.50 rows=9 width=40) (actual time=0.075..0.082 rows=9 loops=1)
+                                      Buffers: shared hit=4
+                                      ->  WindowAgg  (cost=1.23..1.41 rows=9 width=40) (actual time=0.074..0.079 rows=9 loops=1)
+                                            Buffers: shared hit=4
+                                            ->  Sort  (cost=1.23..1.26 rows=9 width=32) (actual time=0.064..0.065 rows=9 loops=1)
+                                                  Sort Key: cost_versions.product_id, cost_versions.effective_at
+                                                  Sort Method: quicksort  Memory: 25kB
+                                                  Buffers: shared hit=4
+                                                  ->  Seq Scan on cost_versions  (cost=0.00..1.09 rows=9 width=32) (actual time=0.010..0.011 rows=9 loops=1)
+                                                        Buffers: shared hit=1
+                    SubPlan 1
+                      ->  Limit  (cost=0.42..8.44 rows=1 width=19) (actual time=0.003..0.003 rows=1 loops=85110)
+                            Buffers: shared hit=339505
+                            ->  Index Only Scan using order_items_first on order_items i0  (cost=0.42..8.44 rows=1 width=19) (actual time=0.003..0.003 rows=1 loops=85110)
+                                  Index Cond: (order_id = o.id)
+                                  Heap Fetches: 84174
+                                  Buffers: shared hit=339505
+Planning:
+  Buffers: shared hit=326
+Planning Time: 1.331 ms
+Execution Time: 531.276 ms
+=== productEconomy_paid (287 ms)
+GroupAggregate  (cost=730907.16..1453206.92 rows=85353 width=28) (actual time=273.794..285.755 rows=6 loops=1)
+  Group Key: ((SubPlan 1))
+  Buffers: shared hit=341718
+  ->  Sort  (cost=730907.16..731120.54 rows=85353 width=24) (actual time=271.519..276.850 rows=85110 loops=1)
+        Sort Key: ((SubPlan 1))
+        Sort Method: quicksort  Memory: 7062kB
+        Buffers: shared hit=341718
+        ->  Seq Scan on orders o  (cost=0.00..723916.26 rows=85353 width=24) (actual time=0.030..253.896 rows=85110 loops=1)
+              Filter: ((paid_on >= '2026-11-16'::date) AND (paid_on <= '2026-12-15'::date) AND (store_id = '3e74501a-7268-5228-aa2c-62f1425705f7'::uuid))
+              Rows Removed by Filter: 14930
+              Buffers: shared hit=341718
+              SubPlan 1
+                ->  Limit  (cost=0.42..8.44 rows=1 width=19) (actual time=0.002..0.002 rows=1 loops=85110)
+                      Buffers: shared hit=339505
+                      ->  Index Only Scan using order_items_first on order_items i0  (cost=0.42..8.44 rows=1 width=19) (actual time=0.002..0.002 rows=1 loops=85110)
+                            Index Cond: (order_id = o.id)
+                            Heap Fetches: 84174
+                            Buffers: shared hit=339505
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.239 ms
+Execution Time: 285.800 ms
+=== rebuild (556 ms)
+Insert on agg_sales_daily  (cost=18644.16..19744.16 rows=0 width=0) (actual time=550.985..550.997 rows=0 loops=1)
+  Buffers: shared hit=343566 dirtied=5 written=6
+  ->  Subquery Scan on "*SELECT*"  (cost=18644.16..19744.16 rows=40000 width=64) (actual time=549.950..550.347 rows=152 loops=1)
+        Buffers: shared hit=343260
+        ->  HashAggregate  (cost=18644.16..19244.16 rows=40000 width=124) (actual time=549.945..550.303 rows=152 loops=1)
+              Group Key: o.paid_on, po.product_id
+              Batches: 1  Memory Usage: 1617kB
+              Buffers: shared hit=343260
+              CTE ord
+                ->  Seq Scan on orders o_2  (cost=0.07..3963.78 rows=85353 width=36) (actual time=0.011..24.971 rows=85110 loops=1)
+                      Filter: ((store_id = '3e74501a-7268-5228-aa2c-62f1425705f7'::uuid) AND (paid_on = ANY ('{2026-11-16,2026-11-17,2026-11-18,2026-11-19,2026-11-20,2026-11-21,2026-11-22,2026-11-23,2026-11-24,2026-11-25,2026-11-26,2026-11-27,2026-11-28,2026-11-29,2026-11-30,2026-12-01,2026-12-02,2026-12-03,2026-12-04,2026-12-05,2026-12-06,2026-12-07,2026-12-08,2026-12-09,2026-12-10,2026-12-11,2026-12-12,2026-12-13,2026-12-14,2026-12-15}'::date[])))
+                      Rows Removed by Filter: 14930
+                      Buffers: shared hit=2213
+              ->  Hash Join  (cost=11037.46..12973.32 rows=85353 width=44) (actual time=485.043..537.314 rows=85110 loops=1)
+                    Hash Cond: (o.id = po.id)
+                    Buffers: shared hit=343260
+                    ->  CTE Scan on ord o  (cost=0.00..1707.06 rows=85353 width=28) (actual time=0.013..8.909 rows=85110 loops=1)
+                          Buffers: shared hit=1
+                    ->  Hash  (cost=11034.96..11034.96 rows=200 width=48) (actual time=485.017..485.026 rows=85110 loops=1)
+                          Buckets: 131072 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 7674kB
+                          Buffers: shared hit=343259
+                          ->  Subquery Scan on po  (cost=9341.46..11034.96 rows=200 width=48) (actual time=191.008..467.883 rows=85110 loops=1)
+                                Buffers: shared hit=343259
+                                ->  HashAggregate  (cost=9341.46..11032.96 rows=200 width=48) (actual time=191.007..457.966 rows=85110 loops=1)
+                                      Group Key: o_1.id
+                                      Batches: 1  Memory Usage: 19489kB
+                                      Buffers: shared hit=343259
+                                      ->  Hash Left Join  (cost=3793.52..8274.55 rows=85353 width=52) (actual time=38.369..150.030 rows=85110 loops=1)
+                                            Hash Cond: (i.product_id = v.product_id)
+                                            Join Filter: ((v.effective_at <= o_1.paid_at) AND ((v.until_at IS NULL) OR (o_1.paid_at < v.until_at)))
+                                            Buffers: shared hit=3754
+                                            ->  Hash Left Join  (cost=3791.90..6672.56 rows=85353 width=68) (actual time=38.274..131.766 rows=85110 loops=1)
+                                                  Hash Cond: (o_1.id = i.order_id)
+                                                  Buffers: shared hit=3753
+                                                  ->  CTE Scan on ord o_1  (cost=0.00..1707.06 rows=85353 width=24) (actual time=0.000..48.714 rows=85110 loops=1)
+                                                        Buffers: shared hit=2212
+                                                  ->  Hash  (cost=2541.40..2541.40 rows=100040 width=60) (actual time=38.166..38.167 rows=100040 loops=1)
+                                                        Buckets: 131072  Batches: 1  Memory Usage: 9243kB
+                                                        Buffers: shared hit=1541
+                                                        ->  Seq Scan on order_items i  (cost=0.00..2541.40 rows=100040 width=60) (actual time=0.004..17.237 rows=100040 loops=1)
+                                                              Buffers: shared hit=1541
+                                            ->  Hash  (cost=1.50..1.50 rows=9 width=40) (actual time=0.065..0.067 rows=9 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                  Buffers: shared hit=1
+                                                  ->  Subquery Scan on v  (cost=1.23..1.50 rows=9 width=40) (actual time=0.053..0.061 rows=9 loops=1)
+                                                        Buffers: shared hit=1
+                                                        ->  WindowAgg  (cost=1.23..1.41 rows=9 width=40) (actual time=0.051..0.058 rows=9 loops=1)
+                                                              Buffers: shared hit=1
+                                                              ->  Sort  (cost=1.23..1.26 rows=9 width=32) (actual time=0.038..0.039 rows=9 loops=1)
+                                                                    Sort Key: cost_versions.product_id, cost_versions.effective_at
+                                                                    Sort Method: quicksort  Memory: 25kB
+                                                                    Buffers: shared hit=1
+                                                                    ->  Seq Scan on cost_versions  (cost=0.00..1.09 rows=9 width=32) (actual time=0.013..0.015 rows=9 loops=1)
+                                                                          Buffers: shared hit=1
+                                      SubPlan 2
+                                        ->  Limit  (cost=0.42..8.44 rows=1 width=19) (actual time=0.002..0.002 rows=1 loops=85110)
+                                              Buffers: shared hit=339505
+                                              ->  Index Only Scan using order_items_first on order_items i0  (cost=0.42..8.44 rows=1 width=19) (actual time=0.002..0.002 rows=1 loops=85110)
+                                                    Index Cond: (order_id = o_1.id)
+                                                    Heap Fetches: 84174
+                                                    Buffers: shared hit=339505
+Planning:
+  Buffers: shared hit=7
+Planning Time: 0.381 ms
+Trigger for constraint agg_sales_daily_store_id_day_fkey: time=1.333 calls=152
+Execution Time: 554.306 ms
+
+################ SESUDAH (array_agg per order)
+=== productCosts (199 ms)
+HashAggregate  (cost=20908.55..20912.05 rows=200 width=28) (actual time=195.212..195.221 rows=6 loops=1)
+  Group Key: (array_agg(i.product_id ORDER BY i.external_line))[1]
+  Batches: 1  Memory Usage: 40kB
+  Buffers: shared hit=3761
+  ->  GroupAggregate  (cost=16427.52..19414.87 rows=85353 width=44) (actual time=119.577..187.322 rows=85110 loops=1)
+        Group Key: o.id
+        Buffers: shared hit=3761
+        ->  Sort  (cost=16427.52..16640.90 rows=85353 width=71) (actual time=119.545..136.811 rows=85110 loops=1)
+              Sort Key: o.id, i.external_line
+              Sort Method: quicksort  Memory: 10394kB
+              Buffers: shared hit=3761
+              ->  Hash Left Join  (cost=5032.23..9436.61 rows=85353 width=71) (actual time=36.281..95.510 rows=85110 loops=1)
+                    Hash Cond: (i.product_id = v.product_id)
+                    Join Filter: ((v.effective_at <= o.paid_at) AND ((v.until_at IS NULL) OR (o.paid_at < v.until_at)))
+                    Buffers: shared hit=3758
+                    ->  Hash Right Join  (cost=5030.61..7834.63 rows=85353 width=71) (actual time=36.155..82.689 rows=85110 loops=1)
+                          Hash Cond: (i.order_id = o.id)
+                          Buffers: shared hit=3754
+                          ->  Seq Scan on order_items i  (cost=0.00..2541.40 rows=100040 width=63) (actual time=0.009..10.714 rows=100040 loops=1)
+                                Buffers: shared hit=1541
+                          ->  Hash  (cost=3963.70..3963.70 rows=85353 width=24) (actual time=35.680..35.681 rows=85110 loops=1)
+                                Buckets: 131072  Batches: 1  Memory Usage: 5679kB
+                                Buffers: shared hit=2213
+                                ->  Seq Scan on orders o  (cost=0.00..3963.70 rows=85353 width=24) (actual time=0.016..19.432 rows=85110 loops=1)
+                                      Filter: ((paid_on >= '2026-11-16'::date) AND (paid_on <= '2026-12-15'::date) AND (store_id = '3e74501a-7268-5228-aa2c-62f1425705f7'::uuid))
+                                      Rows Removed by Filter: 14930
+                                      Buffers: shared hit=2213
+                    ->  Hash  (cost=1.50..1.50 rows=9 width=40) (actual time=0.101..0.103 rows=9 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          Buffers: shared hit=4
+                          ->  Subquery Scan on v  (cost=1.23..1.50 rows=9 width=40) (actual time=0.091..0.099 rows=9 loops=1)
+                                Buffers: shared hit=4
+                                ->  WindowAgg  (cost=1.23..1.41 rows=9 width=40) (actual time=0.089..0.096 rows=9 loops=1)
+                                      Buffers: shared hit=4
+                                      ->  Sort  (cost=1.23..1.26 rows=9 width=32) (actual time=0.077..0.078 rows=9 loops=1)
+                                            Sort Key: cost_versions.product_id, cost_versions.effective_at
+                                            Sort Method: quicksort  Memory: 25kB
+                                            Buffers: shared hit=4
+                                            ->  Seq Scan on cost_versions  (cost=0.00..1.09 rows=9 width=32) (actual time=0.012..0.013 rows=9 loops=1)
+                                                  Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=331
+Planning Time: 1.419 ms
+Execution Time: 195.770 ms
+=== productEconomy_paid (153 ms)
+HashAggregate  (cost=18026.27..18029.77 rows=200 width=28) (actual time=151.351..151.358 rows=6 loops=1)
+  Group Key: (array_agg(i.product_id ORDER BY i.external_line))[1]
+  Batches: 1  Memory Usage: 40kB
+  Buffers: shared hit=3754
+  ->  GroupAggregate  (cost=14825.53..16532.59 rows=85353 width=40) (actual time=83.043..143.065 rows=85110 loops=1)
+        Group Key: o.id
+        Buffers: shared hit=3754
+        ->  Sort  (cost=14825.53..15038.91 rows=85353 width=43) (actual time=83.024..103.251 rows=85110 loops=1)
+              Sort Key: o.id, i.external_line
+              Sort Method: quicksort  Memory: 9057kB
+              Buffers: shared hit=3754
+              ->  Hash Right Join  (cost=5030.61..7834.63 rows=85353 width=43) (actual time=25.145..60.965 rows=85110 loops=1)
+                    Hash Cond: (i.order_id = o.id)
+                    Buffers: shared hit=3754
+                    ->  Seq Scan on order_items i  (cost=0.00..2541.40 rows=100040 width=35) (actual time=0.006..8.595 rows=100040 loops=1)
+                          Buffers: shared hit=1541
+                    ->  Hash  (cost=3963.70..3963.70 rows=85353 width=24) (actual time=25.010..25.011 rows=85110 loops=1)
+                          Buckets: 131072  Batches: 1  Memory Usage: 5679kB
+                          Buffers: shared hit=2213
+                          ->  Seq Scan on orders o  (cost=0.00..3963.70 rows=85353 width=24) (actual time=0.006..14.910 rows=85110 loops=1)
+                                Filter: ((paid_on >= '2026-11-16'::date) AND (paid_on <= '2026-12-15'::date) AND (store_id = '3e74501a-7268-5228-aa2c-62f1425705f7'::uuid))
+                                Rows Removed by Filter: 14930
+                                Buffers: shared hit=2213
+Planning:
+  Buffers: shared hit=28
+Planning Time: 0.262 ms
+Execution Time: 151.805 ms
+=== rebuild (357 ms)
+Insert on agg_sales_daily  (cost=24375.33..25475.33 rows=0 width=0) (actual time=352.517..352.528 rows=0 loops=1)
+  Buffers: shared hit=4064 dirtied=2 written=2
+  ->  Subquery Scan on "*SELECT*"  (cost=24375.33..25475.33 rows=40000 width=64) (actual time=351.625..351.999 rows=152 loops=1)
+        Buffers: shared hit=3755
+        ->  HashAggregate  (cost=24375.33..24975.33 rows=40000 width=124) (actual time=351.620..351.958 rows=152 loops=1)
+              Group Key: o.paid_on, po.product_id
+              Batches: 1  Memory Usage: 1617kB
+              Buffers: shared hit=3755
+              CTE ord
+                ->  Seq Scan on orders o_2  (cost=0.07..3963.78 rows=85353 width=36) (actual time=0.018..22.239 rows=85110 loops=1)
+                      Filter: ((store_id = '3e74501a-7268-5228-aa2c-62f1425705f7'::uuid) AND (paid_on = ANY ('{2026-11-16,2026-11-17,2026-11-18,2026-11-19,2026-11-20,2026-11-21,2026-11-22,2026-11-23,2026-11-24,2026-11-25,2026-11-26,2026-11-27,2026-11-28,2026-11-29,2026-11-30,2026-12-01,2026-12-02,2026-12-03,2026-12-04,2026-12-05,2026-12-06,2026-12-07,2026-12-08,2026-12-09,2026-12-10,2026-12-11,2026-12-12,2026-12-13,2026-12-14,2026-12-15}'::date[])))
+                      Rows Removed by Filter: 14930
+                      Buffers: shared hit=2213
+              ->  Hash Join  (cost=16768.63..18704.49 rows=85353 width=44) (actual time=280.201..334.979 rows=85110 loops=1)
+                    Hash Cond: (o.id = po.id)
+                    Buffers: shared hit=3755
+                    ->  CTE Scan on ord o  (cost=0.00..1707.06 rows=85353 width=28) (actual time=0.021..8.061 rows=85110 loops=1)
+                          Buffers: shared hit=1
+                    ->  Hash  (cost=16766.13..16766.13 rows=200 width=48) (actual time=280.164..280.172 rows=85110 loops=1)
+                          Buckets: 131072 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 7674kB
+                          Buffers: shared hit=3754
+                          ->  Subquery Scan on po  (cost=15265.45..16766.13 rows=200 width=48) (actual time=161.026..261.952 rows=85110 loops=1)
+                                Buffers: shared hit=3754
+                                ->  GroupAggregate  (cost=15265.45..16764.13 rows=200 width=48) (actual time=161.025..252.612 rows=85110 loops=1)
+                                      Group Key: o_1.id
+                                      Buffers: shared hit=3754
+                                      ->  Sort  (cost=15265.45..15478.83 rows=85353 width=71) (actual time=160.992..181.010 rows=85110 loops=1)
+                                            Sort Key: o_1.id, i.external_line
+                                            Sort Method: quicksort  Memory: 10394kB
+                                            Buffers: shared hit=3754
+                                            ->  Hash Left Join  (cost=3793.52..8274.55 rows=85353 width=71) (actual time=33.793..134.132 rows=85110 loops=1)
+                                                  Hash Cond: (i.product_id = v.product_id)
+                                                  Join Filter: ((v.effective_at <= o_1.paid_at) AND ((v.until_at IS NULL) OR (o_1.paid_at < v.until_at)))
+                                                  Buffers: shared hit=3754
+                                                  ->  Hash Left Join  (cost=3791.90..6672.56 rows=85353 width=71) (actual time=33.711..119.445 rows=85110 loops=1)
+                                                        Hash Cond: (o_1.id = i.order_id)
+                                                        Buffers: shared hit=3753
+                                                        ->  CTE Scan on ord o_1  (cost=0.00..1707.06 rows=85353 width=24) (actual time=0.000..42.707 rows=85110 loops=1)
+                                                              Buffers: shared hit=2212
+                                                        ->  Hash  (cost=2541.40..2541.40 rows=100040 width=63) (actual time=33.566..33.568 rows=100040 loops=1)
+                                                              Buckets: 131072  Batches: 1  Memory Usage: 9630kB
+                                                              Buffers: shared hit=1541
+                                                              ->  Seq Scan on order_items i  (cost=0.00..2541.40 rows=100040 width=63) (actual time=0.006..12.103 rows=100040 loops=1)
+                                                                    Buffers: shared hit=1541
+                                                  ->  Hash  (cost=1.50..1.50 rows=9 width=40) (actual time=0.055..0.057 rows=9 loops=1)
+                                                        Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                        Buffers: shared hit=1
+                                                        ->  Subquery Scan on v  (cost=1.23..1.50 rows=9 width=40) (actual time=0.043..0.051 rows=9 loops=1)
+                                                              Buffers: shared hit=1
+                                                              ->  WindowAgg  (cost=1.23..1.41 rows=9 width=40) (actual time=0.042..0.048 rows=9 loops=1)
+                                                                    Buffers: shared hit=1
+                                                                    ->  Sort  (cost=1.23..1.26 rows=9 width=32) (actual time=0.032..0.033 rows=9 loops=1)
+                                                                          Sort Key: cost_versions.product_id, cost_versions.effective_at
+                                                                          Sort Method: quicksort  Memory: 25kB
+                                                                          Buffers: shared hit=1
+                                                                          ->  Seq Scan on cost_versions  (cost=0.00..1.09 rows=9 width=32) (actual time=0.011..0.011 rows=9 loops=1)
+                                                                                Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=6
+Planning Time: 0.315 ms
+Trigger for constraint agg_sales_daily_store_id_day_fkey: time=1.252 calls=152
+Execution Time: 355.753 ms
