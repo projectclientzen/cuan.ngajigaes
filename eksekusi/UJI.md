@@ -34,7 +34,7 @@ Status yang dipakai: **Lulus lokal (simulasi)** (lulus pada data sintetis atau t
 | U22 | P6 | Webhook WooWa masuk dua kali atau tidak memiliki bukti status sampai | Balasan yang sama hanya tercatat sekali. Status tanpa bukti tetap tidak diketahui | Lulus lokal (simulasi) | `tests/integration/woowa.test.ts` + `woowa-controller.test.ts` (U22): callback ganda satu baris, sampai hanya dengan bukti, tanpa bukti tetap "bukti sampai tidak tersedia". Format callback dan tanda tangan WooWa nyata belum divalidasi; webhook publik WooWa belum dibuat. |
 | U23 | P4 | Akses Meta gagal saat Scalev masih menerima order | Omzet dan CRM tetap aktif. Tampilkan waktu Meta terakhir, tandai laba sementara dan tahan rekomendasi | Lulus lokal (simulasi) | `tests/integration/saran-pg.test.ts` (Meta tertunda dari status sinkron nyata di DB: semua saran `data_hold`, keputusan setuju ditolak), `tests/unit/api-saran.test.ts`, `tests/e2e-p4/p4-iklan.spec.ts` (omzet tetap, laba sementara, saran ditahan; waktu Meta terakhir tampil), `tests/e2e/p1-meta-tertunda.spec.ts`. Konektor Meta asli belum ada (H05). |
 | U24 | P4 | Sinkron Meta dijalankan ulang setelah pemulihan CSV | Belanja yang sama tercatat sekali. Sertakan iklan tanpa order. Cocokkan biaya dengan Ads Manager | Menunggu bukti eksternal | Sisi simulasi lulus: `tests/integration/meta-csv-atribusi.test.ts` (CSV disetujui lalu API pulih, belanja tidak berlipat, iklan tanpa order ikut). "Cocokkan biaya dengan Ads Manager" membutuhkan akun nyata (Hermes, H02/H08). |
-| U25 | P4 | Laporan lengkap | Cocokkan tujuh hari tutup dengan Ads Manager pada akun dan zona waktu yang sama. Simulasikan halaman kedua gagal. Total parsial tidak boleh menggantikan total lengkap sebelumnya. | Menunggu bukti eksternal | Sisi simulasi lulus: `tests/integration/meta-sinkron.test.ts` (halaman kedua gagal tidak mengganti snapshot lengkap, status parsial menahan saran). Pencocokan tujuh hari tutup dengan Ads Manager menunggu Hermes (H02); alur input dan layar rekonsiliasi `ad_reconciliations` belum ada. |
+| U25 | P4 | Laporan lengkap | Cocokkan tujuh hari tutup dengan Ads Manager pada akun dan zona waktu yang sama. Simulasikan halaman kedua gagal. Total parsial tidak boleh menggantikan total lengkap sebelumnya. | Lulus bersyarat (data nyata) | Sama dengan H02: rekonsiliasi `/iklan` ekspor Ads Manager vs API akun iklan kedua 13–19 Des 2026, 6/7 hari identik, 19 Des selisih Rp4 (ulang setelah stabil, PROMPT-HERMES-4 T2) |
 | U26 | P4 | Tingkat laporan | Ambil jangkauan dan frekuensi tujuh hari langsung pada tingkat yang dipilih. Menambah data rentang atau membuka tingkat kampanye tidak mengubah total belanja harian. | Lulus lokal (simulasi) | `tests/integration/meta-csv-atribusi.test.ts`, `tests/e2e-p4/p4-iklan.spec.ts` (U26): reach/frekuensi diambil per tingkat dan rentang persis, tidak dijumlahkan; belanja tidak berubah saat tingkat berganti. Respons API Meta nyata menunggu H06. |
 | U27 | P4 | Jejak order | Uji satu order dengan ID iklan valid, satu tanpa ID dan satu dibantu WA. Hitung masing-masing sekali. Bila ID ambigu, tahan saran per iklan dan tampilkan jumlah tanpa atribusi. | Lulus lokal (simulasi) | `tests/integration/meta-csv-atribusi.test.ts`, `tests/e2e-p4/p4-iklan.spec.ts` (U27): ID valid, tanpa ID, ambigu, UTM saja dan WA dihitung sekali; ambigu menahan saran per iklan (dan sebagai `data_hold` di `tests/unit/domain-saran.test.ts`). Bukti klik dari Scalev nyata menunggu H07. |
 
@@ -78,13 +78,16 @@ Status yang dipakai: **Lulus lokal (simulasi)** (lulus pada data sintetis atau t
 | H09 | P4 | Hitungan simulasi | Spend Rp300.000, 20.000 impresi, 400 klik tautan, 6 paid, penjualan bersih teratribusi Rp600.000 menghasilkan CTR 2%, CPC Rp750, CPM Rp15.000, CPA Rp50.000 dan ROAS 2,00× | Lulus (simulasi) | `tests/unit/meta-domain.test.ts`; pencocokan satu iklan nyata belum |
 | H10 | P4 | Periksa keamanan dan pemulihan | Token tidak muncul di browser, Git, log atau ekspor. Rotasi dan pemulihan teruji tanpa merusak data Scalev | Sebagian | Token palsu ditolak tanpa tulis DB (`scripts/validate-meta-rotasi.ts`); rotasi token asli menunggu pemilik |
 
-## Ringkasan status (P7, 18 Des 2026)
+## Ringkasan status (22 Des 2026)
 
 | Status | Jumlah |
 |---|---|
-| Lulus lokal (simulasi) | 40 |
-| Belum diuji | 2 |
-| Menunggu bukti eksternal | 11 |
+| Lulus lokal (simulasi) | 41 |
+| Lulus (data nyata) | 4 |
+| Lulus bersyarat (data nyata) | 2 |
+| Lulus (simulasi) | 3 |
+| Sebagian | 1 |
+| Menunggu bukti eksternal | 2 |
 | **Total ID** | **53** |
 
-Baris yang masih Belum diuji: F16, U07. Baris Menunggu bukti eksternal: H01, H02, H03, H04, H05, H06, H07, H08, H10, U24, U25.
+Data nyata: H01, H03, H04, H06 lulus; H02 dan U25 bersyarat (ulang 19 Des). Simulasi khusus Meta: H05, H08, H09. Sebagian: H10 (rotasi token asli). Menunggu bukti eksternal: H07 (webhook Scalev), U24 (sinkron ulang setelah pemulihan CSV dengan akun nyata).

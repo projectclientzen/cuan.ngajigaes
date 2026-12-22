@@ -19,10 +19,10 @@ Biarkan baris riwayat yang sudah ada. Setiap sesi memperbarui status saat ini, m
 
 | Sumber | Status | Bukti yang masih diperlukan |
 |---|---|---|
-| Scalev | Simulasi (belum diuji eksternal) | Toko, jenis event, validasi webhook, status waktu pembayaran dan rekonsiliasi |
-| Meta | Simulasi (belum diuji eksternal) | Hermes, izin baca, akun, zona dan mata uang, H01–H10, rekonsiliasi tujuh hari |
+| Scalev | API baca tervalidasi (22 Des 2026), webhook belum | Pemetaan API nyata cocok 4.326 order (Rp153.898.160). Masih perlu: webhook nyata + tanda tangan (menunggu subdomain), event refund nyata, UTM |
+| Meta | Sebagian besar tervalidasi (22 Des 2026) | H01, H03, H04, H06 lulus data nyata; H02/U25 bersyarat (ulang 19 Des). Masih perlu: token baca saja, rotasi token (H10), atribusi UTM (H07) |
 | WooWa Eco | Simulasi (belum diuji eksternal) | Sesi, batas, penghentian, pesan uji berizin, bukti callback dan hasil aktual |
-| VPS dan domain | Belum diuji | Kapasitas, TLS, staging terpisah, backup dan hasil pemulihan. Skrip dan latihan lokal ada ([OPERASI.md](OPERASI.md)); belum ada VPS |
+| VPS dan domain | Staging sebagian (VPS pemilik) | Stack staging jalan terisolasi, backup + restore lokal lulus. Masih perlu: subdomain, TLS, backup luar VPS, uji beban jam sepi (gagal p95 4,6 dtk di jam sibuk), uji XFF di belakang proksi |
 | Produksi | Belum diaktifkan | Tinjauan pemilik sesuai lingkup yang akan dirilis |
 
 ## Catatan per sesi
