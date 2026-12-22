@@ -1,5 +1,7 @@
 import { getEnv, type Env } from "@/server/env";
+import { resolveSecret } from "@/server/secrets";
 import { LockedWoowaTransport, woowaSendUnlocked } from "./locked";
+import { NotifapiTransport } from "./notifapi";
 import { RecordingTransport } from "./recording";
 import type { WoowaTransport } from "./transport";
 
@@ -16,12 +18,13 @@ export function resetRecordingTransport(): void {
 
 /**
  * Pemilihan transport. Demo/test SELALU perekam, walau flag keliru (env.ts sudah memaksa flag mati, ini lapisan kedua).
- * Live dengan kedua flag menyala memperoleh adaptor nyata yang terkunci; selain itu tetap perekam.
+ * Adaptor nyata hanya bila live, kedua flag menyala dan WOOWA_API_KEY ada. Flag menyala tanpa kunci = terkunci (bukan
+ * perekam), supaya pesan produksi tidak pernah tercatat "diterima" padahal tidak dikirim.
  */
-export function selectTransport(env: Env = getEnv()): WoowaTransport {
-  if (env.mode !== "live") return recordingTransport();
-  if (woowaSendUnlocked(env)) return new LockedWoowaTransport();
-  return recordingTransport();
+export function selectTransport(env: Env = getEnv(), source: Record<string, string | undefined> = process.env): WoowaTransport {
+  if (env.mode !== "live" || !woowaSendUnlocked(env)) return recordingTransport();
+  const key = resolveSecret("env:WOOWA_API_KEY", source);
+  return key ? new NotifapiTransport({ key, mode: env.mode }) : new LockedWoowaTransport();
 }
 
 export { woowaSendUnlocked };

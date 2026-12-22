@@ -51,6 +51,8 @@ export interface SendFacts {
   sendEnabled: boolean;
   senderHalted: boolean;
   transportReady: boolean;
+  /** Transport benar-benar mengirim (adaptor nyata). */
+  realTransport?: boolean;
   /** Broadcast atau alur sumber dijeda. */
   paused: boolean;
   cancelled: boolean;
@@ -134,6 +136,8 @@ export function decideSend(m: MessageMeta, f: SendFacts, limits: SendLimits = DE
   // 5. Mode: uji internal hanya ke daftar yang disetujui, produksi hanya bila pengiriman dinyalakan.
   if (m.mode === "internal_test" && f.internalAllowed !== true) return cancel("NOT_ALLOWED_TEST");
   if (m.mode === "production" && !f.sendEnabled) return hold("SEND_DISABLED");
+  // Pesan "simulasi" (termasuk semua pesan alur saat ini) tidak pernah dikirim sungguhan.
+  if (m.mode === "simulation" && f.realTransport) return hold("SIMULATION_ONLY", new Date(f.now.getTime() + 24 * 60 * MIN));
 
   // 6. Batas frekuensi per nomor, lintas pengirim dan lintas kampanye.
   const overAuto = m.source !== "broadcast" && f.sentAuto24h >= limits.maxAutoPer24h;

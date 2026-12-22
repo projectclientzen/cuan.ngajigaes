@@ -313,6 +313,13 @@ export class MemoryWoowaStore implements WoowaStore {
     this.patch(id, { status: "queued", notBefore, lastError: code, holdCode: null }, now);
     this.attempts.push({ messageId: id, n: this.messages.get(id)!.attempts, at: now, outcome: "rejected_temporary", code });
   }
+  async markGated(id: string, notBefore: Date, max: number, now: Date): Promise<"queued" | "failed"> {
+    const m = this.messages.get(id)!;
+    this.attempts.push({ messageId: id, n: m.attempts, at: now, outcome: "rejected_temporary", code: "GATE_REJECT" });
+    const failed = this.attempts.filter((a) => a.messageId === id && a.code === "GATE_REJECT").length >= max;
+    this.patch(id, { status: failed ? "failed" : "queued", attempts: m.attempts - 1, notBefore, blockCode: failed ? "GATE_EXHAUSTED" : null, lastError: failed ? "GATE_EXHAUSTED" : "TRANSPORT_DOWN", holdCode: null }, now);
+    return failed ? "failed" : "queued";
+  }
   async markFailed(id: string, code: string, now: Date): Promise<void> {
     this.patch(id, { status: "failed", blockCode: code, lastError: code }, now);
     this.attempts.push({ messageId: id, n: this.messages.get(id)!.attempts, at: now, outcome: "rejected_permanent", code });
