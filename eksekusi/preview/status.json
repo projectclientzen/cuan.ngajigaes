@@ -1,6 +1,6 @@
 {
  "headline": "Preview NgajiGaes",
- "sub": "Layar dari aplikasi yang sedang dibangun. P0–P7, Fase A, after-sales dan Peta Produk selesai lokal dengan data simulasi. Sedang dikerjakan: adaptor WooWa nyata (mati) dan tinjauan keamanan menyeluruh.",
+ "sub": "Layar dari aplikasi yang sedang dibangun. P0–P7, Fase A, after-sales, Peta Produk, katalog Scalev, adaptor WooWa (mati) dan rate limit selesai lokal dengan data simulasi. Uji beban VPS diulang Hermes.",
  "labels": {
   "done": "Selesai",
   "run": "Dikerjakan",
@@ -70,30 +70,69 @@
   {
    "n": "B",
    "t": "P3 Keuangan + target",
-   "st": "run"
+   "st": "done"
   },
   {
    "n": "C",
    "t": "P3 Produk + eksperimen",
-   "st": "run"
+   "st": "done"
   },
   {
    "n": "D",
    "t": "P4 Meta (simulasi)",
-   "st": "wait"
+   "st": "done"
   },
   {
    "n": "E",
    "t": "P5 CRM + pipeline",
-   "st": "wait"
+   "st": "done"
   },
   {
    "n": "F",
    "t": "Pesan order rekonsiliasi",
    "st": "done"
+  },
+  {
+   "n": "V",
+   "t": "Tinjauan keamanan menyeluruh",
+   "st": "done"
+  },
+  {
+   "n": "W",
+   "t": "Adaptor WooWa nyata + webhook",
+   "st": "done"
+  },
+  {
+   "n": "X",
+   "t": "Katalog produk dari Scalev",
+   "st": "done"
+  },
+  {
+   "n": "Y",
+   "t": "Rate limit API (R-06)",
+   "st": "done"
+  },
+  {
+   "n": "Z",
+   "t": "Performa saat ada tulisan",
+   "st": "done"
+  },
+  {
+   "n": "AA",
+   "t": "WooWa siap kirim + saklar B7/B9",
+   "st": "done"
+  },
+  {
+   "n": "V2",
+   "t": "ID kontak stabil (R-37)",
+   "st": "run"
   }
  ],
  "log": [
+  {
+   "w": "23 Des 03.15 WIB",
+   "t": "Digabung malam ini: adaptor WooWa nyata (mati di luar live), rate limit, katalog Scalev (tombol Sinkron di Produk), putusan pesan unknown + jam kirim per jenis + saklar kirim nyata per alur (Pengaturan, Broadcast), tinjauan keamanan akhir, performa tulis. Unit 814, integrasi 458, e2e 169."
+  },
   {
    "w": "16 Des 12.25 WIB",
    "t": "Agen B–E terhenti 08.11 WIB karena batas pemakaian 5 jam. Dilanjutkan: B dan C jalan, D dan E menunggu giliran setelah push."
