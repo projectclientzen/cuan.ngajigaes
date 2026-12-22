@@ -93,3 +93,6 @@ Salin blok ini saat pekerjaan dimulai. Jangan sertakan kredensial atau identitas
 - **Uji beban VPS Hermes (commit 67f43db, sebelum perbaikan Z):** GAGAL, ringkasan 10 pengguna p95 10.217 ms, campuran 8.026 ms. Dugaan: agregat harian staging tidak terbangun. Tugas lanjutan di `eksekusi/catatan/hermes-5.md` (cek agregat, perbarui staging, ulang uji beban di jendela 00–05 WIB, katalog Scalev baca saja bila token tersedia).
 - **Uji setelah merge 800bd64:** lint, typecheck, build lulus; unit 814; integrasi 458; e2e demo 169 + 7 skip; P4 10.
 - **Berjalan:** Agen V ID kontak stabil untuk pembatasan PIC (R-37).
+- **Digabung (23 Des ~03.40 WIB):** Agen Z antrean pemuatan dilepas setelah 30 dtk (kueri menggantung tidak menahan toko), Agen V ID kontak dan produk stabil (R-37, R-38: akun yang dibatasi per kontak/produk tidak lagi bisa melihat order lain saat kontak disisipkan atau varian baru masuk dari sinkron katalog). Perubahan bentuk: `contact.id` di `GET /api/v1/orders/{id}` mode PostgreSQL kini `contact-<uuid>`.
+- **Uji setelah merge d915756:** lint, typecheck, build lulus; unit 815; integrasi 461; e2e demo 169 + 7 skip; P4 10.
+- **Tidak ada agen berjalan.** Menunggu: Hermes 5 (`eksekusi/catatan/hermes-5.md`), keputusan pemilik B1–B5, B7, B9, R-13, subdomain, token baca Meta dan Scalev, contoh payload WooWa nyata, tautan Scalev asli untuk alur otomatis.
