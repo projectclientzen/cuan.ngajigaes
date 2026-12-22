@@ -2,7 +2,7 @@
 // dengan worker webhook, jadi tidak menggandakan omzet. Rekonsiliasi membuat satu job pascapembelian untuk order
 // yang baru lunas dalam batas usia (lihat apply.ts); backfill tidak pernah. Setiap run dicatat di sync_runs.
 import type { Pool } from "pg";
-import { maybeOne, rows, withTx } from "../db/tx";
+import { maybeOne, rows, withTxRetry } from "../db/tx";
 import { applySnapshot, type Origin } from "./apply";
 import { DetailUnavailableError, safeErrorMessage } from "./errors";
 import type { ScalevReadClient } from "./read-client";
@@ -94,7 +94,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
       return;
     }
     try {
-      const r = await withTx((tx) => applySnapshot(tx, {
+      const r = await withTxRetry((tx) => applySnapshot(tx, {
         storeUuid: conn.store_id, snapshot: snap, eventTime: snap.updatedAt ?? hint ?? now(), origin, eventId: null,
         now, postpurchaseMaxAgeHours: opts.postpurchaseMaxAgeHours,
       }), pool);

@@ -47,6 +47,8 @@ WantedBy=multi-user.target
 
 Worker aman dihentikan: pekerjaan yang sudah diklaim dikembalikan ke antrean, dan pekerjaan `running` yang macet dikembalikan oleh `requeueStale`. Jalankan migrasi sebelum memulai ulang web dan worker (bagian 8).
 
+**Grant tabel agregat (0970/0971).** Bila web dan worker memakai peran login non-superuser yang bukan pemilik skema, peran itu butuh: `GRANT SELECT, INSERT, UPDATE ON agg_days TO <peran>`, `GRANT SELECT, INSERT, DELETE ON agg_sales_daily, agg_missing_daily TO <peran>`, dan `GRANT SELECT ON agg_cost_gen TO <peran>`. Tanpa grant ini angka di layar tetap benar (dibaca dari tabel mentah), tetapi lambat dan log berisi `[agregat] pembangunan gagal`. Penandaan tanggal kotor berjalan lewat trigger SECURITY DEFINER, jadi penulis order tidak butuh grant tambahan. Agregat boleh dikosongkan kapan saja oleh pemilik skema (`DELETE FROM agg_days;`), dan wajib dikosongkan setelah memuat data dengan trigger dimatikan.
+
 ## 3. TLS dan reverse proxy (teruji lokal dengan TLS self-signed; belum di VPS nyata)
 
 Aplikasi hanya mendengarkan `127.0.0.1`. Proksi yang menghentikan TLS dan meneruskan ke `127.0.0.1:3100`. Dua hal harus benar:
