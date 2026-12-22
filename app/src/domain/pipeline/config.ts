@@ -83,7 +83,13 @@ export const waitConfig = z.discriminatedUnion("mode", [
   }),
   z.object({ mode: z.literal("clock"), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "format jam HH:MM (WIB)") }),
   // Tanggal dan jam WIB tertentu (mis. jadwal webinar). Sudah lewat = langsung lanjut.
-  z.object({ mode: z.literal("datetime"), at: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/, "isi tanggal dan jam (WIB)") }),
+  // late_minutes menandai pesan tepat setelah jeda ini sebagai pengingat: tidak dikirim bila jadwalnya sudah lewat saat pelanggan sampai,
+  // atau bila tertunda lebih dari sekian menit. Kosong = pesan tetap dikirim kapan pun (mis. rekaman sesudah acara).
+  z.object({
+    mode: z.literal("datetime"),
+    at: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/, "isi tanggal dan jam (WIB)"),
+    late_minutes: z.number().int().min(1, "batas terlambat minimal 1 menit").max(10_080).optional(),
+  }),
   z.object({
     mode: z.literal("event"),
     event: z.enum(["order.paid"]),

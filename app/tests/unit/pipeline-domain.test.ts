@@ -278,3 +278,46 @@ describe("versi: timer 60 -> 90 menit (U20)", () => {
     }
   });
 });
+
+describe("pengingat webinar menurut waktu masuk", () => {
+  // H-1 = 20 Des 10.00, 1 jam sebelum = 21 Des 13.00, usai = 21 Des 16.00 (WIB).
+  const def = full("aftersales_webinar");
+  const at: Record<string, string> = { tunggu_h1: "2026-12-20T10:00", tunggu_1jam: "2026-12-21T13:00", tunggu_usai: "2026-12-21T16:00" };
+  const g = buildGraph({ ...def, steps: def.steps.map((s) => (at[s.step_key] ? { ...s, config: { ...s.config, at: at[s.step_key]! } } : s)) });
+  const wib = (v: string) => new Date(`${v}:00+07:00`);
+  const run = (token: ReturnType<typeof initialToken>, v: string) => advance(g, token, { now: wib(v), facts: facts({ "contact.marketing_consent": { state: "known", value: "granted" } }) });
+  const enter = (v: string) => run(initialToken(g, wib(v)), v);
+  const sent = (r: ReturnType<typeof run>) => r.effects.flatMap((e) => (e.type === "message" ? [e.stepKey] : []));
+  const skipped = (r: ReturnType<typeof run>) => r.visits.filter((v) => v.result === "message_skipped").map((v) => [v.stepKey, v.reason]);
+
+  it("masuk sebelum H-1: kedua pengingat keluar tepat waktu dengan batas kirim", () => {
+    const start = enter("2026-12-19T09:00");
+    expect(sent(start)).toEqual([]);
+    const h1 = run(start.token, "2026-12-20T10:01");
+    expect(h1.effects).toMatchObject([{ type: "message", stepKey: "ingat_h1", expiresAt: wib("2026-12-20T18:00") }]);
+    const jam = run(h1.token, "2026-12-21T13:01");
+    expect(jam.effects).toMatchObject([{ type: "message", stepKey: "ingat_1jam", expiresAt: wib("2026-12-21T13:45") }]);
+  });
+
+  it("masuk setelah jam H-1: hanya pengingat H-1 yang dilewati", () => {
+    const r = enter("2026-12-20T11:00");
+    expect(sent(r)).toEqual([]);
+    expect(skipped(r)).toEqual([["ingat_h1", "PAST_TIME"]]);
+    expect(r.token.stepKey).toBe("tunggu_1jam");
+    expect(sent(run(r.token, "2026-12-21T13:01"))).toEqual(["ingat_1jam"]);
+  });
+
+  it("masuk setelah acara selesai: dua pengingat dilewati, langsung ke rekaman tanpa batas kirim", () => {
+    const r = enter("2026-12-22T09:00");
+    expect(skipped(r)).toEqual([["ingat_h1", "PAST_TIME"], ["ingat_1jam", "PAST_TIME"]]);
+    expect(sent(r)).toEqual(["rekaman"]);
+    expect(r.effects.find((e) => e.type === "message")).not.toHaveProperty("expiresAt");
+  });
+
+  it("worker terlambat melewati batas: pengingat dilewati, bukan dikirim basi", () => {
+    const start = enter("2026-12-19T09:00");
+    const r = run(start.token, "2026-12-21T16:30");
+    expect(skipped(r).map((s) => s[0])).toEqual(["ingat_h1", "ingat_1jam"]);
+    expect(sent(r)).toEqual(["rekaman"]);
+  });
+});

@@ -85,14 +85,15 @@ function afterSalesDrip(kind: "ebook" | "course", src: string): Definition {
 
 /** Jadwal webinar berupa tanggal dan jam: pemilik mengisinya di editor, sehingga draf belum bisa diaktifkan sebelum itu. */
 function afterSalesWebinar(src: string, assignee: string): Definition {
-  // shortcut: pembeli setelah jam pengingat menerima pengingat yang terlewat (diberi jarak oleh batas frekuensi); tambah syarat waktu bila penjualan hari-H ramai.
-  const waitAt = (key: string, label: string, x: number, y: number) => step(key, "wait", label, x, y, { mode: "datetime", at: "" });
+  // lateMinutes: pengingat batal bila terlambat sekian menit (H-1 sampai jam kirim tutup, 1 jam sebelum mulai sampai sebelum acara).
+  const waitAt = (key: string, label: string, x: number, y: number, lateMinutes?: number) =>
+    step(key, "wait", label, x, y, { mode: "datetime", at: "", ...(lateMinutes ? { late_minutes: lateMinutes } : {}) });
   const main = [
     activeAccess(src),
     toStage("onboarding", "Tahap onboarding", ...at(1)),
-    waitAt("tunggu_h1", "Tunggu H-1 pukul 10.00", ...at(2)),
+    waitAt("tunggu_h1", "Tunggu H-1 pukul 10.00", ...at(2), 480),
     sendInfo("ingat_h1", "Pengingat H-1", "webinar_pengingat", ...at(3)),
-    waitAt("tunggu_1jam", "Tunggu 1 jam sebelum mulai", ...at(4)),
+    waitAt("tunggu_1jam", "Tunggu 1 jam sebelum mulai", ...at(4), 45),
     sendInfo("ingat_1jam", "Pengingat 1 jam", "webinar_pengingat", ...at(5)),
     waitAt("tunggu_usai", "Tunggu 2 jam setelah mulai", ...at(6)),
     sendInfo("rekaman", "Kirim rekaman", "webinar_rekaman", ...at(7)),

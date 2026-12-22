@@ -66,3 +66,14 @@ Salin blok ini saat pekerjaan dimulai. Jangan sertakan kredensial atau identitas
 - **Perintah**: lint 0 error, typecheck bersih, 547 unit, 259 integrasi, build, e2e demo 137 (+7 dilewati), e2e P4 10.
 - **Masih simulasi**: semua sumber. Saran memakai tanggal order sebagai pengganti tanggal klik; ambang adalah parameter uji. Alarm aktif ke pemilik, UI rekonsiliasi Meta, retensi data belum ada.
 - **Berikutnya**: tinjauan orchestrator dan penggabungan; Hermes menjalankan H01–H10; pemilik mengerjakan checklist di KESIAPAN.md.
+
+### 22 Des 2026 malam · After-sales, Peta Produk, tinjauan keamanan kedua
+
+- **Digabung ke `main-g5fjx8`:** Hermes 4 laporan (fe7c2a8, dokumen saja), Agen U tinjauan keamanan kedua (9957b1c), Agen T after-sales dan Peta Produk (956487d).
+- **After-sales dan Peta Produk** (spesifikasi `eksekusi/spesifikasi/2026-12-22-after-sales-peta-produk.md`, catatan `eksekusi/catatan/agen-T-after-sales.md`): tema dan tangga produk berversi, satu tawaran aktif per kontak dengan prioritas dan antrean, tahap after-sales `akses_aktif → onboarding → follow_up → minta_testimoni → kandidat`, pemicu `message.replied` (simulasi), tag webinar dan impor CSV dry-run, halaman `/peta-produk` (diagram desktop, daftar ponsel), izin `maps.summary/read/edit/activate` (aktivasi hanya pemilik, MFA segar), migrasi 1000. Jeda `datetime` baru dengan `late_minutes`: pembeli yang masuk setelah jam pengingat tidak menerima pengingat basi (dilewati `PAST_TIME`). Semua pengiriman tetap transport perekam.
+- **Keamanan:** Agen U memeriksa 75 berkas rute (91 metode+rute) dan 647 kueri SQL, tanpa injeksi. FUNDS bocor sisa dana tes diperbaiki. R-11 (Pantau pipeline menampilkan nama peserta ke PIC) dan R-12 (options/validate/simulate tanpa cakupan kontak) diperbaiki Agen T (a1a61cc). R-13 menunggu keputusan pemilik. Tes inventaris `otorisasi-rute.test.ts` memaksa setiap rute baru punya aturan akses.
+- **Keputusan pemilik dicatat:** hanya pemilik yang menandai order lunas; CS tidak bisa menandai lunas walau juga merangkap keuangan (CS_FORBIDDEN ketat). Produk hanya digital (e-book, e-course, webinar). Tangga upsell/cross-sell diatur pemilik per tema.
+- **Uji setelah merge 956487d:** lint, typecheck, build lulus; unit 746; integrasi 382; e2e demo 167 + 7 skip; P4 10.
+- **Masih simulasi:** WooWa (adaptor nyata sedang dibangun Agen W, mati di luar live), balasan WA, impor tag nyata.
+- **Berjalan:** Agen W (adaptor WooWa `notifapi.com` + webhook masuk bertoken, branch `agen/woowa-adaptor`), Agen V (tinjauan keamanan menyeluruh, branch `agen/keamanan-3`), Hermes T3 uji beban 00–05 WIB.
+- **Perlu keputusan pemilik:** (1) jam kirim 09.00–18.00 membuat pengingat "1 jam sebelum" webinar ≥ 19.00 tidak pernah terkirim, dan batas 1 pesan/24 jam bisa membatalkan pengingat 1 jam setelah H-1; lihat KEPUTUSAN-B1-B5.md B7. (2) R-13 retensi/alert global.

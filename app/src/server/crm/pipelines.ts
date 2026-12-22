@@ -190,15 +190,18 @@ export interface VersionRow {
   participants: { running: number; done: number; cancelled: number };
 }
 
-async function versionsOf(q: Queryable, pipelineId: string): Promise<VersionRow[]> {
+/** Saringan PIC: `$2` = ID pengguna (hanya peserta kontaknya) atau null (semua). */
+const mine = (col: string) => `($2::uuid is null or ${col} in (select id from contacts where owner_id = $2))`;
+
+async function versionsOf(q: Queryable, pipelineId: string, ownerId: string | null = null): Promise<VersionRow[]> {
   const r = await rows<{ id: string; version: number; status: VersionRow["status"]; revision: number; published_at: Date | null; change_note: string | null; updated_at: Date; running: string; done: string; cancelled: string }>(
     q,
     `select w.id, w.version, w.status, w.revision, w.published_at, w.change_note, w.updated_at,
-            (select count(*) from flow_tokens t where t.workflow_id = w.id and t.state in ('active','waiting','held'))::text as running,
-            (select count(*) from flow_tokens t where t.workflow_id = w.id and t.state = 'done')::text as done,
-            (select count(*) from flow_tokens t where t.workflow_id = w.id and t.state in ('cancelled','failed'))::text as cancelled
+            (select count(*) from flow_tokens t where t.workflow_id = w.id and ${mine("t.contact_id")} and t.state in ('active','waiting','held'))::text as running,
+            (select count(*) from flow_tokens t where t.workflow_id = w.id and ${mine("t.contact_id")} and t.state = 'done')::text as done,
+            (select count(*) from flow_tokens t where t.workflow_id = w.id and ${mine("t.contact_id")} and t.state in ('cancelled','failed'))::text as cancelled
        from workflows w where w.pipeline_id = $1 order by w.version desc`,
-    [pipelineId],
+    [pipelineId, ownerId],
   );
   return r.map((x) => ({
     id: x.id, version: x.version, status: x.status, revision: x.revision, published_at: x.published_at?.toISOString() ?? null, change_note: x.change_note,
@@ -234,6 +237,7 @@ const stripIds = (d: Definition & { stepIds?: unknown; edgeIds?: unknown }): Def
 export async function crmOptions(ctx: AuthContext) {
   if (!ctx.storeUuid) return demo.crmOptions();
   const storeUuid = requireStoreUuid(ctx);
+  requireContactScope(ctx);
   const products = await rows<{ id: string; name: string; sku: string }>(
     db(),
     "select p.id, p.name, p.sku from products p join product_map m on m.product_id = p.id where m.store_id = $1 order by p.name",
@@ -383,6 +387,7 @@ async function targetDefinition(q: Queryable, storeUuid: string, id: string, sou
 export async function validatePipeline(ctx: AuthContext, rawId: string, input: z.output<typeof actionSchema>) {
   if (!ctx.storeUuid) return demo.validatePipeline(rawId, input);
   const storeUuid = requireStoreUuid(ctx);
+  requireContactScope(ctx);
   const id = parseId(rawId, "Alur");
   const t = await targetDefinition(db(), storeUuid, id, input.source);
   const issues = [...validateDefinition(t.def), ...(await dbIssues(db(), storeUuid, id, t.def))];
@@ -393,6 +398,7 @@ export async function validatePipeline(ctx: AuthContext, rawId: string, input: z
 export async function simulatePipeline(ctx: AuthContext, rawId: string, input: z.output<typeof actionSchema>): Promise<{ result: SimResult; issues: Issue[] }> {
   if (!ctx.storeUuid) return demo.simulatePipeline(rawId, input);
   const storeUuid = requireStoreUuid(ctx);
+  requireContactScope(ctx);
   const id = parseId(rawId, "Alur");
   const scenario = input.scenario ?? "baseline";
   const def = input.definition ? (input.definition as Definition) : (await targetDefinition(db(), storeUuid, id, input.source)).def;
@@ -555,10 +561,10 @@ export { explain };
 export async function monitorPipeline(ctx: AuthContext, rawId: string, input: z.output<typeof monitorSchema>) {
   if (!ctx.storeUuid) return demo.monitorPipeline(ctx, rawId, input);
   const storeUuid = requireStoreUuid(ctx);
-  requireContactScope(ctx);
+  const ownerId = requireContactScope(ctx).assignedOnly ? ctx.user.id : null;
   const id = parseId(rawId, "Alur");
   const p = await ownedPipeline(db(), storeUuid, id);
-  const versions = await versionsOf(db(), id);
+  const versions = await versionsOf(db(), id, ownerId);
   const pick = input.version ? versions.find((v) => v.version === input.version) : (versions.find((v) => v.status === "active") ?? versions[0]);
   if (!pick) throw new CrmError(404, "NOT_FOUND", "Versi tidak ditemukan.");
   const def = stripIds(await loadDefinition(db(), pick.id));
@@ -566,21 +572,21 @@ export async function monitorPipeline(ctx: AuthContext, rawId: string, input: z.
   const perStep = await rows<{ step_key: string; state: string; n: string; oldest: Date | null }>(
     db(),
     `select s.step_key, t.state, count(*)::text as n, min(t.entered_step_at) as oldest
-       from flow_tokens t join steps s on s.id = t.current_step_id where t.workflow_id = $1 group by s.step_key, t.state`,
-    [pick.id],
+       from flow_tokens t join steps s on s.id = t.current_step_id where t.workflow_id = $1 and ${mine("t.contact_id")} group by s.step_key, t.state`,
+    [pick.id, ownerId],
   );
   const edges = await rows<{ from_key: string; to_key: string; port: string; n: string }>(
     db(),
     `select f.step_key as from_key, g.step_key as to_key, e.port, count(h.id)::text as n
        from flow_edges e join steps f on f.id = e.from_step_id join steps g on g.id = e.to_step_id
-       left join flow_history h on h.edge_id = e.id
+       left join flow_history h on h.edge_id = e.id and ($2::uuid is null or h.token_id in (select t.id from flow_tokens t where ${mine("t.contact_id")}))
       where e.workflow_id = $1 group by f.step_key, g.step_key, e.port`,
-    [pick.id],
+    [pick.id, ownerId],
   );
   const outcomes = await rows<{ state: string; outcome: string | null; n: string }>(
     db(),
-    "select state, outcome, count(*)::text as n from flow_tokens where workflow_id = $1 and state in ('done','cancelled','failed') group by state, outcome order by count(*) desc",
-    [pick.id],
+    `select state, outcome, count(*)::text as n from flow_tokens where workflow_id = $1 and ${mine("contact_id")} and state in ('done','cancelled','failed') group by state, outcome order by count(*) desc`,
+    [pick.id, ownerId],
   );
 
   const steps: Record<string, { running: number; waiting: number; held: number; done: number; cancelled: number; oldest_wait_at: string | null }> = {};
@@ -605,8 +611,8 @@ export async function monitorPipeline(ctx: AuthContext, rawId: string, input: z.
       db(),
       `select t.id, t.contact_id, c.display_name, d.stage, t.state, t.outcome, s.step_key, t.entered_step_at, t.resume_at, t.wait_kind, t.recheck_count
          from flow_tokens t join steps s on s.id = t.current_step_id join contacts c on c.id = t.contact_id join deals d on d.id = t.deal_id
-        where t.workflow_id = $1 and s.step_key = $2 order by t.entered_step_at desc, t.id limit $3 offset $4`,
-      [pick.id, input.step, input.limit + 1, input.cursor],
+        where t.workflow_id = $1 and s.step_key = $2 and ($5::uuid is null or c.owner_id = $5) order by t.entered_step_at desc, t.id limit $3 offset $4`,
+      [pick.id, input.step, input.limit + 1, input.cursor, ownerId],
     );
     const page = list.slice(0, input.limit);
     nextCursor = list.length > input.limit ? input.cursor + input.limit : null;

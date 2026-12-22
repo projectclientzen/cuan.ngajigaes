@@ -33,14 +33,29 @@ Spesifikasi: [2026-12-22-after-sales-peta-produk.md](../spesifikasi/2026-12-22-a
 | Perintah (di `app/`) | Hasil |
 |---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | lulus |
-| `npm test` | 742/742 (basis 734) |
-| `npm run db:up && db:reset && db:up && db:migrate && db:seed:test`, lalu `npm run test:integration` | 364/364 (basis 352) |
+| `npm test` | 746/746 (basis 734) |
+| `npm run db:up && db:reset && db:up && db:migrate && db:seed:test`, lalu `npm run test:integration` | 382/382 setelah gabung `main-g5fjx8` 9957b1c (352 basis, +12 after-sales, +17 Agen U, +1 R-11) |
 | e2e demo (`playwright.config.ts`) | 167 lulus, 7 skip (basis 161 + 7) |
 | e2e P4 (`playwright.p4.config.ts`) | 10/10 |
 
 Dua belas uji spesifikasi bagian 9: `tests/integration/peta-produk.test.ts` (PostgreSQL). Klik UI: `tests/e2e/after-sales.spec.ts`. Screenshot: `BUKTI_AFTERSALES=1`, hasil di `bukti/after-sales/`.
 
 Masih simulasi: pesan WA (transport perekam), balasan WA (tombol di detail kontak), data contoh berlabel "(contoh)".
+
+## Perbaikan QC keamanan (temuan Agen U)
+
+- R-11 (T-1): `monitorPipeline` menyaring peserta, hitungan blok, garis, hasil dan versi menurut PIC. Daftar alur dan detail alur masih menampilkan hitungan se-toko (angka saja, tanpa nama).
+- R-12 (T-2): `crm/options`, `validate` dan `simulate` memanggil `requireContactScope`. Simulasi tidak memakai data kontak.
+- Mode demo tidak berubah: tidak punya akun bercakupan terbatas.
+- Tes di `tests/integration/otorisasi-rute.test.ts`: entri izin 7 rute baru, ID tema lintas toko, impor tag di luar cakupan, kasus PIC. Dua tes gagal bila perbaikan dicabut.
+
+## Perbaikan pengingat webinar terlewat (QC orchestrator)
+
+- Jeda bertanggal punya `late_minutes` (opsional, field "Batas terlambat (menit)" di editor). Templat webinar: H-1 = 480, 1 jam = 45; jeda pasca-acara kosong.
+- Jadwal sudah lewat saat peserta sampai: pesan setelah jeda itu dicatat `message_skipped` / `PAST_TIME` ("Dilewati: lewat waktu"), alur lanjut. Setelah acara selesai, peserta langsung menerima rekaman.
+- Peserta yang sudah menunggu tetap menerima pengingat; pesan membawa `expires_at` = jadwal + batas, jadi worker terlambat atau penahanan jam kirim membatalkan pesan, bukan mengirim basi.
+- Alur lama tanpa `late_minutes` tidak berubah. Tanpa migrasi baru.
+- Uji: 4 unit (`pipeline-domain.test.ts`), skenario W1/W3/W4 di uji 9 (`peta-produk.test.ts`), nilai field di e2e webinar.
 
 ## Menyimpang dari spesifikasi
 
@@ -57,7 +72,8 @@ Masih simulasi: pesan WA (transport perekam), balasan WA (tombol di detail konta
 
 ## Sisa kerja dan batas
 
-- Pembeli webinar setelah jam pengingat menerima pengingat yang terlewat (diberi jarak batas frekuensi).
+- Jam kirim 09.00 sampai 18.00 membuat pengingat "1 jam sebelum" untuk webinar yang mulai pukul 19.00 atau lebih malam tidak terkirim: pesan ditahan, lewat batas, lalu dibatalkan ("Melewati batas waktu"). Pilihan: jadwalkan pengingat itu sebelum 18.00, atau ubah jam kirim (keputusan pemilik).
+- Batas frekuensi 1 pesan otomatis per 24 jam menunda pengingat 1 jam bila pengingat H-1 terkirim kurang dari 24 jam sebelumnya; lewat batas terlambat (45 menit) pesan dibatalkan.
 - Impor tag demo mencocokkan ID kontak saja dan tidak membatasi CS ke kontak yang ditugaskan; PostgreSQL mencocokkan ID atau ID pelanggan dan membatasi.
 - Sidebar tidak menyaring menu per peran (perilaku lama): Keuangan melihat tautan Peta Produk, halamannya menolak.
 - Diagram draf dengan lebih dari satu siklus bisa menumpuk label.

@@ -41,7 +41,20 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 | R-07 | HSTS `max-age` 1 tahun tanpa `includeSubDomains`/preload (disengaja agar subdomain lain tidak ikut terkunci). Aplikasi mengirimnya hanya di `APP_MODE=live`; proksi `deploy/` membuang kiriman itu dan memasang miliknya (bagian 4a). | Info | Pasang aplikasi selalu di belakang proksi `deploy/`; tanpa proksi itu, staging (`test`) tidak punya HSTS. |
 | R-08 | Satu pengecekan `npm audit` pada satu waktu; tidak ada pemindaian berkala, SAST atau pindai rahasia otomatis di CI. | Sedang | Jadwalkan `npm audit --omit=dev` dan pindai rahasia di CI staging. |
 | R-09 | Demo/test mengizinkan rahasia lemah dan akun seed `.test`. Hanya aman bila lingkungan itu tidak terbuka ke internet. | Rendah | Staging (`APP_MODE=test`) tetap di balik TLS dan, sebaiknya, daftar IP atau SSO proksi; jangan isi data pelanggan nyata. |
-| R-10 | Tinjauan ini tidak mencakup seluruh SQL dinamis dan alur otorisasi per rute satu per satu (otorisasi per rute teruji di `akses-toko.test.ts` dan tes izin, bukan diaudit ulang di sini). | Sedang | Lakukan tinjauan kode kedua atau uji penetrasi sebelum produksi (Fase 2). |
+| R-10 | **Ditutup 22 Des 2026** (tinjauan kode kedua, bagian 3a). Tersisa: temuan R-11 sampai R-13, dan uji penetrasi eksternal yang belum dilakukan. | Info | Uji penetrasi sebelum produksi tetap disarankan (Fase 2). |
+| R-11 | Monitor alur (`GET /pipelines/[id]/monitor?step=`) tidak menyaring peserta menurut PIC: akun PIC melihat nama, `contact_id` dan tahap semua peserta. Dibuktikan lewat tes sementara. | Sedang | **Perbaiki sebelum akun PIC dipakai.** Saring `c.owner_id` bila `assignedOnly` (`server/crm/pipelines.ts`, area Agen T). |
+| R-12 | `GET /crm/options`, `validate` dan `simulate` alur tidak memanggil `requireContactScope`: akun terbatas produk menerima daftar produk seluruh toko dan nama pengguna. | Rendah | Area Agen T. |
+| R-13 | Kebijakan retensi, jalankan retensi dan konfigurasi peringatan berlaku global, tetapi hanya butuh peran pemilik di toko sesi. | Rendah | Keputusan pemilik: wajibkan pemilik di semua toko sebelum ada pemilik kedua. |
+
+## 3a. Tinjauan kode kedua: SQL dinamis dan otorisasi per rute (Agen U, 22 Des 2026)
+
+Tabel inventaris lengkap: [catatan/agen-U-keamanan-2.md](catatan/agen-U-keamanan-2.md). Ini tinjauan kode dan tes lokal, bukan uji penetrasi.
+
+- **Inventaris:** 75 berkas rute (73 di `/api/v1` dengan 91 pasangan metode+rute, 2 webhook). Tidak ada server action.
+- **SQL dinamis:** 647 pemanggilan kueri disaring dengan pindaian AST dan dibaca manual. Tidak ada injeksi: nilai lewat parameter, kolom dari daftar tetap, `LIKE` di-escape, tidak ada `ORDER BY` atau identifier dari input permintaan.
+- **Otorisasi:** `otorisasi-rute.test.ts` menguji tiap rute `/api/v1` tanpa sesi (401), dengan peran tanpa izin (403), dengan `?store_id` toko lain (403) dan dengan ID toko lain (404, data tidak berubah). Rute baru tanpa entri izin menggagalkan tes.
+- **Diperbaiki (Rendah):** pesan `FUNDS` eksperimen memuat sisa dana tes seluruh toko ke akun terbatas produk tanpa `ads.read`; `held.conclude_pass` membocorkan status bukti minimum. Perbaikan di `server/produk/experiments.ts`, tes regresi di berkas tes yang sama.
+- **Belum diperbaiki:** R-11 (Sedang), R-12 dan R-13 (Rendah).
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
@@ -73,7 +86,7 @@ Peran database di staging: `docker-compose.staging.yml` memakai satu peran (`POS
 cd app
 npx vitest run tests/unit/keamanan.test.ts tests/unit/env.test.ts
 export DATABASE_URL=$(cat .pgdata/database-url)
-npx vitest run --config vitest.integration.config.mts tests/integration/retensi-pelindung.test.ts tests/integration/retensi-pg.test.ts tests/integration/auth-sesi.test.ts
+npx vitest run --config vitest.integration.config.mts tests/integration/retensi-pelindung.test.ts tests/integration/retensi-pg.test.ts tests/integration/auth-sesi.test.ts tests/integration/otorisasi-rute.test.ts
 npx next build && npx playwright test tests/e2e/seguranca.spec.ts   # butuh Chromium (di cloud: executablePath /opt/pw-browsers/chromium)
 npm audit --omit=dev
 ```

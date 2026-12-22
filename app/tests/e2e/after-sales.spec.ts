@@ -193,14 +193,16 @@ test("templat webinar: isi tiga jadwal di editor lalu aktifkan", async ({ page }
 
   const nav = page.getByRole("region", { name: "Daftar blok" });
   const props = page.getByRole("complementary", { name: "Properti blok" });
-  for (const [label, at] of [["Tunggu H-1", "2026-12-20T10:00"], ["Tunggu 1 jam", "2026-12-21T18:00"], ["Tunggu 2 jam", "2026-12-21T21:00"]] as const) {
+  for (const [label, at, late] of [["Tunggu H-1", "2026-12-20T10:00", "480"], ["Tunggu 1 jam", "2026-12-21T18:00", "45"], ["Tunggu 2 jam", "2026-12-21T21:00", ""]] as const) {
     await nav.getByRole("button", { name: new RegExp(label) }).click();
     await props.getByLabel(/Tanggal dan jam|Waktu|Pada/).last().fill(at);
+    await expect(props.getByLabel("Batas terlambat (menit)")).toHaveValue(late);
   }
   await expect(page.getByRole("status").filter({ hasText: /Tersimpan/ })).toBeVisible({ timeout: 8000 });
   await page.getByRole("button", { name: "Tinjau versi" }).click();
   await page.getByRole("dialog", { name: "Tinjau versi" }).getByRole("button", { name: "Aktifkan versi 1" }).click();
   await expect(page.getByText(/Versi 1 diaktifkan/)).toBeVisible();
+  await nav.getByRole("button", { name: /Tunggu H-1/ }).click();
   await shot(page, "editor-webinar-desktop-1440");
 });
 
