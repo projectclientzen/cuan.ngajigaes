@@ -92,9 +92,8 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
   }
 
   async function loadOrders(storeId: string): Promise<readonly RawOrder[]> {
-    const [prods, contacts, orders, orderAd] = await Promise.all([
+    const [prods, orders, orderAd] = await Promise.all([
       productRows(storeId),
-      contactRows(storeId),
       rows<{ external_id: string; date: string; contact_id: string | null; product_id: string | null; amount: string; paid: boolean }>(
         db(),
         `select o.external_id,
@@ -114,7 +113,6 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
       adsDb ? adsDb.attribution(storeId) : Promise.resolve(new Map()),
     ]);
     const pIdx = new Map(prods.map((p, i) => [p.pid, i]));
-    const cIdx = new Map(contacts.map((c, i) => [c.id, i]));
     // 100.000 baris, puluhan tanggal: tanggal diurai sekali per nilai, objek diisi langsung (tanpa spread).
     const days = new Map<string, number>();
     const dayOf = (date: string): number => days.get(date) ?? (days.set(date, dateToDay(date)), days.get(date)!);
@@ -126,7 +124,8 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         date: o.date,
         // -1 = produk/kontak belum terpetakan (pencarian di dataset menghasilkan kosong)
         product: o.product_id ? (pIdx.get(o.product_id) ?? -1) : -1,
-        contact: o.contact_id ? (cIdx.get(o.contact_id) ?? -1) : -1,
+        // UUID, bukan urutan: daftar kontak yang berubah di antara dua pembacaan tidak boleh menggeser cakupan PIC (R-37).
+        contact: o.contact_id ?? -1,
         amount: toSafeInt(o.amount),
         ad: a?.ad ?? null,
         status: o.paid ? "Lunas" : "Menunggu",
@@ -218,7 +217,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         [storeId],
       );
       const ok = new Set(granted.map((g) => g.contact_id));
-      return list.map<RawContact>((c, i) => ({ id: i, name: c.display_name, consent: ok.has(c.id) }));
+      return list.map<RawContact>((c) => ({ id: c.id, name: c.display_name, consent: ok.has(c.id) }));
     },
 
     async getOrders(storeCode) {

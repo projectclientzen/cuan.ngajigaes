@@ -1,5 +1,6 @@
 import type { Role } from "@/domain/permissions";
 import type { Queryable } from "./db/tx";
+import type { ContactKey } from "./repo/types";
 import type { StoreAccessRow } from "./auth-session";
 
 /**
@@ -13,8 +14,8 @@ export interface StoreGrants {
   products: string[] | null;
   /** PIC: hanya kontak yang ditugaskan (contacts.owner_id = pengguna). */
   assignedOnly: boolean;
-  /** Indeks kontak (urutan natural per toko, sama dengan repository) yang ditugaskan; null bila tidak assignedOnly. */
-  assignedContacts: number[] | null;
+  /** Kunci kontak yang ditugaskan (UUID dari buildStoreGrants); null bila tidak assignedOnly. */
+  assignedContacts: ContactKey[] | null;
 }
 
 export const UNRESTRICTED: StoreGrants = { products: null, assignedOnly: false, assignedContacts: null };
@@ -26,7 +27,7 @@ export function storeRoles(access: StoreAccessRow[], storeUuid: string): Role[] 
   return [...new Set(access.filter((a) => a.storeUuid === storeUuid).flatMap((a) => a.roles))];
 }
 
-// Urutan natural yang sama dengan createPostgresRepository: ID numerik API = indeks urut per toko.
+// Urutan natural yang sama dengan createPostgresRepository: ID produk API = indeks urut per toko.
 const NATURAL = (col: string) => `length(coalesce(${col}, '')), ${col}`;
 
 export async function buildStoreGrants(q: Queryable, userId: string, storeUuid: string, access: StoreAccessRow[]): Promise<StoreGrants | null> {
@@ -51,16 +52,10 @@ export async function buildStoreGrants(q: Queryable, userId: string, storeUuid: 
     }
   }
 
-  let assignedContacts: number[] | null = null;
+  let assignedContacts: ContactKey[] | null = null;
   if (assignedOnly) {
-    const r = await q.query<{ owner_id: string | null }>(
-      `select owner_id from contacts where store_id = $1 order by ${NATURAL("external_id")}, id`,
-      [storeUuid],
-    );
-    assignedContacts = [];
-    r.rows.forEach((row, i) => {
-      if (row.owner_id === userId) assignedContacts!.push(i);
-    });
+    const r = await q.query<{ id: string }>("select id from contacts where store_id = $1 and owner_id = $2", [storeUuid, userId]);
+    assignedContacts = r.rows.map((row) => row.id);
   }
   return { products, assignedOnly, assignedContacts };
 }

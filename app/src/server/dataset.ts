@@ -7,7 +7,7 @@ import { scopeDataset } from "./auth-scope";
 import { demoState, revisionLabel, type DemoState } from "./demo-state";
 import { getEnv } from "./env";
 import { getRepository } from "./repo";
-import type { RawAd, RawContact, RawFinanceParams, RawInsight, RawOrder, RawProduct, RawTask } from "./repo/types";
+import type { ContactKey, RawAd, RawContact, RawFinanceParams, RawInsight, RawOrder, RawProduct, RawTask } from "./repo/types";
 
 export interface Dataset {
   products: readonly RawProduct[];
@@ -22,7 +22,7 @@ export interface Dataset {
   metaHealth: MetaHealth | null;
   productById: Map<number, RawProduct>;
   adById: Map<number, RawAd>;
-  contactById: Map<number, RawContact>;
+  contactById: Map<ContactKey, RawContact>;
 }
 
 export async function loadDataset(storeId: string): Promise<Dataset> {
