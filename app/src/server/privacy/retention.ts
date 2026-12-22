@@ -75,10 +75,14 @@ const PURGERS: Record<Exclude<RetentionKind, "export_files">, Purger> = {
     count: (q, c) => num(q, "select count(*) as n from change_outbox where committed_at < $1", [c]),
     batch: (tx, c) => affected(tx, `delete from change_outbox where id in (select id from change_outbox where committed_at < $1 limit ${BATCH})`, [c]),
   },
+  // Jejak balasan masuk (contact_replies, tanpa isi pesan) berumur sama dengan riwayat pesan.
   message_history: {
-    count: (q, c) => num(q, `select count(*) as n from messages m where ${MESSAGE_TARGET}`, [c]),
-    // DELETE pada tabel append-only hanya lewat fungsi SECURITY DEFINER (migrasi 0960); tidak ada bendera sesi.
-    batch: async (tx, c) => Number((await tx.query<{ n: string }>("select ng_purge_messages($1, $2) as n", [c, BATCH])).rows[0]!.n),
+    count: async (q, c) => (await num(q, `select count(*) as n from messages m where ${MESSAGE_TARGET}`, [c])) + (await num(q, "select count(*) as n from contact_replies where received_at < $1", [c])),
+    async batch(tx, c) {
+      // DELETE pada tabel append-only hanya lewat fungsi SECURITY DEFINER (migrasi 0960); tidak ada bendera sesi.
+      const sent = Number((await tx.query<{ n: string }>("select ng_purge_messages($1, $2) as n", [c, BATCH])).rows[0]!.n);
+      return sent + (await affected(tx, `delete from contact_replies where id in (select id from contact_replies where received_at < $1 limit ${BATCH})`, [c]));
+    },
   },
   inactive_phone: {
     count: (q, c) => num(q, `select count(*) as n from identities i join contacts c on c.id = i.contact_id where ${INACTIVE_PHONE}`, [c]),

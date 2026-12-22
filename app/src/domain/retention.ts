@@ -58,7 +58,7 @@ export const RETENTION_SPECS: Record<RetentionKind, RetentionSpec> = {
   message_history: {
     kind: "message_history",
     label: "Riwayat pesan",
-    what: "Pesan keluar yang sudah selesai (dikirim, diblokir, gagal, batal) beserta bukti dan percobaannya. Bukti opt-out dan daftar blokir nomor tidak pernah dihapus.",
+    what: "Pesan keluar yang sudah selesai (dikirim, diblokir, gagal, batal) beserta bukti dan percobaannya, serta jejak balasan masuk (tanpa isi). Bukti opt-out dan daftar blokir nomor tidak pernah dihapus.",
     action: "hapus",
     proposed_days: 365,
     min_days: 30,
