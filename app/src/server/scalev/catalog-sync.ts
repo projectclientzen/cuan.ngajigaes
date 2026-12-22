@@ -4,8 +4,8 @@
 //  - nama dan harga mengikuti Scalev (dari pemetaan Scalev tertua bila produk dipakai beberapa toko)
 //  - tidak ada penghapusan: varian yang hilang hanya ditandai
 // Seluruh katalog diambil dulu, lalu diterapkan dalam satu transaksi berkunci. Dry-run = transaksi yang dibatalkan.
-// Di luar live sumbernya katalog sintetis, jadi penerapan ditolak: database APP_MODE=test bisa memuat data Scalev nyata
-// (staging). Hanya tes dan seed yang memasang NG_KATALOG_FIXTURE=1.
+// Penerapan hanya di live: database APP_MODE=test bisa memuat data Scalev nyata (staging). Di luar live katalog nyata
+// hanya boleh dibandingkan (rencanaNyata), dan katalog sintetis hanya diterapkan tes dengan NG_KATALOG_FIXTURE=1.
 import type { Pool } from "pg";
 import type { RingkasanKatalog } from "@/types/produk";
 import { audit } from "../audit";
@@ -31,13 +31,15 @@ export interface OpsiSinkron {
   kind?: "manual" | "daily";
   now?: Date;
   fetchImpl?: typeof fetch;
+  /** Katalog yang sudah diambil pemanggil (baca-saja staging). Tidak pernah diterapkan di luar live. */
+  katalog?: VarianKatalog[];
 }
 
-type Hitungan = Pick<RingkasanKatalog, "baru" | "berubah" | "hilang" | "tidak_cocok" | "bentrok">;
+type Hitungan = Pick<RingkasanKatalog, "baru" | "berubah" | "hilang" | "tidak_cocok" | "bentrok"> & { rincian: NonNullable<RingkasanKatalog["rincian"]> };
 
 async function terapkanKatalog(tx: Queryable, storeUuid: string, varian: VarianKatalog[], now: Date): Promise<Hitungan> {
   await tx.query(KUNCI_KATALOG);
-  const h: Hitungan = { baru: 0, berubah: 0, hilang: 0, tidak_cocok: 0, bentrok: 0 };
+  const h: Hitungan = { baru: 0, berubah: 0, hilang: 0, tidak_cocok: 0, bentrok: 0, rincian: { baru: [], berubah: [], hilang: [] } };
   const ada = new Set((await rows<{ v: string }>(tx, "select external_variant_id as v from product_map where store_id = $1 for update", [storeUuid])).map((r) => r.v));
   for (const v of varian) {
     const baru = !ada.has(v.variantId);
@@ -51,6 +53,7 @@ async function terapkanKatalog(tx: Queryable, storeUuid: string, varian: VarianK
         continue;
       }
       h.baru++;
+      h.rincian.baru.push(v.nama);
       // Order lama yang menunggu pemetaan ikut terhubung; baris yang sudah berproduk tidak diubah.
       await tx.query("update order_items set product_id = $3 where store_id = $1 and external_variant_id = $2 and product_id is null", [storeUuid, v.variantId, produk.id]);
     }
@@ -68,10 +71,14 @@ async function terapkanKatalog(tx: Queryable, storeUuid: string, varian: VarianK
           and $4::uuid = (select m.id from product_map m where m.product_id = p.id and m.source = 'scalev' and m.missing_at is null order by m.created_at, m.id limit 1)`,
       [map.product_id, v.nama, v.harga, map.id],
     );
-    if (!baru && (meta.rowCount || prod.rowCount)) h.berubah++;
+    if (!baru && (meta.rowCount || prod.rowCount)) {
+      h.berubah++;
+      h.rincian.berubah.push(v.nama);
+    }
   }
   const ids = varian.map((v) => v.variantId);
-  h.hilang = (await tx.query("update product_map set missing_at = $3 where store_id = $1 and source = 'scalev' and missing_at is null and external_variant_id <> all($2::text[])", [storeUuid, ids, now])).rowCount ?? 0;
+  h.rincian.hilang = (await rows<{ name: string }>(tx, "update product_map m set missing_at = $3 from products p where p.id = m.product_id and m.store_id = $1 and m.source = 'scalev' and m.missing_at is null and m.external_variant_id <> all($2::text[]) returning p.name", [storeUuid, ids, now])).map((r) => r.name);
+  h.hilang = h.rincian.hilang.length;
   h.tidak_cocok = toSafeInt((await maybeOne<{ n: string }>(tx, "select count(*)::text as n from product_map where store_id = $1 and source = 'manual' and external_variant_id <> all($2::text[])", [storeUuid, ids]))!.n);
   if (h.baru || h.berubah || h.hilang) await appendOutbox(tx, storeUuid, "product", null);
   return h;
@@ -94,8 +101,8 @@ class Batal {
 }
 
 export async function sinkronToko(pool: Pool, toko: TokoKatalog, o: OpsiSinkron): Promise<RingkasanKatalog> {
-  if (o.terapkan && o.env.mode !== "live" && process.env.NG_KATALOG_FIXTURE !== "1") {
-    throw new ConnectorDisabledError("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip.");
+  if (o.terapkan && o.env.mode !== "live" && (o.katalog || process.env.NG_KATALOG_FIXTURE !== "1")) {
+    throw new ConnectorDisabledError("Penerapan katalog hanya di APP_MODE=live. Untuk melihat katalog Scalev nyata di staging: npm run katalog:scalev -- --sumber=scalev (baca saja)");
   }
   const now = o.now ?? new Date();
   const conn = await maybeOne<Koneksi>(pool, "select id::text, mode, secret_ref, capabilities from connections where store_id = $1 and provider = 'scalev' order by (mode = 'live') desc, created_at, id limit 1", [toko.id]);
@@ -107,13 +114,13 @@ export async function sinkronToko(pool: Pool, toko: TokoKatalog, o: OpsiSinkron)
         )
       : Promise.resolve();
   try {
-    const varian = await katalogToko(toko, conn, o);
+    const varian = o.katalog ?? (await katalogToko(toko, conn, o));
     // Katalog kosong hampir pasti salah toko atau bentuk respons; jangan tandai semuanya hilang.
     if (!varian.length) throw new PayloadInvalidError("Katalog Scalev kosong untuk toko ini. Tidak ada yang diubah.");
     return await withTx(async (tx) => {
       const h = await terapkanKatalog(tx, toko.id, varian, now);
       const r: RingkasanKatalog = {
-        toko: toko.code, simulasi: o.env.mode !== "live", disimpan: o.terapkan, varian: varian.length, ...h,
+        toko: toko.code, simulasi: !o.katalog && o.env.mode !== "live", disimpan: o.terapkan, varian: varian.length, ...h,
         tanpa_harga: varian.filter((v) => v.harga === null).length,
         fisik: varian.filter((v) => v.itemType === "physical").length,
       };
@@ -143,6 +150,43 @@ export async function sinkronSemuaToko(pool: Pool, o: OpsiSinkron, kode: string 
   for (const t of toko) {
     try {
       out.hasil.push(await sinkronToko(pool, t, o));
+    } catch (e) {
+      out.galat.push({ toko: t.code, pesan: safeErrorMessage(e) });
+    }
+  }
+  return out;
+}
+
+export interface RencanaNyata extends RingkasanKatalog {
+  /** Nilai filter store_id yang dikirim ke Scalev; null = tanpa filter. */
+  filter_toko: string | null;
+  /** ID varian pada order di database (orderlines[].variant) dibanding ID varian katalog. */
+  varian_order: { total: number; cocok: number };
+}
+
+/** Baca-saja untuk staging: katalog Scalev nyata dibandingkan dengan database. Selalu dry-run. */
+export async function rencanaNyata(
+  pool: Pool,
+  client: Pick<HttpScalevReadClient, "listProducts" | "getProduct">,
+  o: { env: OpsiSinkron["env"]; kode?: string | null; storeId?: string | null; onSample?: Parameters<typeof ambilKatalog>[2] },
+): Promise<{ hasil: RencanaNyata[]; galat: { toko: string; pesan: string }[] }> {
+  const toko = await rows<TokoKatalog & { store_id: string | null }>(
+    pool,
+    `select s.id, s.code, s.external_id,
+            (select c.capabilities->>'store_id' from connections c where c.store_id = s.id and c.provider = 'scalev' order by (c.mode = 'live') desc, c.created_at, c.id limit 1) as store_id
+       from stores s where s.status = 'active' and ($1::text is null or s.code = $1) order by s.code`,
+    [o.kode ?? null],
+  );
+  if (o.storeId && toko.length > 1) throw new Error("SCALEV_STORE_ID hanya untuk satu toko; tambahkan --toko <kode>.");
+  const out: Awaited<ReturnType<typeof rencanaNyata>> = { hasil: [], galat: [] };
+  for (const t of toko) {
+    try {
+      const filter = o.storeId ?? t.store_id ?? t.external_id;
+      const katalog = await ambilKatalog(client, filter, o.onSample);
+      const r = await sinkronToko(pool, t, { env: o.env, terapkan: false, katalog });
+      const order = await rows<{ v: string }>(pool, "select distinct external_variant_id as v from order_items where store_id = $1", [t.id]);
+      const ada = new Set(katalog.map((v) => v.variantId));
+      out.hasil.push({ ...r, filter_toko: filter, varian_order: { total: order.length, cocok: order.filter((x) => ada.has(x.v)).length } });
     } catch (e) {
       out.galat.push({ toko: t.code, pesan: safeErrorMessage(e) });
     }
