@@ -1,0 +1,75 @@
+# CONTOH server block nginx HOST untuk staging NgajiGaes.
+# JANGAN diaktifkan sampai: (a) pemilik memberi subdomain asli, (b) `nginx -t` lulus, (c) `systemctl reload nginx` disetujui.
+#
+# Alasan berkas ini ada: port 80/443 di VPS dipakai nginx HOST untuk situs produksi lain,
+# jadi proksi staging (compose `--profile nginx`) TIDAK boleh naik di kedua port itu.
+# Sebagai gantinya, app staging diterbitkan hanya ke loopback 127.0.0.1:<port> lewat
+# `deploy/docker-compose.vps-override.yml` (ports: ["127.0.0.1:3120:3100"]), lalu blok ini
+# meneruskannya dari server block nginx host. Container app tetap tidak membuka port ke internet langsung.
+#
+# Isi blok SENGAJA sama dengan deploy/nginx/staging.conf.template:
+#   - SSE tanpa buffering (location = /api/v1/events)
+#   - X-Forwarded-For DITIMPA $remote_addr (bukan $proxy_add_x_forwarded_for) agar batas laju login aman
+#   - HSTS satu sumber di server 443
+#
+# Cara pakai (setelah subdomain muncul dan disetujui):
+#   1. Salin: STAGING_HOST=staging.ngajigaes.id envsubst '${STAGING_HOST}' \
+#        < host-staging.conf.example > /etc/nginx/sites-available/ngajigaes-staging
+#   2. Symlink: ln -s /etc/nginx/sites-available/ngajigaes-staging /etc/nginx/sites-enabled/
+#   3. nginx -t   # wajib lulus sebelum reload
+#   4. systemctl reload nginx
+#   5. Pasang sertifikat Let's Encrypt untuk $STAGING_HOST (certbot), arahkan ke baris ssl_certificate di bawah.
+
+limit_req_zone $binary_remote_addr zone=webhooks_staging:10m rate=20r/s;
+
+upstream ngajigaes_staging_app {
+  # Port loopback sesuai ports: di deploy/docker-compose.vps-override.yml (bukan 3100 kontainer).
+  server 127.0.0.1:3120;
+  keepalive 16;
+}
+
+server {
+  listen 80;
+  server_name ${STAGING_HOST};
+  location / { return 301 https://$host$request_uri; }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name ${STAGING_HOST};
+  server_tokens off;
+
+  ssl_certificate     /etc/letsencrypt/live/${STAGING_HOST}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${STAGING_HOST}/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_session_cache shared:SSL:10m;
+  ssl_session_timeout 1h;
+
+  # HSTS (satu sumber; location bawah yang pakai add_header sendiri mengulang baris ini).
+  add_header Strict-Transport-Security "max-age=31536000" always;
+
+  client_max_body_size 512k;
+
+  location = /api/v1/events {
+    include /etc/nginx/snippets/proxy-headers.conf;
+    proxy_pass http://ngajigaes_staging_app;
+    proxy_buffering off;
+    proxy_cache off;
+    gzip off;
+    proxy_read_timeout 1h;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Accel-Buffering no always;
+  }
+
+  location /api/webhooks/ {
+    include /etc/nginx/snippets/proxy-headers.conf;
+    limit_req zone=webhooks_staging burst=40 nodelay;
+    proxy_pass http://ngajigaes_staging_app;
+  }
+
+  location / {
+    include /etc/nginx/snippets/proxy-headers.conf;
+    proxy_pass http://ngajigaes_staging_app;
+  }
+}
