@@ -12,6 +12,7 @@ import { audit } from "@/server/audit";
 import type { AuthContext } from "@/server/auth";
 import { appendOutbox } from "@/server/db/outbox";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
+import { realSendMode } from "@/server/woowa/live-switch";
 import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { destKeyOfContact } from "@/server/woowa/pg-outbound";
 import type { z } from "zod";
@@ -166,8 +167,9 @@ async function createOffer(tx: Queryable, storeUuid: string, contactId: string, 
     const ctx = { dealId: deal.id, offerProductId: a.rung.target, defer: true, pausable: true };
     await tx.query(
       `insert into messages (store_id, source, source_ref, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, expires_at, context)
-       values ($1, 'peta', $2, $3, $4, $5, 'simulation', $6, $7, $8, $9, $10, $11::jsonb) on conflict (store_id, dedup_key) do nothing`,
-      [storeUuid, q.id, contactId, await destKeyOfContact(tx, contactId), a.rung.kind, a.rung.templateKey, a.rung.templateVersion, `peta:${q.id}`, now, a.expiresAt, JSON.stringify(ctx)],
+       values ($1, 'peta', $2, $3, $4, $5, $12, $6, $7, $8, $9, $10, $11::jsonb) on conflict (store_id, dedup_key) do nothing`,
+      [storeUuid, q.id, contactId, await destKeyOfContact(tx, contactId), a.rung.kind, a.rung.templateKey, a.rung.templateVersion, `peta:${q.id}`, now, a.expiresAt, JSON.stringify(ctx),
+        await realSendMode(tx, storeUuid, `theme:${(await maybeOne<{ theme_id: string }>(tx, "select v.theme_id from theme_rungs g join theme_versions v on v.id = g.version_id where g.id = $1", [a.rungId]))!.theme_id}`)],
     );
   } else {
     await tx.query(

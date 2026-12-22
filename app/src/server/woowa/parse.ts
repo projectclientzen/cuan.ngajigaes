@@ -39,6 +39,12 @@ function pick<T>(list: Obj[], keys: readonly string[], schema: z.ZodType<T>): T 
 const saysFailed = (list: Obj[]): boolean =>
   list.some((o) => o.success === false || o.status === false || (typeof o.status === "string" && /^(error|failed|fail|gagal)$/i.test(o.status)) || (o.error !== undefined && o.error !== null && o.error !== false && o.error !== ""));
 
+/** msg_id apa pun yang disebut respons, walau hasilnya tidak bisa dipercaya: hanya untuk menanyakan status. */
+export function parseMsgId(raw: unknown): string | null {
+  const id = pick(containers(raw), MSG_ID, idValue);
+  return id === undefined ? null : String(id);
+}
+
 /** msg_id bila respons kirim jelas berhasil; null = tidak dikenal (pesan ditahan, tidak dianggap terkirim). */
 export function parseSendResponse(raw: unknown): { msgId: string } | null {
   const list = containers(raw);

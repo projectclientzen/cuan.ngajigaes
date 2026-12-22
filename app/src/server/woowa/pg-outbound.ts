@@ -5,6 +5,7 @@ import { findWoowaTemplate } from "@/domain/woowa/templates";
 import type { OutboundPurpose } from "@/domain/woowa/types";
 import { maybeOne, rows, type Queryable } from "@/server/db/tx";
 import { decryptValue, phoneDestKey } from "./identity";
+import { realSendMode } from "./live-switch";
 
 /** Nomor E.164 dari identitas telepon terverifikasi milik kontak; null bila tidak ada atau tidak valid. */
 export async function phoneOfContact(q: Queryable, contactId: string): Promise<string | null> {
@@ -49,9 +50,9 @@ export async function enqueueFlowMessage(tx: Queryable, m: FlowMessageInput): Pr
   const r = await maybeOne<{ id: string }>(
     tx,
     `insert into messages (store_id, source, source_ref, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, context, expires_at)
-     values ($1, 'flow', $2, $3, $4, $5, 'simulation', $6, $7, $8, $9, $10::jsonb, $11)
+     values ($1, 'flow', $2, $3, $4, $5, $12, $6, $7, $8, $9, $10::jsonb, $11)
      on conflict (store_id, dedup_key) do nothing returning id`,
-    [m.storeUuid, m.tokenId, m.contactId, dest, m.purpose, m.templateKey, m.templateVersion, `flow:${m.tokenId}:${m.stepKey}`, m.now, JSON.stringify(ctx), m.expiresAt ?? null],
+    [m.storeUuid, m.tokenId, m.contactId, dest, m.purpose, m.templateKey, m.templateVersion, `flow:${m.tokenId}:${m.stepKey}`, m.now, JSON.stringify(ctx), m.expiresAt ?? null, m.mode],
   );
   return r !== null;
 }
@@ -65,12 +66,13 @@ export async function enqueuePostpurchase(tx: Queryable, storeUuid: string, orde
   if (!o?.contact_id) return "skipped";
   const tpl = findWoowaTemplate("pascabeli_terima_kasih", 1)!;
   const dest = await destKeyOfContact(tx, o.contact_id);
+  const mode = await realSendMode(tx, storeUuid, "postpurchase");
   const r = await maybeOne<{ id: string }>(
     tx,
     `insert into messages (store_id, source, source_ref, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, context)
-     values ($1, 'postpurchase', $2, $3, $4, 'post_purchase', 'simulation', $5, $6, $7, $8, $9::jsonb)
+     values ($1, 'postpurchase', $2, $3, $4, 'post_purchase', $10, $5, $6, $7, $8, $9::jsonb)
      on conflict (store_id, dedup_key) do nothing returning id`,
-    [storeUuid, orderId, o.contact_id, dest, tpl.key, tpl.version, `postpurchase:${orderId}`, now, JSON.stringify({ orderId })],
+    [storeUuid, orderId, o.contact_id, dest, tpl.key, tpl.version, `postpurchase:${orderId}`, now, JSON.stringify({ orderId }), mode],
   );
   return r ? "queued" : "duplicate";
 }

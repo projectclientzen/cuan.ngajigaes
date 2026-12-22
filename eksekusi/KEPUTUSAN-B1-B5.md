@@ -147,3 +147,5 @@ Jawaban pemilik: …
 ## Catatan B6 (19 Des 2026)
 
 MZ: VPS Contabo milik sendiri (yang dipakai Hermes) boleh langsung dipakai untuk staging. Pemasangan dijalankan Hermes di VPS mengikuti [PROMPT-HERMES-STAGING.md](PROMPT-HERMES-STAGING.md), terpisah dari database validasi Meta. Masih dibutuhkan dari MZ: subdomain staging, bucket backup di luar VPS (S3 kompatibel) dengan kunci akses khusus, dan kunci publik age (kunci pribadi dibuat dan disimpan MZ sendiri).
+
+> Catatan 23 Des 2026: B7 dan B9 kini sudah tersedia sebagai pengaturan di aplikasi (Agen AA, default = aturan lama dan saklar mati). Jawaban pemilik tinggal dipilih di Pengaturan setelah live; dokumen ini tetap mencatat pilihannya.

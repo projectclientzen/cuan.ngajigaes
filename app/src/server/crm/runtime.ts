@@ -9,6 +9,7 @@ import { advance, buildGraph, cancelToken, initialToken, isTerminal, reachableMe
 import type { AdvanceResult, Definition, Effect, Fact, FactField, Facts, StepDef, TokenState } from "@/domain/pipeline/types";
 import type { OutboundPurpose } from "@/domain/woowa/types";
 import { appendOutbox } from "@/server/db/outbox";
+import { realSendMode } from "@/server/woowa/live-switch";
 import { enqueueFlowMessage } from "@/server/woowa/pg-outbound";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { linkOfferOrders } from "./offer-link";
@@ -245,10 +246,11 @@ async function applyEffect(tx: Queryable, t: TokenRow, snap: Snapshot, e: Effect
   switch (e.type) {
     case "message":
       // Riwayat langkah dicatat oleh visit (result message_recorded). P6: pesan juga diantrekan ke pengendali kirim yang sama
-      // dengan broadcast, dalam transaksi yang sama dengan perpindahan token. Transport hanya perekam; tidak ada panggilan keluar.
+      // dengan broadcast, dalam transaksi yang sama dengan perpindahan token. Mode simulasi kecuali saklar "Kirim nyata"
+      // alur ini menyala (B9); tidak ada panggilan keluar di sini.
       await enqueueFlowMessage(tx, {
         storeUuid: t.store_id, tokenId: t.id, stepKey: e.stepKey, contactId: t.contact_id, dealId: t.deal_id, orderId: snap.orderId, intentId: snap.intentId,
-        purpose: e.purpose as OutboundPurpose, templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, mode: "simulation", now, afterSales, expiresAt: e.expiresAt ?? null,
+        purpose: e.purpose as OutboundPurpose, templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, mode: await realSendMode(tx, t.store_id, `pipeline:${t.pipeline_id}`), now, afterSales, expiresAt: e.expiresAt ?? null,
       });
       return;
     case "task": {

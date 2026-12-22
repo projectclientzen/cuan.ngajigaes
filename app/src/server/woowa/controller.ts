@@ -88,7 +88,7 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
       out = { id, result: "failed", code };
     }
   } else {
-    await store.markUnknown(id, "TIMEOUT_UNKNOWN", at);
+    await store.markUnknown(id, "TIMEOUT_UNKNOWN", at, res.providerRef ?? null);
     out = { id, result: "unknown", code: "TIMEOUT_UNKNOWN" };
   }
   await syncBroadcast(store, m0.broadcastId);
@@ -143,7 +143,9 @@ export async function checkMessageStatus(deps: DispatchDeps, id: string): Promis
   }
   const now = store.now();
   const delay = retryDelayMinutes(m.attempts, limits);
-  const status = await store.applyLookup(id, r, { retryAt: transport.authoritativeLookup && delay !== null ? new Date(now.getTime() + delay * MIN) : null, exhausted: delay === null }, now);
+  // Pesan yang sudah dibiarkan "tidak pasti" oleh pemilik tidak pernah diantrekan ulang atau digagalkan otomatis.
+  const left = m.resolution === "left_unknown";
+  const status = await store.applyLookup(id, r, { retryAt: !left && transport.authoritativeLookup && delay !== null ? new Date(now.getTime() + delay * MIN) : null, exhausted: !left && delay === null }, now);
   await syncBroadcast(store, m.broadcastId);
   return status;
 }
@@ -155,7 +157,7 @@ export async function checkMessageStatus(deps: DispatchDeps, id: string): Promis
 export async function reconcileUnknown(deps: DispatchDeps, opts: { minAgeMinutes?: number } = {}): Promise<{ checked: number; resolved: number }> {
   const { items: all } = await deps.store.listMessages({ status: ["unknown"], limit: 200 });
   const cutoff = deps.store.now().getTime() - (opts.minAgeMinutes ?? 0) * MIN;
-  const items = all.filter((m) => (m.claimedAt ?? m.updatedAt).getTime() <= cutoff);
+  const items = all.filter((m) => !m.resolution && (m.claimedAt ?? m.updatedAt).getTime() <= cutoff);
   let resolved = 0;
   for (const m of items) {
     const s = await checkMessageStatus(deps, m.id);

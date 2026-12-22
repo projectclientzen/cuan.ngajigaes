@@ -4,7 +4,7 @@
 import { maskPhone } from "@/domain/woowa/phone";
 import type { EvidenceKind } from "@/domain/woowa/types";
 import type { AppMode } from "@/server/env";
-import { isDisconnected, isNotRegistered, parseReport, parseSendResponse, parseStatusResponse } from "./parse";
+import { isDisconnected, isNotRegistered, parseMsgId, parseReport, parseSendResponse, parseStatusResponse } from "./parse";
 import { WoowaLockedError, type LookupResult, type SendRequest, type SendResult, type WoowaTransport } from "./transport";
 
 export const NOTIFAPI_BASE_URL = "https://notifapi.com";
@@ -150,6 +150,7 @@ export class NotifapiTransport implements WoowaTransport {
       throw new WoowaLockedError(why);
     }
     if (r.kind === "not_sent") return { kind: "rejected", retryable: true, code: "NETWORK" };
+    let ref: string | null = null;
     if (r.kind === "ok") {
       const ok = parseSendResponse(r.body);
       if (ok) {
@@ -157,12 +158,13 @@ export class NotifapiTransport implements WoowaTransport {
         gate().auth = 0;
         return { kind: "accepted", providerRef: ok.msgId };
       }
+      ref = parseMsgId(r.body);
       this.log("async_send_message respons tidak dikenal, pesan ditahan", phone_no);
     }
     // Jeda saja, bukan henti darurat: pemulihan ditolak selama ada `unknown`, dan `unknown` WooWa tidak bisa diselesaikan otomatis.
     if (++gate().unknown >= MAX_IN_A_ROW) this.open("hasil kirim tidak diketahui beruntun");
     // Hasil tidak diketahui: pengendali menandai `unknown` dan menahannya.
-    return { kind: "timeout" };
+    return { kind: "timeout", ...(ref ? { providerRef: ref } : {}) };
   }
 
   /** Tanpa msg_id tidak ada yang bisa dicari; pesan tetap `unknown` sampai diperiksa manusia. */
