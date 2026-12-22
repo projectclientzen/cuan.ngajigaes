@@ -18,7 +18,8 @@ export interface SendRequest {
 export type SendResult =
   | { kind: "accepted"; providerRef: string }
   | { kind: "rejected"; retryable: boolean; code: string }
-  | { kind: "timeout" };
+  /** providerRef: penyedia menyebut msg_id tetapi jawabannya tidak bisa dipercaya; dipakai rekonsiliasi status. */
+  | { kind: "timeout"; providerRef?: string };
 
 export type LookupResult =
   | { kind: "found"; state: EvidenceKind; providerRef: string; evidenceKey: string }

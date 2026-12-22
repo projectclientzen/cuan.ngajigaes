@@ -11,6 +11,7 @@ import { ApiRequestError, apiFetch, useApi } from "@/features/api";
 import { LoadError } from "@/features/ui";
 import { AlertPanel } from "./AlertPanel";
 import { DataRequestsPanel, RetentionPanel } from "./PrivacyPanel";
+import { RealSendPanel, SendRulesPanel } from "./WoowaPanel";
 import styles from "./pengaturan.module.css";
 
 const STATUS: Record<SourceState, { label: string; tone: BadgeTone }> = {
@@ -93,6 +94,8 @@ export function PengaturanView() {
             </Panel>
           )}
           <AlertPanel canWrite={canWrite} />
+          {canReadSettings ? <SendRulesPanel canWrite={canWrite} /> : null}
+          {canReadSettings ? <RealSendPanel canWrite={canWrite} /> : null}
           {canReadSettings ? <RetentionPanel canManage={canManagePrivacy} /> : null}
           {canReadSettings ? <DataRequestsPanel /> : null}
           </div>

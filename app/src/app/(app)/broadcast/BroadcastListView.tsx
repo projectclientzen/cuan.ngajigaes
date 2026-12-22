@@ -14,24 +14,26 @@ import { LoadError } from "@/features/ui";
 import { BroadcastForm, type FormValues } from "@/features/woowa/BroadcastForm";
 import { broadcastTone, modeTone } from "@/features/woowa/labels";
 import { EmergencyStopDialog, RecoverDialog } from "@/features/woowa/SenderDialogs";
+import { UnresolvedPanel } from "@/features/woowa/UnresolvedPanel";
 import styles from "@/features/woowa/woowa.module.css";
 import type { PipelineList } from "@/types/crm";
-import type { BroadcastDto, BroadcastList, BroadcastOptions } from "@/types/woowa";
+import type { BroadcastDto, BroadcastList, BroadcastOptions, UnresolvedDto } from "@/types/woowa";
 
 export function BroadcastListView({ canWrite, canControl, canApprove, canPipelines }: { canWrite: boolean; canControl: boolean; canApprove: boolean; canPipelines: boolean }) {
   const { data, error, loading, reload } = useApi<BroadcastList>("/api/v1/broadcasts", { revalidateOn: ["contact"] });
   const pipes = useApi<PipelineList>(canPipelines ? "/api/v1/pipelines" : null);
+  const unresolved = useApi<UnresolvedDto>("/api/v1/woowa/unresolved", { revalidateOn: ["contact"] });
+  const refresh = () => { reload(); unresolved.reload(); };
   const [create, setCreate] = useState(false);
   const [stop, setStop] = useState(false);
   const [recover, setRecover] = useState(false);
   const halted = data?.sender.halted ?? false;
-  const mode = data?.sender.send_enabled ? "Produksi" : "Simulasi";
 
   return (
     <>
       <PageHeader
         title="Broadcast"
-        sub={`WooWa Eco · ${mode} tanpa pengiriman pesan.`}
+        sub={data?.sender.send_enabled ? "WooWa Eco · Server membuka kirim nyata; tiap alur punya saklar di Pengaturan." : "WooWa Eco · Simulasi tanpa pengiriman pesan."}
         actions={
           <>
             {canControl && data && !halted ? (
@@ -47,6 +49,7 @@ export function BroadcastListView({ canWrite, canControl, canApprove, canPipelin
           {canApprove ? <Button onClick={() => setRecover(true)}>Pulihkan pengiriman</Button> : <small>Hanya pemilik yang dapat memulihkan pengiriman.</small>}
         </div>
       ) : null}
+      <UnresolvedPanel data={unresolved.data} canResolve={canApprove} onDone={refresh} />
       {error ? (
         <LoadError error={error} onRetry={reload} what="daftar broadcast" />
       ) : loading || !data ? (
@@ -92,8 +95,8 @@ export function BroadcastListView({ canWrite, canControl, canApprove, canPipelin
         </>
       )}
       <CreateDialog open={create} onClose={() => setCreate(false)} />
-      <EmergencyStopDialog open={stop} onClose={() => setStop(false)} onDone={reload} />
-      <RecoverDialog open={recover} onClose={() => setRecover(false)} onDone={reload} unresolved={data?.sender.unresolved ?? 0} />
+      <EmergencyStopDialog open={stop} onClose={() => setStop(false)} onDone={refresh} />
+      <RecoverDialog open={recover} onClose={() => setRecover(false)} onDone={refresh} unresolved={data?.sender.unresolved ?? 0} />
     </>
   );
 }

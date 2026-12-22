@@ -1,6 +1,6 @@
 // Bentuk data pengiriman yang dipakai pengendali, layanan broadcast dan kedua penyimpanan (memori untuk demo, PostgreSQL untuk test).
 import type { Audience, AudienceCounts, AudienceRow, Candidate } from "@/domain/woowa/audience";
-import type { SendFacts } from "@/domain/woowa/dispatch";
+import type { SendFacts, ServiceRules } from "@/domain/woowa/dispatch";
 import type { BroadcastMode, BroadcastStatus, EvidenceKind, MessageSource, MessageStatus, OutboundPurpose } from "@/domain/woowa/types";
 import type { LookupResult } from "./transport";
 
@@ -73,12 +73,23 @@ export interface OutMessage {
   checkedAt: Date | null;
   lastError: string | null;
   evidenceEventId: string | null;
+  resolution: Resolution | null;
   context: { dealId?: string; orderId?: string; intentId?: string; offerProductId?: string; stepKey?: string; defer?: boolean; pausable?: boolean; variables?: Record<string, string> };
   createdAt: Date;
   updatedAt: Date;
 }
 
-export type NewMessage = Omit<OutMessage, "id" | "status" | "holdCode" | "blockCode" | "holds" | "attempts" | "providerRef" | "claimedAt" | "acceptedAt" | "checkedAt" | "lastError" | "evidenceEventId" | "createdAt" | "updatedAt">;
+/** Keputusan pemilik atas pesan yang hasilnya tidak diketahui. */
+export type Resolution = "owner_sent" | "owner_not_sent" | "left_unknown";
+
+/** Pengaturan WooWa per toko (B7 dan daftar nomor uji internal B9). */
+export interface StorePolicy {
+  service: ServiceRules;
+  /** E.164. */
+  internalNumbers: string[];
+}
+
+export type NewMessage = Omit<OutMessage, "resolution" | "id" | "status" | "holdCode" | "blockCode" | "holds" | "attempts" | "providerRef" | "claimedAt" | "acceptedAt" | "checkedAt" | "lastError" | "evidenceEventId" | "createdAt" | "updatedAt">;
 
 export interface MessageEventRow {
   id: string;
@@ -207,7 +218,7 @@ export interface WoowaStore {
   withDestination<T>(destKey: string, fn: (d: DestScope) => Promise<T>): Promise<T>;
 
   markAccepted(id: string, providerRef: string, now: Date): Promise<void>;
-  markUnknown(id: string, code: string, now: Date): Promise<void>;
+  markUnknown(id: string, code: string, now: Date, providerRef?: string | null): Promise<void>;
   /** Penolakan sementara pasti belum terkirim: kembali ke queued dengan jadwal baru. */
   markRetry(id: string, notBefore: Date, code: string, now: Date): Promise<void>;
   markFailed(id: string, code: string, now: Date): Promise<void>;
@@ -227,8 +238,18 @@ export interface WoowaStore {
   cancelQueued(f: { broadcastId?: string; contactId?: string; destKey?: string; sourceRef?: string; source?: MessageSource }, code: string, now: Date): Promise<number>;
   /** STOP pada satu nomor: blokir tujuan, cabut izin, batalkan antrean lintas kampanye dan alur P5, simpan bukti. */
   stopDestination(e164: string, source: string, evidence: string, now: Date, actor: string | null): Promise<StopResult>;
-  /** Hitung pesan yang sedang menggantung (sending/unknown) untuk prosedur pemulihan. */
+  /** Hitung pesan yang sedang menggantung (sending/unknown, belum diputuskan) untuk prosedur pemulihan. */
   unresolvedCount(): Promise<number>;
+  /**
+   * Putusan pemilik atas satu pesan `unknown`, atau `sending` yang diklaim sebelum `staleBefore` (proses mati di tengah kirim).
+   * sent = accepted, not_sent = failed. false bila pesan tidak dalam keadaan itu. Tidak pernah mengantrekan ulang.
+   */
+  resolveUncertain(id: string, outcome: "sent" | "not_sent", r: { note: string; by: string }, staleBefore: Date, now: Date): Promise<boolean>;
+  /** Tandai semua pesan menggantung (termasuk `sending` basi) sebagai unknown yang dibiarkan. Mengembalikan jumlah. */
+  leaveUnknown(by: string, staleBefore: Date, now: Date): Promise<number>;
+
+  getPolicy(): Promise<StorePolicy>;
+  setPolicy(p: StorePolicy, by: string, now: Date): Promise<void>;
 
   getSender(): Promise<SenderState>;
   setSender(s: SenderState): Promise<void>;

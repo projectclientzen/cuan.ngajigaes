@@ -127,6 +127,13 @@ const ATURAN: Record<string, Aturan[]> = {
   "POST woowa/messages/[id]/check": [A("broadcasts.control")],
   "POST woowa/recover": [A("broadcasts.approve")],
   "GET woowa/status": [A("broadcasts.read")],
+  "GET woowa/unresolved": [A("broadcasts.read")],
+  "POST woowa/messages/[id]/resolve": [A("broadcasts.approve")],
+  "GET woowa/policy": [A("settings.read")],
+  "PUT woowa/policy": [A("settings.write")],
+  "GET woowa/live": [A("overview.read")],
+  "PUT woowa/live": [A("settings.write")],
+  "POST woowa/live/test": [A("settings.write")],
 };
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;

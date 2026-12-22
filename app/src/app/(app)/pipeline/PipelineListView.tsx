@@ -10,11 +10,14 @@ import styles from "@/features/crm/crm.module.css";
 import { KIND_LABEL, PIPELINE_STATUS_LABEL, pipelineTone } from "@/features/crm/labels";
 import { CreatePipelineDialog } from "@/features/pipeline/CreatePipelineDialog";
 import { LoadError } from "@/features/ui";
+import { RealSendBadge } from "@/features/woowa/RealSendBadge";
 import type { PipelineList } from "@/types/crm";
+import type { LiveStatusDto } from "@/types/woowa";
 import grid from "./pipeline.module.css";
 
 export function PipelineListView({ canEdit }: { canEdit: boolean }) {
   const { data, error, loading, reload } = useApi<PipelineList>("/api/v1/pipelines", { revalidateOn: ["pipeline"] });
+  const live = useApi<LiveStatusDto>("/api/v1/woowa/live").data;
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -62,6 +65,7 @@ export function PipelineListView({ canEdit }: { canEdit: boolean }) {
                   <div><dt>Dibatalkan</dt><dd>{p.participants.cancelled}</dd></div>
                 </dl>
                 <small>Diperbarui {fmtDateTime(p.updated_at)}</small>
+                <div style={{ marginTop: 8 }}><RealSendBadge flow={`pipeline:${p.id}`} live={live} /></div>
                 <div className={styles.row} style={{ marginTop: 12 }}>
                   <Button size="small" href={`/pipeline/${p.id}/editor`} icon={<Pencil size={14} aria-hidden="true" />}>Editor</Button>
                   <Button size="small" href={`/pipeline/${p.id}/pantau`} icon={<Eye size={14} aria-hidden="true" />} disabled={!p.active_version}>Pantau</Button>

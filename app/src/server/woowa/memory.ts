@@ -2,14 +2,14 @@
 // data kontak, order dan kepemilikan datang dari "dunia" yang disuntikkan (CRM demo atau fixture tes).
 import { randomUUID } from "node:crypto";
 import type { Audience, AudienceRow, Candidate } from "@/domain/woowa/audience";
-import { wibDayStart, type OrderFact, type SendFacts } from "@/domain/woowa/dispatch";
+import { DEFAULT_SERVICE, kindOf, REMINDER_TEMPLATE, wibDayStart, type OrderFact, type SendFacts } from "@/domain/woowa/dispatch";
 import { normalizePhoneId } from "@/domain/woowa/phone";
 import { applyEvidence } from "@/domain/woowa/status";
 import { findWoowaTemplate, linkBindingsOf, renderMessage, type Bindings, type TemplateStatus } from "@/domain/woowa/templates";
 import { isMarketing, PURPOSE_PRIORITY, SENT_STATUSES, type MessageStatus } from "@/domain/woowa/types";
 import { phoneDestKey } from "./identity";
 import type {
-  Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, WoowaStore,
+  Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, StorePolicy, WoowaStore,
 } from "./model";
 import type { LookupResult } from "./transport";
 
@@ -55,6 +55,7 @@ export class MemoryWoowaStore implements WoowaStore {
   private dedup = new Map<string, string>();
   private locks = new Map<string, Promise<void>>();
   private sender: SenderState = { halted: false, haltedAt: null, haltedBy: null, reason: null };
+  private policy: StorePolicy = { service: DEFAULT_SERVICE, internalNumbers: [] };
 
   constructor(readonly world: MemoryWorld, storeId = "demo") {
     this.storeId = storeId;
@@ -115,7 +116,7 @@ export class MemoryWoowaStore implements WoowaStore {
       if (this.dedup.has(m.dedupKey)) continue;
       const row: OutMessage = {
         ...m, id: randomUUID(), status: "queued", holdCode: null, blockCode: null, holds: 0, attempts: 0, providerRef: null, claimedAt: null, acceptedAt: null, checkedAt: null,
-        lastError: null, evidenceEventId: null, createdAt: now, updatedAt: now,
+        lastError: null, evidenceEventId: null, resolution: null, createdAt: now, updatedAt: now,
       };
       this.messages.set(row.id, row);
       this.dedup.set(row.dedupKey, row.id);
@@ -279,7 +280,11 @@ export class MemoryWoowaStore implements WoowaStore {
       versionOk: b ? b.approvedVersion === b.version && b.status !== "draft" : true,
       templateApproved: status === "approved",
       internalAllowed: m.mode === "internal_test" ? !!e164 && !!b?.internalNumbers.includes(e164) : "na",
-      sentAuto24h: this.countSent((x) => x.destKey === m.destKey && x.source !== "broadcast", new Date(now.getTime() - 86_400_000), m.id),
+      service: this.policy.service,
+      eventReminders: m.source === "flow" && m.templateKey === REMINDER_TEMPLATE
+        ? this.countSent((x) => x.sourceRef === m.sourceRef && x.templateKey === REMINDER_TEMPLATE, new Date(0), m.id)
+        : 0,
+      sentAuto24h: this.countSent((x) => x.destKey === m.destKey && x.source !== "broadcast" && !(this.policy.service.skipDailyLimit && kindOf(x.source, x.purpose) === "layanan"), new Date(now.getTime() - 86_400_000), m.id),
       sentPromo7d: this.countSent((x) => x.destKey === m.destKey && isMarketing(x.purpose), new Date(now.getTime() - 7 * 86_400_000), m.id),
       sentToday: this.countSent(() => true, dayStart, m.id),
     };
@@ -302,11 +307,14 @@ export class MemoryWoowaStore implements WoowaStore {
   }
 
   async markAccepted(id: string, providerRef: string, now: Date): Promise<void> {
+    // Hasil terlambat tidak menimpa putusan pemilik atas pesan `sending` yang basi.
+    if (this.messages.get(id)?.resolution) return;
     this.patch(id, { status: "accepted", providerRef, acceptedAt: now, lastError: null }, now);
     this.attempts.push({ messageId: id, n: this.messages.get(id)!.attempts, at: now, outcome: "accepted", code: null });
   }
-  async markUnknown(id: string, code: string, now: Date): Promise<void> {
-    this.patch(id, { status: "unknown", lastError: code, checkedAt: null }, now);
+  async markUnknown(id: string, code: string, now: Date, providerRef: string | null = null): Promise<void> {
+    if (this.messages.get(id)?.resolution) return;
+    this.patch(id, { status: "unknown", lastError: code, checkedAt: null, ...(providerRef ? { providerRef } : {}) }, now);
     this.attempts.push({ messageId: id, n: this.messages.get(id)!.attempts, at: now, outcome: "timeout", code });
   }
   async markRetry(id: string, notBefore: Date, code: string, now: Date): Promise<void> {
@@ -401,8 +409,34 @@ export class MemoryWoowaStore implements WoowaStore {
 
   async unresolvedCount(): Promise<number> {
     let n = 0;
-    for (const m of this.messages.values()) if (m.status === "sending" || m.status === "unknown") n++;
+    for (const m of this.messages.values()) if ((m.status === "sending" || m.status === "unknown") && m.resolution !== "left_unknown") n++;
     return n;
+  }
+  private uncertain(m: OutMessage, staleBefore: Date): boolean {
+    return m.status === "unknown" || (m.status === "sending" && !!m.claimedAt && m.claimedAt.getTime() <= staleBefore.getTime());
+  }
+  async resolveUncertain(id: string, outcome: "sent" | "not_sent", r: { note: string; by: string }, staleBefore: Date, now: Date): Promise<boolean> {
+    const m = this.messages.get(id);
+    if (!m || !this.uncertain(m, staleBefore)) return false;
+    this.patch(id, {
+      ...(outcome === "sent" ? { status: "accepted", resolution: "owner_sent", acceptedAt: now, lastError: null } : { status: "failed", resolution: "owner_not_sent", blockCode: "OWNER_NOT_SENT", lastError: "OWNER_NOT_SENT" }),
+    }, now);
+    return true;
+  }
+  async leaveUnknown(_by: string, staleBefore: Date, now: Date): Promise<number> {
+    let n = 0;
+    for (const m of [...this.messages.values()]) {
+      if (m.resolution === "left_unknown" || !this.uncertain(m, staleBefore)) continue;
+      this.patch(m.id, { status: "unknown", resolution: "left_unknown" }, now);
+      n++;
+    }
+    return n;
+  }
+  async getPolicy(): Promise<StorePolicy> {
+    return structuredClone(this.policy);
+  }
+  async setPolicy(p: StorePolicy): Promise<void> {
+    this.policy = structuredClone(p);
   }
   async getSender(): Promise<SenderState> {
     return { ...this.sender };

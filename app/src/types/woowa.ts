@@ -131,3 +131,24 @@ export interface MessageList {
   total: number;
   items: MessageRowDto[];
 }
+
+export interface LiveStatusDto {
+  available: boolean;
+  /** Server membuka pengiriman nyata; saklar yang menyala tidak berlaku bila false. */
+  unlocked: boolean;
+  reason: string | null;
+  on: string[];
+  tested: string[];
+}
+
+export interface UnresolvedDto {
+  total: number;
+  items: { id: string; name: string | null; phone: string; source: "broadcast" | "flow" | "postpurchase" | "peta"; template: string; status: "sending" | "unknown"; left: boolean; sent_at: string | null; can_resolve: boolean }[];
+}
+
+export interface PolicyDto {
+  promotion: { start_hour: number; end_hour: number; max_auto_per_24h: number; max_promo_per_7d: number };
+  service: { start_hour: number; end_hour: 18 | 21; skip_daily_limit: boolean; max_reminders_per_event: number | null };
+  quiet: { from_hour: number; to_hour: number };
+  internal_numbers: string[];
+}

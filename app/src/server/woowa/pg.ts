@@ -2,7 +2,7 @@
 // pg_advisory_xact_lock sehingga dua pekerja tidak memeriksa dan mengirim ke nomor yang sama bersamaan.
 import type { Pool, PoolClient } from "pg";
 import type { Audience, AudienceRow, Candidate } from "@/domain/woowa/audience";
-import { wibDayStart, type OrderFact, type SendFacts } from "@/domain/woowa/dispatch";
+import { DEFAULT_SERVICE, kindOf, REMINDER_TEMPLATE, SERVICE_PURPOSES, wibDayStart, type OrderFact, type SendFacts } from "@/domain/woowa/dispatch";
 import { normalizePhoneId } from "@/domain/woowa/phone";
 import { applyEvidence } from "@/domain/woowa/status";
 import { findWoowaTemplate, linkBindingsOf, renderMessage, type Bindings } from "@/domain/woowa/templates";
@@ -16,26 +16,28 @@ import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/t
 import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { decryptValue, phoneDestKey } from "./identity";
 import type {
-  Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, WoowaStore,
+  Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, StorePolicy, WoowaStore,
 } from "./model";
 import { phoneOfContact } from "./pg-outbound";
 import type { LookupResult } from "./transport";
 
 const SENT_SQL = "('sending','accepted','unknown','delivered','read','replied')";
 const MARKETING_SQL = "('upsell','cross_sell','promo')";
+/** Sama dengan kindOf(): pesan layanan = bukan broadcast dan bertujuan layanan. */
+const SERVICE_SQL = `(source <> 'broadcast' and purpose in (${SERVICE_PURPOSES.map((p) => `'${p}'`).join(",")}))`;
 const PRIORITY_SQL = `case purpose ${Object.entries(PURPOSE_PRIORITY).map(([k, v]) => `when '${k}' then ${v}`).join(" ")} else 9 end`;
 
 interface MsgRow {
   id: string; store_id: string; source: OutMessage["source"]; source_ref: string; broadcast_id: string | null; contact_id: string; dest_key: string; purpose: OutMessage["purpose"];
   mode: OutMessage["mode"]; template_key: string; template_version: number; dedup_key: string; status: MessageStatus; hold_code: string | null; block_code: string | null;
   holds: number; attempts: number; not_before: Date; expires_at: Date | null; provider_ref: string | null; claimed_at: Date | null; accepted_at: Date | null; checked_at: Date | null;
-  last_error: string | null; evidence_event_id: string | null; context: OutMessage["context"]; created_at: Date; updated_at: Date;
+  last_error: string | null; evidence_event_id: string | null; resolution: OutMessage["resolution"]; context: OutMessage["context"]; created_at: Date; updated_at: Date;
 }
 const toMsg = (r: MsgRow): OutMessage => ({
   id: r.id, storeId: r.store_id, source: r.source, sourceRef: r.source_ref, broadcastId: r.broadcast_id, contactId: r.contact_id, destKey: r.dest_key, purpose: r.purpose, mode: r.mode,
   templateKey: r.template_key, templateVersion: r.template_version, dedupKey: r.dedup_key, status: r.status, holdCode: r.hold_code, blockCode: r.block_code, holds: r.holds, attempts: r.attempts,
   notBefore: r.not_before, expiresAt: r.expires_at, providerRef: r.provider_ref, claimedAt: r.claimed_at, acceptedAt: r.accepted_at, checkedAt: r.checked_at, lastError: r.last_error,
-  evidenceEventId: r.evidence_event_id, context: r.context ?? {}, createdAt: r.created_at, updatedAt: r.updated_at,
+  evidenceEventId: r.evidence_event_id, resolution: r.resolution, context: r.context ?? {}, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 interface BcRow {
@@ -323,6 +325,9 @@ export class PgWoowaStore implements WoowaStore {
 
   private async bindings(q: Queryable, m: OutMessage, b: Broadcast | null, now: Date): Promise<{ bindings: Bindings; expired: boolean; e164: string | null }> {
     const bind: Bindings = {};
+    // Bentuk tautan bayar, pemulihan dan produk dari Scalev belum divalidasi: di luar simulasi dibiarkan kosong
+    // sehingga pesan bertautan diblokir (LINK_INVALID), bukan mengirim tautan contoh ke pelanggan.
+    const sample = (url: string): string | null => (m.mode === "simulation" ? url : null);
     let expired = false;
     const contact = await maybeOne<{ display_name: string }>(q, "select display_name from contacts where id = $1", [m.contactId]);
     bind["contact.first_name"] = contact?.display_name ?? "";
@@ -333,12 +338,12 @@ export class PgWoowaStore implements WoowaStore {
         bind["order.external_id"] = o.external_id;
         bind["order.amount"] = o.invoice_total;
         // Bentuk tautan nyata menunggu validasi Scalev; di simulasi, adanya pay_ref berarti tautan bayar tersedia.
-        bind["order.pay_url"] = o.pay_ref ? `https://bayar.contoh.test/${o.external_id}` : null;
+        bind["order.pay_url"] = o.pay_ref ? sample(`https://bayar.contoh.test/${o.external_id}`) : null;
       }
     }
     if (m.context.intentId) {
       const i = await maybeOne<{ recovery_ref: string | null; expires_at: Date | null }>(q, "select recovery_ref, expires_at from intents where id = $1 and store_id = $2", [m.context.intentId, this.storeId]);
-      bind["intent.recovery_url"] = i?.recovery_ref ? `https://checkout.contoh.test/pulih/${i.recovery_ref}` : null;
+      bind["intent.recovery_url"] = i?.recovery_ref ? sample(`https://checkout.contoh.test/pulih/${i.recovery_ref}`) : null;
       if (i?.expires_at && i.expires_at.getTime() < now.getTime()) expired = true;
     }
     const target = m.context.offerProductId ?? b?.segment.target_product_id ?? null;
@@ -349,7 +354,7 @@ export class PgWoowaStore implements WoowaStore {
     if (b) {
       bind["offer.url"] = b.linkUrl;
       if (b.linkExpiresAt && b.linkExpiresAt.getTime() < now.getTime()) expired = true;
-    } else if (target) bind["offer.url"] = `https://toko.contoh.test/produk/${target.slice(0, 8)}`;
+    } else if (target) bind["offer.url"] = sample(`https://toko.contoh.test/produk/${target.slice(0, 8)}`);
     return { bindings: bind, expired, e164 };
   }
 
@@ -389,6 +394,7 @@ export class PgWoowaStore implements WoowaStore {
     // Pelanggan membalas: pesan Peta Produk dan after-sales menunggu sampai tugas "Balas pelanggan" selesai.
     if (!paused && m.context.pausable) paused = (await maybeOne(c, "select 1 as x from tasks where store_id = $1 and contact_id = $2 and kind = 'reply' and status = 'open'", [this.storeId, m.contactId])) !== null;
     const sender = await this.getSenderOn(c);
+    const { service } = await this.getPolicyOn(c);
     const count = async (extra: string, since: Date, args: unknown[] = []): Promise<number> =>
       toSafeInt((await maybeOne<{ n: string }>(c, `select count(*)::text as n from messages where store_id = $1 and id <> $2 and status in ${SENT_SQL} and claimed_at >= $3 ${extra}`, [this.storeId, m.id, since, ...args]))?.n ?? "0");
     return {
@@ -396,7 +402,11 @@ export class PgWoowaStore implements WoowaStore {
       versionOk: b ? b.approvedVersion === b.version && b.status !== "draft" : true,
       templateApproved: tpl?.status === "approved",
       internalAllowed: m.mode === "internal_test" ? !!e164 && !!b?.internalNumbers.includes(e164) : "na",
-      sentAuto24h: await count("and dest_key = $4 and source <> 'broadcast'", new Date(now.getTime() - 86_400_000), [m.destKey]),
+      service,
+      eventReminders: kindOf(m.source, m.purpose) === "layanan" && m.templateKey === REMINDER_TEMPLATE && service.maxRemindersPerEvent !== null
+        ? await count("and source_ref = $4 and template_key = $5", new Date(0), [m.sourceRef, REMINDER_TEMPLATE])
+        : 0,
+      sentAuto24h: await count(`and dest_key = $4 and source <> 'broadcast'${service.skipDailyLimit ? ` and not ${SERVICE_SQL}` : ""}`, new Date(now.getTime() - 86_400_000), [m.destKey]),
       sentPromo7d: await count(`and dest_key = $4 and purpose in ${MARKETING_SQL}`, new Date(now.getTime() - 7 * 86_400_000), [m.destKey]),
       sentToday: await count("", wibDayStart(now)),
     };
@@ -410,6 +420,7 @@ export class PgWoowaStore implements WoowaStore {
   private async claim(c: Queryable, id: string, now: Date): Promise<ClaimedSend | null> {
     const row = await maybeOne<MsgRow>(c, "select * from messages where id = $1 and store_id = $2 and status = 'queued' for update", [id, this.storeId]);
     if (!row) return null;
+    if (row.mode === "production" && (await this.revertIfSwitchedOff(c, id, now))) return null;
     const m = toMsg(row);
     const tpl = findWoowaTemplate(m.templateKey, m.templateVersion);
     const b = m.broadcastId ? await this.getBroadcastOn(c, m.broadcastId) : null;
@@ -424,20 +435,74 @@ export class PgWoowaStore implements WoowaStore {
     return { attempt, to: e164, text: renderMessage(tpl, bindings).text, template: { key: m.templateKey, version: m.templateVersion }, idempotencyKey: m.dedupKey };
   }
 
+  /** Pesan yang antre lagi (gagal sementara) sesudah saklar alurnya dimatikan kembali ke simulasi, tidak dikirim. */
+  private async revertIfSwitchedOff(q: Queryable, id: string, now: Date): Promise<boolean> {
+    const r = await q.query(
+      `update messages m set mode = 'simulation', updated_at = $3 where m.id = $2 and m.store_id = $1 and exists (
+         select 1 from woowa_live_switch w where w.store_id = $1 and not w.enabled and w.flow_key = case m.source
+           when 'postpurchase' then 'postpurchase'
+           when 'flow' then (select 'pipeline:' || r.pipeline_id from flow_tokens t join runs r on r.id = t.run_id where t.id::text = m.source_ref)
+           when 'peta' then (select 'theme:' || v.theme_id from offer_queue o join theme_rungs g on g.id = o.rung_id join theme_versions v on v.id = g.version_id where o.id::text = m.source_ref)
+         end)`,
+      [this.storeId, id, now],
+    );
+    return (r.rowCount ?? 0) > 0;
+  }
+
   private async attempt(q: Queryable, id: string, outcome: string, code: string | null, now: Date): Promise<void> {
     await q.query("insert into message_attempts (message_id, n, outcome, code, at) select id, greatest(attempts, 1), $2, $3, $4 from messages where id = $1", [id, outcome, code, now]);
   }
 
+  private async getPolicyOn(q: Queryable): Promise<StorePolicy> {
+    const r = await maybeOne<{ config: Partial<StorePolicy> }>(q, "select config from woowa_policy where store_id = $1", [this.storeId]);
+    return { service: { ...DEFAULT_SERVICE, ...r?.config.service }, internalNumbers: r?.config.internalNumbers ?? [] };
+  }
+  getPolicy(): Promise<StorePolicy> {
+    return this.getPolicyOn(this.pool);
+  }
+  async setPolicy(p: StorePolicy, by: string, now: Date): Promise<void> {
+    await this.pool.query(
+      `insert into woowa_policy (store_id, config, updated_by, updated_at) values ($1, $2::jsonb, $3, $4)
+       on conflict (store_id) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+      [this.storeId, JSON.stringify(p), isUuid(by) ? by : null, now],
+    );
+  }
+
+  async resolveUncertain(id: string, outcome: "sent" | "not_sent", r: { note: string; by: string }, staleBefore: Date, now: Date): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    return withTx(async (tx) => {
+      const set = outcome === "sent"
+        ? "status = 'accepted', resolution = 'owner_sent', accepted_at = coalesce(accepted_at, $6), last_error = null"
+        : "status = 'failed', resolution = 'owner_not_sent', block_code = 'OWNER_NOT_SENT', last_error = 'OWNER_NOT_SENT'";
+      const done = await tx.query(
+        `update messages set ${set}, resolution_note = $3, resolved_by = $4, resolved_at = $6, updated_at = $6
+          where id = $1 and store_id = $2 and (status = 'unknown' or (status = 'sending' and claimed_at <= $5))`,
+        [id, this.storeId, r.note, isUuid(r.by) ? r.by : null, staleBefore, now],
+      );
+      if (!done.rowCount) return false;
+      await appendOutbox(tx, this.storeId, "contact", id);
+      return true;
+    }, this.pool);
+  }
+  async leaveUnknown(by: string, staleBefore: Date, now: Date): Promise<number> {
+    const r = await this.pool.query(
+      `update messages set status = 'unknown', resolution = 'left_unknown', resolved_by = $2, resolved_at = $4, updated_at = $4
+        where store_id = $1 and resolution is distinct from 'left_unknown' and (status = 'unknown' or (status = 'sending' and claimed_at <= $3))`,
+      [this.storeId, isUuid(by) ? by : null, staleBefore, now],
+    );
+    return r.rowCount ?? 0;
+  }
+
   async markAccepted(id: string, providerRef: string, now: Date): Promise<void> {
     await withTx(async (tx) => {
-      await tx.query("update messages set status = 'accepted', provider_ref = $2, accepted_at = $3, last_error = null, updated_at = $3 where id = $1 and status in ('sending', 'unknown')", [id, providerRef, now]);
+      await tx.query("update messages set status = 'accepted', provider_ref = $2, accepted_at = $3, last_error = null, updated_at = $3 where id = $1 and status in ('sending', 'unknown') and resolution is null", [id, providerRef, now]);
       await this.attempt(tx, id, "accepted", null, now);
       await appendOutbox(tx, this.storeId, "contact", id);
     }, this.pool);
   }
-  async markUnknown(id: string, code: string, now: Date): Promise<void> {
+  async markUnknown(id: string, code: string, now: Date, providerRef: string | null = null): Promise<void> {
     await withTx(async (tx) => {
-      await tx.query("update messages set status = 'unknown', last_error = $2, checked_at = null, updated_at = $3 where id = $1 and status = 'sending'", [id, code, now]);
+      await tx.query("update messages set status = 'unknown', last_error = $2, provider_ref = coalesce($4, provider_ref), checked_at = null, updated_at = $3 where id = $1 and status = 'sending' and resolution is null", [id, code, now, providerRef]);
       await this.attempt(tx, id, "timeout", code, now);
       await appendOutbox(tx, this.storeId, "contact", id);
     }, this.pool);
@@ -578,7 +643,7 @@ export class PgWoowaStore implements WoowaStore {
   }
 
   async unresolvedCount(): Promise<number> {
-    return toSafeInt((await maybeOne<{ n: string }>(this.pool, "select count(*)::text as n from messages where store_id = $1 and status in ('sending', 'unknown')", [this.storeId]))?.n ?? "0");
+    return toSafeInt((await maybeOne<{ n: string }>(this.pool, "select count(*)::text as n from messages where store_id = $1 and status in ('sending', 'unknown') and resolution is distinct from 'left_unknown'", [this.storeId]))?.n ?? "0");
   }
 
   private async getSenderOn(q: Queryable): Promise<SenderState> {
