@@ -10,7 +10,7 @@ import { maybeOne, rows, withTx } from "@/server/db/tx";
 import { CrmError, crmNow, db, parseId, requireStoreUuid } from "@/server/crm/common";
 import * as demo from "@/server/crm/demo";
 import { cancelContactTokens } from "@/server/crm/runtime";
-import { blockContactDestinations } from "@/server/woowa/pg-outbound";
+import { blockContactDestinations, forgetTestNumbers } from "@/server/woowa/pg-outbound";
 import { ERASED_NAME, type ErasureRequest } from "@/domain/retention";
 import type { DataRequestDto, DataRequestResult } from "@/types/ops";
 
@@ -66,6 +66,10 @@ export async function requestDataChange(ctx: AuthContext, input: ErasureRequest)
     const q = await tx.query("update messages set status = 'blocked', block_code = 'OPT_OUT', hold_code = null, updated_at = $3 where store_id = $1 and contact_id = $2 and status = 'queued'", [storeUuid, id, now]);
     cancelled += q.rowCount ?? 0;
 
+    // Jejak nomor di luar identitas (dibaca SEBELUM nilainya disamarkan): nomor uji internal dan ID pesan uji kirim.
+    await forgetTestNumbers(tx, storeUuid, id);
+    await tx.query("select ng_scrub_provider_ref($1, $2)", [storeUuid, id]);
+
     // 2. Identitas: nilai dikosongkan dan hash pencarian diacak (tidak bisa disambungkan lagi ke nomor yang sama).
     const idn = await tx.query("update identities set value_enc = 'erased:v1', verified_at = null, lookup_hash = replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') where contact_id = $1", [id]);
 
@@ -78,7 +82,7 @@ export async function requestDataChange(ctx: AuthContext, input: ErasureRequest)
     await tx.query("update deals set loss_reason = case when stage = 'hilang' then 'data dihapus' else null end where store_id = $1 and contact_id = $2 and loss_reason is not null", [storeUuid, id]);
     // Hanya fungsi pembersih (migrasi 0960) yang boleh mengosongkan stage_history.reason; tidak ada bendera sesi.
     await tx.query("select ng_scrub_stage_history_reason($1, $2)", [storeUuid, id]);
-    const msgs = await tx.query("update messages set context = '{}'::jsonb, last_error = null, resolution_note = null where store_id = $1 and contact_id = $2", [storeUuid, id]);
+    const msgs = await tx.query("update messages set context = '{}'::jsonb, last_error = null, resolution_note = null, provider_ref = null where store_id = $1 and contact_id = $2", [storeUuid, id]);
 
     // Tag bebas dan jejak balasan WA (ID pesan dari penyedia bisa memuat nomor).
     await tx.query("delete from contact_tags where contact_id = $1 and store_id = $2", [id, storeUuid]);

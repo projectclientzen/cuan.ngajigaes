@@ -21,6 +21,8 @@
 #   5. Pasang sertifikat Let's Encrypt untuk $STAGING_HOST (certbot), arahkan ke baris ssl_certificate di bawah.
 
 limit_req_zone $binary_remote_addr zone=webhooks_staging:10m rate=20r/s;
+# WooWa terpisah dan lebih longgar (R-36): semua balasan STOP datang dari satu IP penyedia, 503 bisa menghilangkannya.
+limit_req_zone $binary_remote_addr zone=woowa_webhooks_staging:10m rate=100r/s;
 
 upstream ngajigaes_staging_app {
   # Port loopback sesuai ports: di deploy/docker-compose.vps-override.yml (bukan 3100 kontainer).
@@ -77,7 +79,7 @@ server {
     include /etc/nginx/snippets/proxy-headers.conf;
     access_log off;
     error_log /var/log/nginx/error.log crit;
-    limit_req zone=webhooks_staging burst=40 nodelay;
+    limit_req zone=woowa_webhooks_staging burst=200 nodelay;
     proxy_pass http://ngajigaes_staging_app;
   }
 

@@ -423,6 +423,13 @@ export class MemoryWoowaStore implements WoowaStore {
     }, now);
     return true;
   }
+  // Penyimpanan memori (demo) tidak punya saklar kirim nyata, jadi tidak ada antrean nyata yang ditahan (R-35).
+  async countStaleQueue(): Promise<number> {
+    return 0;
+  }
+  async dropStaleQueue(): Promise<number> {
+    return 0;
+  }
   async leaveUnknown(_by: string, staleBefore: Date, now: Date): Promise<number> {
     let n = 0;
     for (const m of [...this.messages.values()]) {

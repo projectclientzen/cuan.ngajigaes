@@ -1,6 +1,6 @@
 // Operasi PostgreSQL kecil yang dipakai di luar penyimpanan: antrean pesan dari alur P5 dan pekerjaan pascapembelian
 // (dalam transaksi pemanggil, sehingga pesan lahir atomik bersama perpindahan token), blokir tujuan dan pembatalan antrean kontak.
-import { normalizePhoneId } from "@/domain/woowa/phone";
+import { maskPhone, normalizePhoneId } from "@/domain/woowa/phone";
 import { findWoowaTemplate } from "@/domain/woowa/templates";
 import type { OutboundPurpose } from "@/domain/woowa/types";
 import { maybeOne, rows, type Queryable } from "@/server/db/tx";
@@ -103,4 +103,16 @@ export async function blockContactDestinations(tx: Queryable, storeUuid: string,
   }
   cancelled += await cancelContactMessages(tx, storeUuid, contactId, "OPT_OUT", now);
   return { blocked, cancelled };
+}
+
+/** Hapus data pelanggan: nomornya dibuang dari daftar uji internal, dan ID pesan uji ke nomor berbentuk sama dikosongkan. */
+export async function forgetTestNumbers(tx: Queryable, storeUuid: string, contactId: string): Promise<void> {
+  const ids = await rows<{ value_enc: string }>(tx, "select value_enc from identities where contact_id = $1 and kind = 'phone'", [contactId]);
+  const own = new Set(ids.map((i) => normalizePhoneId(decryptValue(i.value_enc))).filter((n): n is string => n !== null));
+  if (own.size === 0) return;
+  await tx.query("update woowa_flow_tests set provider_ref = null where store_id = $1 and dest_masked = any($2::text[])", [storeUuid, [...own].map((n) => maskPhone(n))]);
+  const p = await maybeOne<{ config: { internalNumbers?: string[] } }>(tx, "select config from woowa_policy where store_id = $1 for update", [storeUuid]);
+  const list = p?.config.internalNumbers ?? [];
+  const kept = list.filter((v) => !own.has(decryptValue(v) ?? ""));
+  if (kept.length < list.length) await tx.query("update woowa_policy set config = jsonb_set(config, '{internalNumbers}', $2::jsonb) where store_id = $1", [storeUuid, JSON.stringify(kept)]);
 }

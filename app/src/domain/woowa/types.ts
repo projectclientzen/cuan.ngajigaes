@@ -103,6 +103,7 @@ export const CODE_LABEL: Record<string, string> = {
   OUTSIDE_WINDOW: "Di luar jam kirim",
   EVENT_REMINDER_LIMIT: "Batas pengingat per acara tercapai",
   OWNER_NOT_SENT: "Pemilik menyatakan tidak terkirim",
+  STALE_AFTER_HALT: "Antrean lama dibatalkan saat pengiriman dibuka kembali",
   DAILY_QUOTA: "Kuota harian pengirim habis",
   SEND_DISABLED: "Pengiriman produksi dimatikan",
   SIMULATION_ONLY: "Pesan simulasi, tidak dikirim sungguhan",

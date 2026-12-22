@@ -14,7 +14,7 @@ import { appendOutbox } from "@/server/db/outbox";
 import { enqueue } from "@/server/db/jobs";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { NAMA_PILIHAN } from "@/server/scalev/picker";
-import { decryptValue, phoneDestKey } from "./identity";
+import { decryptValue, encryptValue, phoneDestKey } from "./identity";
 import type {
   Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, StorePolicy, WoowaStore,
 } from "./model";
@@ -67,6 +67,9 @@ const mapPayment = (p: string | null, orderStatus: string | null, known: boolean
   if (p === "failed" || p === "expired") return "closed";
   return "unknown";
 };
+
+// Antre nyata saat ada saklar menyala, dibuat sebelum batas, dan sudah waktunya (bukan jadwal yang belum jatuh tempo).
+const STALE_QUEUE = "store_id = $1 and status = 'queued' and mode = 'production' and created_at < $2 and (not_before <= $3 or hold_code is not null or attempts > 0) and exists (select 1 from woowa_live_switch w where w.store_id = $1 and w.enabled)";
 
 export class PgWoowaStore implements WoowaStore {
   constructor(
@@ -462,7 +465,7 @@ export class PgWoowaStore implements WoowaStore {
 
   private async getPolicyOn(q: Queryable): Promise<StorePolicy> {
     const r = await maybeOne<{ config: Partial<StorePolicy> }>(q, "select config from woowa_policy where store_id = $1", [this.storeId]);
-    return { service: { ...DEFAULT_SERVICE, ...r?.config.service }, internalNumbers: r?.config.internalNumbers ?? [] };
+    return { service: { ...DEFAULT_SERVICE, ...r?.config.service }, internalNumbers: (r?.config.internalNumbers ?? []).map(decryptValue).filter((n): n is string => n !== null) };
   }
   getPolicy(): Promise<StorePolicy> {
     return this.getPolicyOn(this.pool);
@@ -471,7 +474,7 @@ export class PgWoowaStore implements WoowaStore {
     await this.pool.query(
       `insert into woowa_policy (store_id, config, updated_by, updated_at) values ($1, $2::jsonb, $3, $4)
        on conflict (store_id) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-      [this.storeId, JSON.stringify(p), isUuid(by) ? by : null, now],
+      [this.storeId, JSON.stringify({ ...p, internalNumbers: p.internalNumbers.map(encryptValue) }), isUuid(by) ? by : null, now],
     );
   }
 
@@ -491,6 +494,23 @@ export class PgWoowaStore implements WoowaStore {
       return true;
     }, this.pool);
   }
+  async countStaleQueue(createdBefore: Date, now: Date): Promise<number> {
+    return toSafeInt((await maybeOne<{ n: string }>(this.pool, `select count(*)::text as n from messages where ${STALE_QUEUE}`, [this.storeId, createdBefore, now]))?.n ?? "0");
+  }
+
+  /** Antrean nyata yang basi tidak keluar: broadcast dibatalkan, pesan alur kembali ke simulasi (seperti saklar dimatikan). */
+  async dropStaleQueue(createdBefore: Date, now: Date): Promise<number> {
+    const r = await this.pool.query(
+      `update messages set mode = case when source = 'broadcast' then mode else 'simulation' end,
+              status = case when source = 'broadcast' then 'cancelled' else status end,
+              block_code = case when source = 'broadcast' then 'STALE_AFTER_HALT' else block_code end,
+              hold_code = null, updated_at = $3
+        where ${STALE_QUEUE}`,
+      [this.storeId, createdBefore, now],
+    );
+    return r.rowCount ?? 0;
+  }
+
   async leaveUnknown(by: string, staleBefore: Date, now: Date): Promise<number> {
     const r = await this.pool.query(
       `update messages set status = 'unknown', resolution = 'left_unknown', resolved_by = $2, resolved_at = $4, updated_at = $4
