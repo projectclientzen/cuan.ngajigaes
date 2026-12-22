@@ -145,6 +145,9 @@ describe("cakupan proxy (CSRF dan CSP)", () => {
   it("semua jalur API, juga yang memuat titik di segmen dinamis", () => {
     for (const url of ["/api/v1/tasks", "/api/v1/tasks/a.b", "/api/v1/pipelines/x/monitor.json", "/api/v1/products/x.css"]) expect(kena(url), url).toBe(true);
   });
+  it("halaman dengan titik di segmen dinamis tetap mendapat CSP", () => {
+    for (const url of ["/kontak/a.b", "/pipeline/x.y/editor", "/order/NG1.5"]) expect(kena(url), url).toBe(true);
+  });
   it("aset statis dilewati", () => {
     for (const url of ["/_next/static/chunk.js", "/fonts/dm.woff2", "/favicon.ico"]) expect(kena(url), url).toBe(false);
   });
