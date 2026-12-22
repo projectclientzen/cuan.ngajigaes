@@ -58,7 +58,7 @@ Tabel inventaris lengkap: [catatan/agen-U-keamanan-2.md](catatan/agen-U-keamanan
 
 ## 3b. Tinjauan ketiga: after-sales, Peta Produk dan permukaan menyeluruh (Agen V, 22 Des 2026)
 
-Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan kode dan tes lokal, bukan uji penetrasi. Tidak ada temuan Tinggi atau Sedang. Cabang `agen/woowa-adaptor` (adaptor WooWa nyata dan webhook masuk) **belum** ditinjau di bagian ini.
+Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan kode dan tes lokal, bukan uji penetrasi. Tidak ada temuan Tinggi atau Sedang. Cabang `agen/woowa-adaptor` ditinjau terpisah di bagian 3c.
 
 | ID | Temuan | Tingkat | Status dan bukti |
 |---|---|---|---|
@@ -68,7 +68,22 @@ Rincian: [catatan/agen-V-keamanan-3.md](catatan/agen-V-keamanan-3.md). Tinjauan 
 | R-17 | Peran dengan `maps.edit` (tanpa `maps.activate`) bisa mengganti nama dan deskripsi tema yang sedang aktif tanpa aktivasi. | Rendah | **Diperbaiki** (403, hanya pemilik). `otorisasi-rute.test.ts`. |
 | R-18 | Rentang tanggal tidak sah di simulasi/ringkasan peta dan CSV tag berisi byte NUL membalas 500. | Rendah | **Diperbaiki** (422 / pesan jelas). `otorisasi-rute.test.ts`, `peta-produk.test.ts`. |
 | R-19 | Hapus data pelanggan tidak membersihkan `contact_tags` (teks bebas) dan `contact_replies` (ID pesan dari penyedia). | Rendah | **Diperbaiki.** `retensi-pg.test.ts`. |
-| R-20 | `contact_replies` tidak masuk kebijakan retensi: ID pesan dan waktu balasan disimpan tanpa batas. ID pesan WhatsApp bisa memuat nomor telepon (perlu verifikasi dengan payload nyata). | Rendah | Terbuka. Selesaikan sebelum webhook WooWa nyata (bagian 6). |
+| R-20 | `contact_replies` tidak masuk kebijakan retensi: jejak dan waktu balasan disimpan tanpa batas. Adaptor di `agen/woowa-adaptor` menyimpan `external_id` sebagai hash, jadi nomor tidak ikut tersimpan. | Rendah | Terbuka (retensi). |
+
+## 3c. Tinjauan adaptor WooWa nyata dan webhook masuk (Agen V, 22 Des 2026, `c5ec18a`)
+
+Berkas Agen W tidak diubah; temuan diteruskan ke orchestrator. Commit sesudah `c5ec18a` (termasuk pemutus 4xx) **belum** ditinjau.
+
+| ID | Temuan | Tingkat | Saran perbaikan |
+|---|---|---|---|
+| R-21 | Kunci duplikat webhook memakai `msg_id` atau field `id` apa pun (`hash(nomor:id)`), dan diperiksa sebelum kata STOP. Bila `id` pada payload nyata tetap per percakapan atau perangkat, STOP sesudah pesan pertama dijawab `duplikat` dan nomor tidak diblokir. Dibuktikan dengan tes sementara (`id` = `<nomor>@c.us`, "halo" lalu "STOP": 0 blokir). Bentuk payload nyata belum diketahui. | Sedang | Masukkan teks ke kunci, atau proses STOP sebelum cek duplikat (`stopDestination` sudah aman diulang, kunci bukti perlu memuat teks). Tambah tes regresi. |
+| R-22 | Token webhook ada di path dan ikut tercatat di access log nginx (`deploy/nginx/staging.conf.template`, `location /api/webhooks/`). | Rendah | `location /api/webhooks/woowa/` dengan `access_log off` (tetap dengan `limit_req`); periksa error log dan log proksi lain. |
+| R-23 | Token bocor berarti pemegangnya bisa memblokir nomor apa pun di semua toko (`message_blocks` tidak bisa dihapus, tidak ada jalur buka blokir) dan memalsukan balasan yang memicu tugas/alur. | Rendah | Rotasi bila dicurigai; pemilik menerima risiko ini atau dibuat jalur buka blokir khusus pemilik. |
+| R-24 | Balasan dicatat di semua toko tempat nomor terdaftar dan bisa memicu alur `message.replied` toko lain. | Rendah | Ikat token ke toko sebelum ada toko dengan nomor WooWa sendiri. |
+| R-25 | Token webhook hanya diperiksa panjangnya (≥ 32); `xxxx…` diterima di live. | Rendah | Pakai `weakSecretReason` di live. |
+| R-26 | Pembatas 120/menit per IP berlaku sebelum cek token, padahal semua webhook sah datang dari satu IP. Lonjakan balasan dijawab 429 dan perilaku ulang WooWa tidak diketahui, jadi STOP bisa hilang. | Rendah | Batasi hanya permintaan bertoken salah; biarkan proksi membatasi laju total. |
+
+Sudah cukup di `c5ec18a`: perbandingan token waktu-konstan dengan rotasi (`_PREVIOUS`); token salah dijawab 404 seperti rute tak ada; isi dibatasi 64 KB; galat tidak dikembalikan dan isi pesan tidak disimpan (hanya bentuk payload); kontak tidak pernah dibuat dari webhook; `key` hanya di body permintaan, tidak pernah ke log atau galat, `redirect: "error"`, alamat terkunci ke `notifapi.com` di live; adaptor nyata hanya bila live, `WOOWA_SEND_ENABLED`, `CONNECTORS_ENABLED` dan `WOOWA_API_KEY`; pesan bermode simulasi ditahan (`SIMULATION_ONLY`); rekonsiliasi status dibatasi toko; skrip `woowa:cek-kontrak` hanya mencetak bentuk.
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
@@ -128,11 +143,14 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] Tidak ada jalur tulis ke akun iklan.
 
 **WooWa (nyata, lewat `agen/woowa-adaptor`)**
-- [ ] Cabang itu sudah ditinjau keamanannya.
+- [ ] R-21 diperbaiki dan diuji; commit sesudah `c5ec18a` ditinjau (bagian 3c).
+- [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
+- [ ] Token webhook tidak tercatat di access log proksi (R-22).
+- [ ] Kunci salah atau 429 tidak menggagalkan permanen seluruh antrean (pemutus 4xx bekerja).
 - [ ] Webhook tanpa tanda tangan: token acak panjang di path, bisa dirotasi, tidak tercatat di log proksi; isi divalidasi ketat, ukuran dan laju dibatasi, hanya nomor kontak yang dikenal.
 - [ ] Field `key` di body JSON tidak pernah dicatat (permintaan maupun respons galat).
 - [ ] Balasan STOP mencabut izin dan memblokir nomor, bukan hanya dicatat sebagai balasan. Uji dengan nomor internal.
 - [ ] Kirim ulang webhook yang sama tidak memicu alur atau tugas dua kali.
-- [ ] ID pesan penyedia disimpan sebagai hash bila memuat nomor; `contact_replies` masuk retensi (R-20).
+- [ ] `contact_replies` dan `woowa_inbound` masuk retensi (R-20).
 - [ ] Batas frekuensi, jam kirim, opt-out dan tombol henti diuji lagi pada jalur kirim nyata; di luar mode live transport tetap perekam.
 - [ ] Pemilik menerima risiko nomor diblokir WhatsApp (otomasi tidak resmi).
