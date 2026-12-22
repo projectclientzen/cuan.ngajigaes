@@ -373,6 +373,24 @@ describe("peta: validasi, izin dan isolasi", () => {
     await expect(withTx((tx) => recordReply(tx, sc.storeB.storeUuid, C.A!, "x", day(30)), pool)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  it("produk hilang di Scalev atau dijeda tidak ditawarkan; antreannya menunggu", async () => {
+    await pool.query("update product_map set missing_at = $3 where store_id = $1 and product_id = $2", [storeA, P.istri, day(99)]);
+    await pool.query("update products set sales_status = 'paused' where id = $1", [P.t2]);
+    await contact("G");
+    await paidOrder(C.G!, P.src, day(100));
+    for (let d = 100; d <= 114 && !(await queueOf(C.G!)).some((q) => q.state === "offered"); d++) await runAt(day(d, 15));
+
+    const offered = (await offersOf(C.G!)).map((o) => o.target);
+    expect(offered).toContain(P.t3);
+    expect(offered).not.toContain(P.istri);
+    expect(offered).not.toContain(P.t2);
+    const queued = (await queueOf(C.G!)).filter((q) => q.state === "queued").map((q) => q.target);
+    expect(queued).toEqual(expect.arrayContaining([P.istri, P.t2]));
+
+    await pool.query("update product_map set missing_at = null where store_id = $1 and product_id = $2", [storeA, P.istri]);
+    await pool.query("update products set sales_status = 'active' where id = $1", [P.t2]);
+  });
+
   it("uji 12: tidak ada pengiriman keluar", async () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect((await q1<{ n: string }>("select count(*)::text as n from messages where store_id = $1 and mode <> 'simulation'", [storeA])).n).toBe("0");

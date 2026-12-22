@@ -123,6 +123,7 @@ async function planInputsFor(tx: Queryable, storeUuid: string, contactId: string
     refundedProducts: new Set(refunded.map((r) => r.product_id)),
     consent,
     awaitingReply: await awaitingReply(tx, storeUuid, contactId),
+    unsellable: new Set((await storeProducts(tx, storeUuid)).filter((p) => !p.active).map((p) => p.id)),
   };
 }
 

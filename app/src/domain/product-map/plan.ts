@@ -50,6 +50,8 @@ export interface PlanInput {
   queue: PlanEntry[];
   offers: PlanOffer[];
   themes: Theme[];
+  /** Produk target yang tidak boleh ditawarkan sekarang. */
+  unsellable?: ReadonlySet<string>;
 }
 
 export type PlanAction =
@@ -163,6 +165,8 @@ export function planContact(input: PlanInput): PlanAction[] {
         done.add(e);
         continue;
       }
+      // Produk dijeda atau hilang di Scalev: antreannya menunggu (bisa kembali), tangga di bawahnya boleh jalan.
+      if (input.unsellable?.has(t)) continue;
       // Prioritas tertinggi yang belum jatuh tempo tidak disalip oleh yang lebih rendah.
       if (e.dueAt.getTime() <= now.getTime()) {
         out.push({ type: "offer", cardId: e.cardId, rungId: e.rung.id, rung: e.rung, expiresAt: new Date(now.getTime() + e.rung.validHours * HOUR) });
