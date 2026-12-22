@@ -1,5 +1,6 @@
 import type { AdEvaluation } from "@/types/api";
 import { clampToData, type DayRange, type InsightFact, type OrderFact } from "./metrics";
+import { paidDays } from "./order-index";
 
 export interface AdFact {
   id: number;
@@ -61,10 +62,11 @@ export function adPeriodStats(
         clicks += i.linkClicks;
       }
     }
-    for (const o of orders) {
-      if (o.status === "Lunas" && o.ad === adId && o.day >= c.from && o.day <= c.to) {
-        paid++;
-        revenue += o.amount;
+    for (const d of paidDays(orders, c.from, c.to)) {
+      const t = d.byAd.get(adId);
+      if (t) {
+        paid += t.count;
+        revenue += t.revenue;
       }
     }
   }
@@ -107,12 +109,13 @@ export function adsTotals(
   let unattributedPaid = 0;
   if (c) {
     for (const i of insights) if (i.day >= c.from && i.day <= c.to) spend += i.spend;
-    for (const o of orders) {
-      if (o.status !== "Lunas" || o.day < c.from || o.day > c.to) continue;
-      if (o.ad === null) unattributedPaid++;
-      else {
-        attributedPaid++;
-        attributedRevenue += o.amount;
+    for (const d of paidDays(orders, c.from, c.to)) {
+      for (const [ad, t] of d.byAd) {
+        if (ad === null) unattributedPaid += t.count;
+        else {
+          attributedPaid += t.count;
+          attributedRevenue += t.revenue;
+        }
       }
     }
   }

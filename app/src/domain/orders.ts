@@ -45,7 +45,7 @@ export interface OrderFilter {
 /** `haystack` memberi teks yang boleh dicari (ID, produk, dan nama hanya bila izin penuh). */
 export function filterOrders<T extends OrderFact>(orders: readonly T[], f: OrderFilter, haystack: (o: T) => string): T[] {
   const q = f.q?.toLowerCase();
-  const out = orders.filter((o) => {
+  return sortedOrders(orders, f.sort).filter((o) => {
     if (o.day < f.from || o.day > f.to) return false;
     if (f.status !== "all" && statusOf(o.status) !== f.status) return false;
     if (f.product !== undefined && o.product !== f.product) return false;
@@ -55,15 +55,32 @@ export function filterOrders<T extends OrderFact>(orders: readonly T[], f: Order
     if (q && !haystack(o).toLowerCase().includes(q)) return false;
     return true;
   });
-  const num = (id: string) => Number(id.replace(/\D/g, ""));
-  const byDateDesc = (a: T, b: T) => b.day - a.day || num(b.id) - num(a.id);
-  return out.sort(
-    f.sort === "date_asc"
-      ? (a, b) => a.day - b.day || num(a.id) - num(b.id)
-      : f.sort === "amount_desc"
-        ? (a, b) => b.amount - a.amount || byDateDesc(a, b)
+}
+
+// Urutan dihitung sekali per array order dan jenis urut (100 ribu order: nomor ID tidak diurai ulang di setiap perbandingan).
+// Disimpan hanya untuk array yang dibekukan (lihat order-index.ts).
+const sortedCache = new WeakMap<readonly OrderFact[], Map<OrderSort, OrderFact[]>>();
+
+function sortedOrders<T extends OrderFact>(orders: readonly T[], sort: OrderSort): T[] {
+  const hit = sortedCache.get(orders)?.get(sort);
+  if (hit) return hit as T[];
+  const keyed = orders.map((o) => ({ o, n: Number(o.id.replace(/\D/g, "")) }));
+  type K = (typeof keyed)[number];
+  const byDateDesc = (a: K, b: K) => b.o.day - a.o.day || b.n - a.n;
+  keyed.sort(
+    sort === "date_asc"
+      ? (a, b) => a.o.day - b.o.day || a.n - b.n
+      : sort === "amount_desc"
+        ? (a, b) => b.o.amount - a.o.amount || byDateDesc(a, b)
         : byDateDesc,
   );
+  const list = keyed.map((k) => k.o);
+  if (Object.isFrozen(orders)) {
+    let bySort = sortedCache.get(orders);
+    if (!bySort) sortedCache.set(orders, (bySort = new Map()));
+    bySort.set(sort, list);
+  }
+  return list;
 }
 
 export function paginate<T>(list: readonly T[], offset: number, limit: number): { rows: T[]; next: string | null } {

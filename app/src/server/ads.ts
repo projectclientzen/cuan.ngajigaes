@@ -1,5 +1,6 @@
 import { fullReport } from "@/domain/rekonsiliasi";
 import { adApiId, adPeriodStats, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
+import { paidDays } from "@/domain/order-index";
 import { clampToData, dailySeries, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
   AdDetailResponse,
@@ -55,9 +56,8 @@ export function ambiguousAdIds(ds: Dataset, range: DayRange): Set<number> {
   const out = new Set<number>();
   const c = clampToData(range);
   if (!c) return out;
-  for (const o of ds.orders) {
-    if (o.status !== "Lunas" || o.day < c.from || o.day > c.to || !o.ambiguousAds?.length) continue;
-    for (const i of o.ambiguousAds) {
+  for (const d of paidDays(ds.orders, c.from, c.to)) {
+    for (const i of d.ambiguousAds) {
       const id = ds.ads[i]?.id;
       if (id !== undefined) out.add(id);
     }
@@ -170,17 +170,15 @@ export function attributionBreakdown(orders: readonly RawOrder[], range: DayRang
   const out: AdsAttribution = { attributed: 0, unmatched: 0, ambiguous: 0, checkout_utm_only: 0, organic: 0, whatsapp_assisted: 0, whatsapp_assisted_revenue: "0" };
   if (!c) return out;
   let waRev = 0;
-  for (const o of orders) {
-    if (o.status !== "Lunas" || o.day < c.from || o.day > c.to) continue;
-    if (o.attr === "primary") out.attributed++;
-    else if (o.attr === "ambiguous") out.ambiguous++;
-    else if (o.attr === "checkout_utm") out.checkout_utm_only++;
-    else if (o.attr === "organic") out.organic++;
-    else out.unmatched++;
-    if (o.waAssist) {
-      out.whatsapp_assisted++;
-      waRev += o.amount;
-    }
+  for (const d of paidDays(orders, c.from, c.to)) {
+    const n = (k: string) => d.byAttr.get(k) ?? 0;
+    out.attributed += n("primary");
+    out.ambiguous += n("ambiguous");
+    out.checkout_utm_only += n("checkout_utm");
+    out.organic += n("organic");
+    out.unmatched += d.count - n("primary") - n("ambiguous") - n("checkout_utm") - n("organic");
+    out.whatsapp_assisted += d.waCount;
+    waRev += d.waRevenue;
   }
   out.whatsapp_assisted_revenue = money(waRev);
   return out;

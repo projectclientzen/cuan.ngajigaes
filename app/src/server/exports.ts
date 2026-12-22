@@ -61,10 +61,11 @@ export async function exportCsv(ctx: AuthContext, req: Request): Promise<Respons
     ({ from, to } = q.value.period);
     scope = `order ${from} s.d. ${to}, ${Object.entries(q.value.echo).map(([k, v]) => `${k}=${v}`).join(", ")}`;
     head = metaRows(env, scope);
-    dataRows = sel.rows.length;
+    const orderRows = sel.toRows(sel.list);
+    dataRows = orderRows.length;
     rows = [
       ["ID order", "Tanggal", "Status", "Produk", "Nilai", "Kontak", "ID iklan"],
-      ...sel.rows.map((r) => [r.id, r.date, statusLabel[r.status], r.product_name, Number(r.amount), r.contact_label, r.ad_id]),
+      ...orderRows.map((r) => [r.id, r.date, statusLabel[r.status], r.product_name, Number(r.amount), r.contact_label, r.ad_id]),
     ];
   } else if (kind === "ads") {
     const p = parsePeriod(filters);

@@ -7,9 +7,12 @@ import type { IsoDate } from "@/types/api";
 import type { AuthContext } from "../auth";
 import { audit } from "../audit";
 import { appendOutbox } from "../db/outbox";
+import type { Pool } from "pg";
 import { getPool } from "../db/pool";
 import { maybeOne, pgCode, rows, toSafeInt, withTx, type Queryable } from "../db/tx";
 import type { CostRow, CostVersion, ExpenseRow, FinanceSource, FundsView, PayoutRow, ProductCostFacts, TopupRow } from "./source";
+import { ensureAggregates } from "./aggregate";
+import { COST_RANGES, JOIN_COST, ROW_COST } from "./sql";
 
 const WIB = "Asia/Jakarta";
 
@@ -29,15 +32,6 @@ function eachDay(from: IsoDate, to: IsoDate): IsoDate[] {
   for (let d = dateToDay(from); d <= dateToDay(to); d++) out.push(dayToDate(d));
   return out;
 }
-
-// HPP per baris item: snapshot bila ada, selain itu versi HPP yang berlaku pada waktu bayar. Versi dijadikan rentang
-// [effective_at, versi berikutnya) lalu digabung dengan satu join, bukan subkueri per baris (41 ribu baris/ringkasan pada 100 ribu order).
-const COST_RANGES = `cv as (
-  select product_id, unit_cost, effective_at, lead(effective_at) over (partition by product_id order by effective_at) as until_at
-    from cost_versions
-)`;
-const JOIN_COST = `left join cv v on v.product_id = i.product_id and v.effective_at <= o.paid_at and (v.until_at is null or o.paid_at < v.until_at)`;
-const ROW_COST = `coalesce(i.unit_cost_snapshot, v.unit_cost)`;
 
 function expenseFrom(r: {
   id: string;
@@ -77,8 +71,15 @@ const EXPENSE_SELECT = `select e.id, e.booked_on::text as booked_on, e.cost_clas
   left join orders o on o.id = e.order_id
   left join users u on u.id = e.created_by`;
 
-export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): FinanceSource {
+/**
+ * `pool` = pool untuk agregat harian. Bawaan: pool proses bila `db` tidak disuntikkan; bila `db` disuntikkan (tes dalam
+ * transaksi yang belum di-commit) agregat tidak dipakai dan semua angka dari tabel mentah. `pool: null` mematikannya.
+ */
+export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() => Pool) | null } = {}): FinanceSource {
   const db = (): Queryable => (opts.db ? opts.db() : getPool());
+  const aggPool = opts.pool === undefined ? (opts.db ? null : getPool) : opts.pool;
+  const aggregatesReady = async (store: string, from: IsoDate, to: IsoDate): Promise<boolean> =>
+    aggPool ? ensureAggregates(aggPool(), store, from, to) : false;
 
   async function versionsOf(q: Queryable, productIds: string[]): Promise<Map<string, CostVersion[]>> {
     const out = new Map<string, CostVersion[]>();
@@ -100,8 +101,16 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
     async daily(ctx, from, to) {
       const store = await storeOf(ctx, db());
       const q = db();
+      const agg = await aggregatesReady(store, from, to);
       const [paid, created, refunds, exps] = await Promise.all([
-        rows<{ day: string; orders: number; revenue: string; hpp: string; missing: number }>(
+        agg
+          ? rows<{ day: string; orders: number; revenue: string; hpp: string; missing: number }>(
+              q,
+              `select day::text as day, sum(orders)::int as orders, sum(revenue)::int8 as revenue, sum(hpp)::int8 as hpp, sum(missing)::int as missing
+                 from agg_sales_daily where store_id = $1 and day between $2::date and $3::date group by day`,
+              [store, from, to],
+            )
+          : rows<{ day: string; orders: number; revenue: string; hpp: string; missing: number }>(
           q,
           // Satu baris per order (per_order), baru kemudian dijumlah per hari: tidak ada fan-out dari order_items.
           `with ord as (
@@ -123,7 +132,14 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
             group by o.paid_on`,
           [store, from, to],
         ),
-        rows<{ day: string; n: number; value: string; pending: number }>(
+        agg
+          ? rows<{ day: string; n: number; value: string; pending: number }>(
+              q,
+              `select day::text as day, created_orders as n, created_value::int8 as value, created_pending as pending
+                 from agg_days where store_id = $1 and day between $2::date and $3::date and created_orders > 0`,
+              [store, from, to],
+            )
+          : rows<{ day: string; n: number; value: string; pending: number }>(
           q,
           `select o.ordered_on::text as day, count(*)::int as n, coalesce(sum(o.goods_net), 0)::int8 as value,
                   (count(*) filter (where o.paid_at is null))::int as pending
@@ -194,6 +210,24 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
 
     async missingCosts(ctx, from, to): Promise<MissingCost[]> {
       const store = await storeOf(ctx, db());
+      if (await aggregatesReady(store, from, to)) {
+        return rows<{ sku: string; name: string; items: number }>(
+          db(),
+          `select sku, name, items from (
+             select coalesce(p.sku, '(belum terpetakan)') as sku, coalesce(p.name, 'Item tanpa SKU terpetakan') as name, sum(m.items)::int as items
+               from agg_missing_daily m
+               left join products p on p.id = m.product_id
+              where m.store_id = $1 and m.day between $2::date and $3::date and not m.no_item
+              group by p.sku, p.name
+             union all
+             select '(order tanpa item)', 'Order lunas tanpa baris item', sum(m.items)::int
+               from agg_missing_daily m
+              where m.store_id = $1 and m.day between $2::date and $3::date and m.no_item
+             having count(*) > 0
+           ) t order by items desc, sku`,
+          [store, from, to],
+        );
+      }
       const r = await rows<{ sku: string; name: string; items: number }>(
         db(),
         `with ${COST_RANGES}
@@ -225,9 +259,17 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
         `select pm.product_id as id from product_map pm where pm.store_id = $1 order by length(pm.external_variant_id), pm.external_variant_id`,
         [store],
       );
+      const agg = await aggregatesReady(store, from, to);
       const [vs, sold] = await Promise.all([
         versionsOf(db(), prods.map((p) => p.id)),
-        rows<{ product_id: string | null; cogs: string; missing: number }>(
+        agg
+          ? rows<{ product_id: string | null; cogs: string; missing: number }>(
+              db(),
+              `select product_id, sum(hpp)::int8 as cogs, sum(missing_items)::int as missing
+                 from agg_sales_daily where store_id = $1 and day between $2::date and $3::date group by product_id`,
+              [store, from, to],
+            )
+          : rows<{ product_id: string | null; cogs: string; missing: number }>(
           db(),
           // Per order dulu (satu baris per order), lalu dibebankan ke produk item pertama (urutan external_line),
           // aturan yang sama dengan Repository.getOrders. Tidak ada fan-out dari order_items.
@@ -266,8 +308,16 @@ export function createPgFinanceSource(opts: { db?: () => Queryable } = {}): Fina
       const idx = new Map(prods.map((p, i) => [p.id, i]));
       // Setiap order dibebankan ke produk item pertamanya (urutan external_line), sama dengan productCosts dan omzet per produk.
       const FIRST = (orderCol: string) => `(select i0.product_id from order_items i0 where i0.order_id = ${orderCol} order by i0.external_line limit 1)`;
+      const agg = await aggregatesReady(store, from, to);
       const [paid, refunds, fees] = await Promise.all([
-        rows<{ product_id: string | null; n: number; gross: string }>(
+        agg
+          ? rows<{ product_id: string | null; n: number; gross: string }>(
+              db(),
+              `select product_id, sum(orders)::int as n, sum(revenue)::int8 as gross
+                 from agg_sales_daily where store_id = $1 and day between $2::date and $3::date group by product_id`,
+              [store, from, to],
+            )
+          : rows<{ product_id: string | null; n: number; gross: string }>(
           db(),
           `select ${FIRST("o.id")} as product_id, count(*)::int as n, coalesce(sum(o.goods_net), 0)::int8 as gross
              from orders o where o.store_id = $1 and o.paid_on between $2::date and $3::date group by 1`,

@@ -1,3 +1,4 @@
+import { freezeOrders } from "@/domain/order-index";
 import type { RawOrder } from "./repo/types";
 import type { Dataset } from "./dataset";
 import type { AuthContext } from "./auth";
@@ -15,7 +16,7 @@ export function scopeDataset(ctx: AuthContext, ds: Dataset): Dataset {
   const contacts = new Set(g.assignedContacts ?? []);
   const visible = (o: RawOrder) => prod.has(o.product) || (g.assignedOnly && contacts.has(o.contact));
 
-  const orders = ds.orders.filter(visible);
+  const orders = freezeOrders(ds.orders.filter(visible));
   const ids = new Set(orders.map((o) => o.id));
   const orderContacts = new Set(orders.map((o) => o.contact));
   // ID iklan API berbasis indeks daftar iklan, jadi daftar yang dipotong akan menggeser nomor. Selama model iklan
