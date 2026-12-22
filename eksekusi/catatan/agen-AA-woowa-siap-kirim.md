@@ -12,7 +12,7 @@ Langkah mengaktifkan: `eksekusi/OPERASI.md` §12.
 
 ### 1. Pesan `unknown`
 - Respons kirim yang meragukan tetapi menyebut `msg_id`: disimpan, `status_msg_id`/`report_json` bisa menyelesaikannya. Hanya bukti sampai/dibaca.
-- Putusan manual: izin `broadcasts.approve` (pemilik + MFA segar), tanpa izin baru karena cakupannya sama. "Terkirim" wajib bukti; alasan wajib; nomor di teks bebas disamarkan; audit `woowa.resolve_unknown` (hasil, status sebelumnya, ada bukti atau tidak; teks bukti dan alasan disimpan di pesan, lihat R-29). `sending` yang berumur lebih dari 10 menit juga bisa diputuskan.
+- Putusan manual: izin `broadcasts.approve` (pemilik + MFA segar), tanpa izin baru karena cakupannya sama. "Terkirim" wajib bukti; alasan wajib; nomor di teks bebas disamarkan; audit `woowa.resolve_unknown` (hasil, status sebelumnya, ada bukti atau tidak, panjang bukti dan alasan; teks bukti dan alasan disimpan di pesan, lihat R-29). `sending` yang berumur lebih dari 10 menit juga bisa diputuskan.
 - Pemulihan: `accept_unknown` (eksplisit) menandai `left_unknown`. Status tetap `unknown`, tidak dihitung lagi, tidak diperiksa otomatis, tidak dikirim ulang. `sending` yang masih baru tetap menolak (`STILL_SENDING`).
 
 ### 2. B7 jam kirim
@@ -39,7 +39,7 @@ Langkah mengaktifkan: `eksekusi/OPERASI.md` §12.
 
 - **R-29:** hapus data pelanggan kini mengosongkan `messages.resolution_note`. Audit tidak lagi menyimpan teks bukti dan alasan. Akibatnya alasan hanya ada di baris pesan (bersama `resolved_by`, `resolved_at`) dan ikut hilang saat data dihapus atau pesan dibersihkan retensi.
 - **R-30:** saat pesan diklaim untuk dikirim, pesan `production` yang saklar alurnya sudah dimatikan dikembalikan ke `simulation`. Satu pesan yang sedang dalam pengiriman saat saklar dimatikan tetap bisa keluar.
-- **R-31:** audit `woowa.policy` mencatat nomor uji lama dan baru, `woowa.flow_test` mencatat tujuan. Bentuknya tersamarkan ditambah 8 karakter kunci HMAC. Nomor pelanggan tidak ditolak otomatis; aturan "hanya nomor tim" tertulis di layar.
+- **R-31:** audit `woowa.policy` mencatat nomor uji lama dan baru, `woowa.flow_test` mencatat tujuan. Bentuknya tersamarkan ditambah 8 karakter kunci HMAC. Nomor yang tercatat sebagai kontak di toko mana pun ditolak (`NUMBER_IS_CONTACT`), saat disimpan dan saat uji. Akibatnya anggota tim yang pernah order dengan nomor itu harus memakai nomor lain.
 
 `KEAMANAN.md` tidak diubah (bukan berkas saya).
 

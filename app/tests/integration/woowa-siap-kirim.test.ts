@@ -250,6 +250,19 @@ describe("B9 saklar kirim nyata", () => {
     expect(await realSendMode(pool, store, flow(), LIVE)).toBe("simulation");
   });
 
+  it("R-31: nomor kontak pelanggan (toko mana pun) ditolak sebagai nomor uji, juga bila jadi kontak sesudah disimpan", async () => {
+    await contact();
+    const customer = `+62812888${String(seq).padStart(5, "0")}`;
+    const input = { service: { end_hour: 18 as const, skip_daily_limit: false, max_reminders_per_event: null } };
+    expect(await code(api.putPolicy(owner, { ...input, internal_numbers: [customer] }))).toBe("NUMBER_IS_CONTACT");
+    expect(await woowa(at(1, "10:00")).matchesContact([INTERNAL])).toBe(false);
+    await woowa(at(1, "10:00")).setPolicy({ service: { endHour: 18, skipDailyLimit: false, maxRemindersPerEvent: null }, internalNumbers: [INTERNAL, customer] }, ownerId, at(1, "10:00"));
+    calls = [];
+    expect(await code(testSend(deps(), ownerId, { flow_key: "postpurchase", number: customer }))).toBe("NUMBER_IS_CONTACT");
+    expect(calls).toEqual([]);
+    await api.putPolicy(owner, { ...input, internal_numbers: [INTERNAL] });
+  });
+
   it("R-30: saklar dimatikan saat pesan sedang dikirim lalu ditolak sementara: tidak dikirim lagi sebagai nyata", async () => {
     await testSend(deps(), ownerId, { flow_key: "postpurchase", number: INTERNAL });
     await setSwitch(deps(), ownerId, { flow_key: "postpurchase", on: true });

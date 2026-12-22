@@ -248,6 +248,9 @@ export interface WoowaStore {
   /** Tandai semua pesan menggantung (termasuk `sending` basi) sebagai unknown yang dibiarkan. Mengembalikan jumlah. */
   leaveUnknown(by: string, staleBefore: Date, now: Date): Promise<number>;
 
+  /** true bila salah satu nomor E.164 tercatat sebagai nomor kontak di toko mana pun (R-31). */
+  matchesContact(e164s: string[]): Promise<boolean>;
+
   getPolicy(): Promise<StorePolicy>;
   setPolicy(p: StorePolicy, by: string, now: Date): Promise<void>;
 
