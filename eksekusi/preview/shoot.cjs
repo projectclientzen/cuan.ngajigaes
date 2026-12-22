@@ -13,6 +13,7 @@ const ROUTES = [
   ["iklan", "/iklan", "Performa iklan", true],
   ["kontak", "/kontak", "Kontak", true],
   ["pipeline", "/pipeline", "Pipeline CRM", true],
+  ["peta", "/peta-produk", "Peta Produk", true],
   ["broadcast", "/broadcast", "Broadcast", true],
   ["data", "/data", "Penjelajah data", true],
   ["order", "/data/NG15790", "Detail order", true],

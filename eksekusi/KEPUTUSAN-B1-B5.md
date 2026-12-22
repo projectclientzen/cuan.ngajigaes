@@ -110,6 +110,19 @@ Setelah B5 diputuskan: MZ membuat bot Telegram atau akun email pengirim sendiri.
 
 ---
 
+## B7 · Jam kirim pengingat webinar (ditambahkan 22 Des 2026)
+
+Aturan sekarang (PRD 11): pesan otomatis hanya 09.00–18.00 WIB dan paling banyak 1 pesan otomatis per kontak per 24 jam. Akibatnya untuk webinar:
+- Webinar mulai ≥ 19.00 WIB: pengingat "1 jam sebelum" tidak pernah terkirim (dibatalkan, bukan dikirim basi esok pagi).
+- Pengingat H-1 yang terkirim < 24 jam sebelum pengingat 1 jam membuat pengingat 1 jam dibatalkan oleh batas frekuensi.
+
+Usulan orchestrator (pilih satu):
+1. **(Disarankan)** Pengingat acara untuk pembeli yang sudah bayar dianggap pesan layanan, bukan promosi: boleh 09.00–21.00 WIB dan tidak dihitung dalam batas 1/24 jam, maksimal 2 pengingat per acara. Promosi/upsell tetap 09.00–18.00 dan 1/24 jam.
+2. Pertahankan aturan sekarang; jadwalkan webinar sebelum 18.00 atau cukup pengingat H-1 siang.
+3. Atur jam kirim per tema/alur di Peta Produk (lebih fleksibel, lebih banyak pengaturan).
+
+Jawaban pemilik: …
+
 ## Setelah semua terisi
 
 1. Orchestrator menyalin keputusan ke STATUS.md dan konfigurasi seed staging (tanpa data pribadi).
