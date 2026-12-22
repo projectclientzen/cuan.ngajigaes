@@ -36,18 +36,22 @@ export interface FlowMessageInput {
   offerProductId: string | null;
   mode: "simulation" | "production";
   now: Date;
+  /** Alur after-sales: tunduk pada jeda balasan pelanggan dan batas frekuensi hanya menunda. */
+  afterSales?: boolean;
+  /** Pengingat terikat jadwal: lewat dari ini pesan dibatalkan, bukan dikirim terlambat. */
+  expiresAt?: Date | null;
 }
 
 /** Antrekan pesan dari blok pesan alur. Kunci dedup per token dan langkah: perpindahan yang diulang tidak menggandakan pesan. */
 export async function enqueueFlowMessage(tx: Queryable, m: FlowMessageInput): Promise<boolean> {
   const dest = await destKeyOfContact(tx, m.contactId);
-  const ctx = { dealId: m.dealId, stepKey: m.stepKey, ...(m.orderId ? { orderId: m.orderId } : {}), ...(m.intentId ? { intentId: m.intentId } : {}), ...(m.offerProductId ? { offerProductId: m.offerProductId } : {}) };
+  const ctx = { dealId: m.dealId, stepKey: m.stepKey, ...(m.orderId ? { orderId: m.orderId } : {}), ...(m.intentId ? { intentId: m.intentId } : {}), ...(m.offerProductId ? { offerProductId: m.offerProductId } : {}), ...(m.afterSales ? { defer: true, pausable: true } : {}) };
   const r = await maybeOne<{ id: string }>(
     tx,
-    `insert into messages (store_id, source, source_ref, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, context)
-     values ($1, 'flow', $2, $3, $4, $5, 'simulation', $6, $7, $8, $9, $10::jsonb)
+    `insert into messages (store_id, source, source_ref, contact_id, dest_key, purpose, mode, template_key, template_version, dedup_key, not_before, context, expires_at)
+     values ($1, 'flow', $2, $3, $4, $5, 'simulation', $6, $7, $8, $9, $10::jsonb, $11)
      on conflict (store_id, dedup_key) do nothing returning id`,
-    [m.storeUuid, m.tokenId, m.contactId, dest, m.purpose, m.templateKey, m.templateVersion, `flow:${m.tokenId}:${m.stepKey}`, m.now, JSON.stringify(ctx)],
+    [m.storeUuid, m.tokenId, m.contactId, dest, m.purpose, m.templateKey, m.templateVersion, `flow:${m.tokenId}:${m.stepKey}`, m.now, JSON.stringify(ctx), m.expiresAt ?? null],
   );
   return r !== null;
 }

@@ -19,6 +19,8 @@ interface OpenOffer {
   target_id: string;
   valid_hours: number | null;
   offered_at: Date;
+  /** Masa berlaku tawaran Peta Produk (mengalahkan valid_hours penawaran). */
+  map_expires_at: Date | null;
 }
 
 export interface OfferLinkStats {
@@ -30,7 +32,8 @@ export async function linkOfferOrders(tx: Queryable, storeUuid: string, now: Dat
   const open = await rows<OpenOffer>(
     tx,
     `select d.id, d.stage, d.contact_id, d.origin_order_id, d.link_state, d.link_reason, f.target_id, f.valid_hours,
-            (select min(h.changed_at) from stage_history h where h.deal_id = d.id and h.next_stage in ('ditawari', 'berminat')) as offered_at
+            (select min(h.changed_at) from stage_history h where h.deal_id = d.id and h.next_stage in ('ditawari', 'berminat')) as offered_at,
+            (select q.expires_at from offer_queue q where q.offer_deal_id = d.id limit 1) as map_expires_at
        from deals d join offers f on f.id = d.offer_id
       where d.store_id = $1 and d.kind <> 'acquisition' and d.result_order_id is null and d.stage in ('ditawari', 'berminat')
       order by d.opened_at, d.id
@@ -50,7 +53,8 @@ export async function linkOfferOrders(tx: Queryable, storeUuid: string, now: Dat
       [storeUuid, d.contact_id, d.target_id, d.id, now, PAID_OK],
     );
     const candidates: CandidateOrder[] = cands.map((c) => ({ orderId: c.id, paidAt: c.paid_at, targetValue: toSafeInt(c.tv), takenByOtherDeal: c.taken }));
-    const decision = decideOfferLink({ offeredAt: d.offered_at, validHours: d.valid_hours, originOrderId: d.origin_order_id, candidates });
+    const validHours = d.map_expires_at ? (d.map_expires_at.getTime() - d.offered_at.getTime()) / 3_600_000 : d.valid_hours;
+    const decision = decideOfferLink({ offeredAt: d.offered_at, validHours, originOrderId: d.origin_order_id, candidates });
     if (decision.kind === "none") continue;
 
     if (decision.kind === "linked") {

@@ -106,7 +106,7 @@ export interface PipelineItem {
 }
 export interface PipelineList {
   pipelines: PipelineItem[];
-  templates: { id: string; name: string; kind: string; summary: string; needs_products: boolean }[];
+  templates: { id: string; name: string; kind: string; summary: string; needs_products: boolean; source_only?: boolean }[];
   scenarios: { id: string; label: string; description: string }[];
 }
 export interface VersionInfo {

@@ -18,6 +18,7 @@ export interface WoowaTemplate {
   body: string;
   variables: Record<string, readonly VariableBinding[]>;
   status: TemplateStatus;
+  flowOnly?: boolean;
 }
 
 const FROM_FLOW: WoowaTemplate[] = MESSAGE_TEMPLATES.map((t) => ({
@@ -29,6 +30,7 @@ const FROM_FLOW: WoowaTemplate[] = MESSAGE_TEMPLATES.map((t) => ({
   body: t.body,
   variables: t.variables,
   status: "approved" as const,
+  flowOnly: t.flowOnly,
 }));
 
 export const WOOWA_TEMPLATES: readonly WoowaTemplate[] = [

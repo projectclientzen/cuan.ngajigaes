@@ -19,14 +19,31 @@ export interface Graph {
   steps: Map<string, StepDef>;
   next(key: string, port: Port): string | null;
   triggerKey: string | null;
+  /** Batas kirim blok pesan pengingat (lihat late_minutes); null = pesan tidak terikat waktu. */
+  deadline(key: string): Date | null;
 }
 
 export function buildGraph(def: Definition): Graph {
   const steps = new Map(def.steps.map((s) => [s.step_key, s]));
   const to = new Map<string, string>();
   for (const e of def.edges) to.set(`${e.from}:${e.port}`, e.to);
+  // Satu-satunya blok sebelum `key`; null bila tidak ada atau lebih dari satu (bukan pengingat murni).
+  const prev = (key: string) => {
+    const from = def.edges.filter((e) => e.to === key);
+    return from.length === 1 ? steps.get(from[0]!.from) : undefined;
+  };
   return {
     steps,
+    deadline: (key) => {
+      const seen = new Set<string>();
+      let s = prev(key);
+      while (s?.kind === "message" && !seen.has(s.step_key)) {
+        seen.add(s.step_key);
+        s = prev(s.step_key);
+      }
+      const c = s?.kind === "wait" ? (s.config as { mode?: string; at?: string; late_minutes?: number }) : null;
+      return c?.mode === "datetime" && c.late_minutes ? add(wibDateTime(c.at ?? ""), c.late_minutes) : null;
+    },
     next: (key, port) => to.get(`${key}:${port}`) ?? null,
     triggerKey: def.steps.find((s) => s.kind === "trigger")?.step_key ?? null,
   };
@@ -40,6 +57,7 @@ export function initialToken(graph: Graph, now: Date): TokenState {
 export const isTerminal = (t: TokenState): boolean => t.status === "done" || t.status === "cancelled" || t.status === "failed";
 
 const add = (d: Date, minutes: number): Date => new Date(d.getTime() + minutes * MIN);
+const wibDateTime = (at: string): Date => new Date(`${at}:00+07:00`);
 
 /** Kemunculan berikutnya jam HH:MM WIB yang lebih besar dari `from`. */
 export function nextClockWib(from: Date, hhmm: string): Date {
@@ -179,6 +197,8 @@ export function advance(graph: Graph, input: TokenState, opts: AdvanceOptions): 
   const holds: Held[] = [];
   let wake = opts.wake ?? null;
   const max = opts.maxSteps ?? 60;
+  /** Jadwal pengingat sudah lewat saat peserta sampai di jedanya: pesan beruntun setelahnya dilewati. */
+  let late = false;
 
   const done = (): AdvanceResult => ({ token: t, visits, effects, holds });
   if (isTerminal(t) || opts.paused) return done();
@@ -217,6 +237,8 @@ export function advance(graph: Graph, input: TokenState, opts: AdvanceOptions): 
       if (!due && !wake) break;
       t = { ...t, status: "active", waitKind: null, resumeAt: null };
     }
+
+    if (step.kind !== "message" && step.kind !== "wait") late = false;
 
     switch (step.kind) {
       case "trigger": {
@@ -275,12 +297,14 @@ export function advance(graph: Graph, input: TokenState, opts: AdvanceOptions): 
         }
         let resume: Date;
         if (cfg.mode === "clock") resume = nextClockWib(now, cfg.at);
+        else if (cfg.mode === "datetime") resume = wibDateTime(cfg.at);
         else {
           const base = cfg.reference === "enter" ? now : (facts.ref(cfg.reference) ?? now);
           resume = add(base, toMinutes(cfg));
         }
         if (resume.getTime() <= now.getTime()) {
-          if (!leave(step, "next", "passed", null, { immediate: true })) return done();
+          late = cfg.mode === "datetime" && cfg.late_minutes !== undefined;
+          if (!leave(step, "next", "passed", late ? "PAST_TIME" : null, { immediate: true })) return done();
           break;
         }
         t = { ...t, status: "waiting", waitKind: "timer", waitKey: null, resumeAt: resume };
@@ -294,6 +318,11 @@ export function advance(graph: Graph, input: TokenState, opts: AdvanceOptions): 
           return done();
         }
         const cfg = p.value as unknown as MessageConfig;
+        const deadline = graph.deadline(step.step_key);
+        if (late || (deadline && now.getTime() > deadline.getTime())) {
+          if (!leave(step, "next", "message_skipped", "PAST_TIME", { template: `${cfg.template.key}@${cfg.template.version}` })) return done();
+          break;
+        }
         const g = messageGuard(cfg, facts);
         if (g?.kind === "hold") {
           if (t.recheckCount < MESSAGE_RECHECK.max) {
@@ -316,6 +345,7 @@ export function advance(graph: Graph, input: TokenState, opts: AdvanceOptions): 
           template: cfg.template,
           variables: cfg.variables,
           ...(cfg.offer_product_id ? { offerProductId: cfg.offer_product_id } : {}),
+          ...(deadline ? { expiresAt: deadline } : {}),
         });
         if (!leave(step, "next", "message_recorded", "MESSAGE_RECORDED", { purpose: cfg.purpose, template: `${cfg.template.key}@${cfg.template.version}` })) return done();
         break;

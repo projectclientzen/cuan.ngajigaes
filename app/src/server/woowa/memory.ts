@@ -28,6 +28,8 @@ export interface MemoryWorld {
   productName(productId: string): string;
   /** Alur sumber dijeda (pesan alur). */
   pipelinePaused(sourceRef: string): boolean;
+  /** Ada tugas "Balas pelanggan" terbuka: pesan Peta Produk dan after-sales ditahan. */
+  awaitingReply(contactId: string): boolean;
   /** Cabut izin promosi semua identitas kontak dan batalkan token alur. Mengembalikan jumlah token dibatalkan. */
   revokeContact(contactId: string, source: string, now: Date): number;
   contactsByPhone(e164: string): string[];
@@ -266,7 +268,7 @@ export class MemoryWoowaStore implements WoowaStore {
       sendEnabled: false,
       senderHalted: this.sender.halted,
       transportReady: true,
-      paused: b ? b.status === "paused" : m.source === "flow" ? w.pipelinePaused(m.sourceRef) : false,
+      paused: b ? b.status === "paused" : (m.source === "flow" && w.pipelinePaused(m.sourceRef)) || (m.context.pausable === true && w.awaitingReply(m.contactId)),
       cancelled: b ? b.status === "cancelled" : false,
       destinationBlocked: this.blocks.has(m.destKey),
       consent: w.consentOf(m.contactId),
@@ -361,7 +363,7 @@ export class MemoryWoowaStore implements WoowaStore {
     return { recorded: true, matched: true, status: res.next, messageId: m.id };
   }
 
-  async cancelQueued(f: { broadcastId?: string; contactId?: string; destKey?: string; sourceRef?: string; source?: OutMessage["source"] }, code: string, now: Date): Promise<number> {
+  async cancelQueued(f: { broadcastId?: string; contactId?: string; destKey?: string; sourceRef?: string; source?: OutMessage["source"]; dealId?: string }, code: string, now: Date): Promise<number> {
     let n = 0;
     for (const m of this.messages.values()) {
       if (m.status !== "queued") continue;
@@ -370,6 +372,7 @@ export class MemoryWoowaStore implements WoowaStore {
       if (f.destKey && m.destKey !== f.destKey) continue;
       if (f.sourceRef && m.sourceRef !== f.sourceRef) continue;
       if (f.source && m.source !== f.source) continue;
+      if (f.dealId && m.context.dealId !== f.dealId) continue;
       this.patch(m.id, { status: code === "OPT_OUT" ? "blocked" : "cancelled", blockCode: code, holdCode: null }, now);
       n++;
     }

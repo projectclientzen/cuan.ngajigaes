@@ -3,17 +3,16 @@
 import { Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui";
-import { FIELD_ENUM, FIELD_OPS } from "@/domain/pipeline/config";
+import { FIELD_ENUM, FIELD_OPS, MANUAL_STAGES } from "@/domain/pipeline/config";
 import { BINDING_LABEL, MESSAGE_PURPOSES, PURPOSE_LABEL, VARIABLE_BINDINGS } from "@/domain/pipeline/messages";
 import { FACT_FIELDS, FACT_LABEL, OP_LABEL, TRIGGER_EVENTS, TRIGGER_LABEL, type FactField, type Op, type StepDef } from "@/domain/pipeline/types";
 import type { CrmOptions } from "@/types/crm";
+import { stageLabel } from "@/features/crm/labels";
 import styles from "./props.module.css";
 
 type Cfg = Record<string, unknown>;
 interface Rule { field: FactField; op: Op; value?: unknown }
 
-const STAGES = ["prospek", "checkout_aktif", "checkout_terhenti", "menunggu_bayar", "hilang", "kandidat", "siap_ditawari", "ditawari", "berminat"];
-const STAGE_NAME: Record<string, string> = { prospek: "Prospek masuk", checkout_aktif: "Checkout aktif", checkout_terhenti: "Checkout terhenti", menunggu_bayar: "Menunggu bayar", hilang: "Ditutup / hilang", kandidat: "Kandidat", siap_ditawari: "Siap ditawari", ditawari: "Ditawari", berminat: "Berminat" };
 const ENUM_LABEL: Record<string, string> = { paid: "Lunas", unpaid: "Belum lunas", closed: "Gagal/kedaluwarsa", granted: "Aktif", revoked: "Dicabut", none: "Belum ada", active: "Aktif", abandoned: "Terhenti", completed: "Selesai", expired: "Kedaluwarsa" };
 
 function F({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
@@ -122,7 +121,7 @@ export function ConfigForm({ step, options, disabled, onChange }: { step: StepDe
                   ) : (
                     <select disabled={disabled} aria-label={`Nilai aturan ${i + 1}`} value={String(r.value ?? en[0])} onChange={(e) => upd(i, { ...r, value: e.target.value })}>
                       {en.map((v) => (
-                        <option key={v} value={v}>{r.field === "deal.stage" ? (STAGE_NAME[v] ?? v) : (ENUM_LABEL[v] ?? v)}</option>
+                        <option key={v} value={v}>{r.field === "deal.stage" ? stageLabel(v) : (ENUM_LABEL[v] ?? v)}</option>
                       ))}
                     </select>
                   )
@@ -182,11 +181,12 @@ export function ConfigForm({ step, options, disabled, onChange }: { step: StepDe
               value={mode}
               onChange={(e) => {
                 const m = e.target.value;
-                onChange(m === "duration" ? { mode: "duration", amount: 60, unit: "minute", reference: "enter" } : m === "clock" ? { mode: "clock", at: "09:00" } : { mode: "event", event: "order.paid", timeout: { amount: 1, unit: "day" } });
+                onChange(m === "duration" ? { mode: "duration", amount: 60, unit: "minute", reference: "enter" } : m === "clock" ? { mode: "clock", at: "09:00" } : m === "datetime" ? { mode: "datetime", at: "", late_minutes: 60 } : { mode: "event", event: "order.paid", timeout: { amount: 1, unit: "day" } });
               }}
             >
               <option value="duration">Durasi</option>
               <option value="clock">Jam tertentu (WIB)</option>
+              <option value="datetime">Tanggal dan jam (WIB)</option>
               <option value="event">Tunggu kejadian</option>
             </select>
           </F>
@@ -211,6 +211,16 @@ export function ConfigForm({ step, options, disabled, onChange }: { step: StepDe
             <F label="Jam (WIB)">
               <input disabled={disabled} type="time" value={String(c.at ?? "09:00")} onChange={(e) => set({ at: e.target.value })} />
             </F>
+          ) : null}
+          {mode === "datetime" ? (
+            <>
+              <F label="Tanggal dan jam (WIB)" hint="Untuk jadwal webinar. Jika waktunya sudah lewat, alur langsung lanjut.">
+                <input disabled={disabled} type="datetime-local" value={String(c.at ?? "")} onChange={(e) => set({ at: e.target.value.slice(0, 16) })} />
+              </F>
+              <F label="Batas terlambat (menit)" hint="Untuk pengingat: pesan setelah jeda ini dilewati bila jadwal sudah lewat, atau tertunda lebih dari batas ini. Kosongkan untuk pesan sesudah acara, mis. rekaman.">
+                <input disabled={disabled} type="number" min={1} max={10080} value={c.late_minutes === undefined ? "" : String(c.late_minutes)} onChange={(e) => set({ late_minutes: e.target.value === "" ? undefined : Math.trunc(Number(e.target.value)) })} />
+              </F>
+            </>
           ) : null}
           {mode === "event" ? (
             <>
@@ -339,8 +349,8 @@ export function ConfigForm({ step, options, disabled, onChange }: { step: StepDe
         <>
           <F label="Tahap tujuan" hint="Tahap lunas/menang hanya berubah lewat bukti pembayaran.">
             <select disabled={disabled} value={String(c.stage ?? "")} onChange={(e) => set({ stage: e.target.value })}>
-              {STAGES.map((s) => (
-                <option key={s} value={s}>{STAGE_NAME[s]}</option>
+              {MANUAL_STAGES.map((s) => (
+                <option key={s} value={s}>{stageLabel(s)}</option>
               ))}
             </select>
           </F>

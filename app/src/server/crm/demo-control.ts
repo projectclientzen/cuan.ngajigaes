@@ -1,6 +1,7 @@
 // Kontrol jam virtual CRM untuk uji dan demo (hanya APP_MODE demo/test; di live rutenya 404).
 // Memajukan jam tidak mengirim apa pun: yang dijalankan hanyalah putaran evaluator CRM terhadap basis data uji.
 
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { audit } from "@/server/audit";
 import type { AuthContext } from "@/server/auth";
@@ -8,8 +9,10 @@ import { withTx } from "@/server/db/tx";
 import { getEnv } from "@/server/env";
 import { CrmError, crmNow, db, requireStoreUuid } from "./common";
 import * as demo from "./demo";
+import { recordReply as recordDemoReply } from "./demo-maps";
 import { afterDemoTick } from "@/server/woowa/demo";
 import { woowaTick } from "@/server/woowa/tick";
+import { recordReply } from "./product-map";
 import { runTick } from "./runtime";
 
 export const demoSchema = z.discriminatedUnion("action", [
@@ -19,6 +22,8 @@ export const demoSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reset_clock") }),
   // Demo U07: kontak membeli produk tujuan penawaran (order lunas pada jam virtual); count 2 membuat kandidat ganda.
   z.object({ action: z.literal("simulate_order"), deal_id: z.string().uuid(), count: z.number().int().min(1).max(3).default(1) }),
+  // Adaptor simulasi balasan WA: di produksi peristiwa ini datang dari WooWa (belum terbukti, spesifikasi 8).
+  z.object({ action: z.literal("reply"), contact_id: z.string().uuid() }),
 ]);
 
 export async function crmDemoControl(ctx: AuthContext, input: z.output<typeof demoSchema>) {
@@ -28,6 +33,20 @@ export async function crmDemoControl(ctx: AuthContext, input: z.output<typeof de
     const orders = demo.simulateOfferOrders(input.deal_id, input.count);
     const r = demo.demoControl({ action: "tick" });
     return { ...r, orders };
+  }
+  if (input.action === "reply") {
+    if (!ctx.storeUuid) {
+      const reply = recordDemoReply(input.contact_id);
+      demo.demoControl({ action: "tick" });
+      await afterDemoTick();
+      return reply;
+    }
+    const store = requireStoreUuid(ctx);
+    const at = await crmNow(store);
+    const reply = await withTx((tx) => recordReply(tx, store, input.contact_id, `sim-${randomUUID()}`, at), db());
+    await runTick(db(), store, at);
+    await woowaTick(store, at);
+    return reply;
   }
   if (!ctx.storeUuid) {
     const r = demo.demoControl(input);

@@ -16,7 +16,7 @@ export const STEP_KIND_LABEL: Record<StepKind, string> = {
   end: "Akhir",
 };
 
-export const TRIGGER_EVENTS = ["order.created", "order.paid", "intent.abandoned", "access.granted", "contact.created"] as const;
+export const TRIGGER_EVENTS = ["order.created", "order.paid", "intent.abandoned", "access.granted", "contact.created", "message.replied"] as const;
 export type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 
 export const TRIGGER_LABEL: Record<TriggerEvent, string> = {
@@ -24,6 +24,7 @@ export const TRIGGER_LABEL: Record<TriggerEvent, string> = {
   "order.paid": "Pembayaran sah",
   "intent.abandoned": "Checkout terhenti",
   "access.granted": "Akses produk aktif",
+  "message.replied": "Pelanggan membalas WA",
   "contact.created": "Kontak masuk",
 };
 
@@ -143,7 +144,7 @@ export interface TokenState {
 }
 
 export type Effect =
-  | { type: "message"; stepKey: string; at: Date; purpose: string; template: { key: string; version: number }; variables: Record<string, string>; offerProductId?: string }
+  | { type: "message"; stepKey: string; at: Date; purpose: string; template: { key: string; version: number }; variables: Record<string, string>; offerProductId?: string; expiresAt?: Date }
   | { type: "task"; stepKey: string; at: Date; title: string; kind: string; assignee: string; dueAt: Date }
   | { type: "tag"; stepKey: string; at: Date; tag: string; op: "add" | "remove" }
   | { type: "stage"; stepKey: string; at: Date; stage: string; reason: string | null; lossReason: string | null }
@@ -154,7 +155,7 @@ export interface Visit {
   stepKey: string;
   enteredAt: Date;
   leftAt: Date;
-  /** passed | branch_yes | branch_no | branch_unknown | waited | woken | timeout | event | message_recorded | message_blocked | task_created | tag_set | stage_set | offer_created | offer_skipped | done | cancelled | held */
+  /** passed | branch_yes | branch_no | branch_unknown | waited | woken | timeout | event | message_recorded | message_blocked | message_skipped | task_created | tag_set | stage_set | offer_created | offer_skipped | done | cancelled | held */
   result: string;
   /** Port keluaran yang dipakai (menentukan edge), null untuk blok akhir. */
   port: Port | null;
@@ -190,6 +191,7 @@ export const REASON_LABEL: Record<string, string> = {
   UNCERTAIN_EXHAUSTED: "Status tetap belum pasti setelah pemeriksaan ulang; diserahkan ke CS.",
   PIPELINE_PAUSED: "Alur sedang dijeda; menunggu dilanjutkan.",
   PIPELINE_CANCELLED: "Sisa pekerjaan alur dibatalkan oleh pemilik.",
+  PAST_TIME: "Dilewati: lewat waktu",
   TIMER: "Menunggu jeda selesai.",
   EVENT: "Menunggu kejadian sebelum tenggat.",
   WOKEN_PAID: "Jeda diakhiri lebih awal karena pembayaran terdeteksi.",
@@ -198,6 +200,8 @@ export const REASON_LABEL: Record<string, string> = {
   cancelled: "Dibatalkan di blok akhir.",
   needs_cs: "Diserahkan ke CS untuk ditangani.",
   MESSAGE_RECORDED: "Pesan dicatat (transport pengiriman belum aktif; tidak ada pesan keluar).",
+  AFTER_SALES_CLOSED: "Kartu after-sales ditutup (refund, STOP atau dihentikan); sisa langkah dibatalkan.",
+  AWAITING_REPLY: "Pelanggan membalas WA; alur menunggu tugas balas pelanggan selesai.",
 };
 
 export const reasonText = (code: string | null | undefined): string => (code ? (REASON_LABEL[code] ?? code) : "");

@@ -4,7 +4,7 @@
 
 import type { Definition, EdgeDef, Port, StepDef, StepKind } from "./types";
 
-export const TEMPLATE_IDS = ["payment_reminder", "checkout_recovery", "upsell", "cross_sell"] as const;
+export const TEMPLATE_IDS = ["payment_reminder", "checkout_recovery", "upsell", "cross_sell", "aftersales_ebook", "aftersales_course", "aftersales_webinar"] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
 export interface TemplateParams {
@@ -18,9 +18,11 @@ export interface TemplateParams {
 export interface TemplateInfo {
   id: TemplateId;
   name: string;
-  kind: "payment_reminder" | "checkout_recovery" | "upsell" | "cross_sell";
+  kind: "payment_reminder" | "checkout_recovery" | "upsell" | "cross_sell" | "custom";
   summary: string;
   needs_products: boolean;
+  /** Hanya produk asal yang diminta (alur after-sales). */
+  source_only?: boolean;
 }
 
 export const TEMPLATES: readonly TemplateInfo[] = [
@@ -28,6 +30,9 @@ export const TEMPLATES: readonly TemplateInfo[] = [
   { id: "checkout_recovery", name: "Checkout terhenti", kind: "checkout_recovery", summary: "Checkout terhenti 30 menit, pastikan belum jadi order, lalu kirim tautan pemulihan.", needs_products: false },
   { id: "upsell", name: "Upsell paket", kind: "upsell", summary: "Dua hari setelah bayar, tawarkan paket lengkap bila belum dimiliki.", needs_products: true },
   { id: "cross_sell", name: "Cross-sell produk", kind: "cross_sell", summary: "Tujuh hari setelah bayar, tawarkan produk pelengkap bila belum dimiliki.", needs_products: true },
+  { id: "aftersales_ebook", name: "After-sales e-book (contoh)", kind: "custom", summary: "Sambutan saat akses aktif, cek progres hari ke-3, minta testimoni hari ke-7, lalu kandidat tawaran.", needs_products: true, source_only: true },
+  { id: "aftersales_course", name: "After-sales e-course (contoh)", kind: "custom", summary: "Sambutan saat akses aktif, cek progres hari ke-3 dan ke-10, minta testimoni, lalu kandidat tawaran.", needs_products: true, source_only: true },
+  { id: "aftersales_webinar", name: "After-sales webinar (contoh)", kind: "custom", summary: "Pengingat H-1 dan 1 jam sebelum mulai, kirim rekaman, cabang hadir atau absen dari tag, lalu kandidat tawaran. Isi tanggal dan kode tag di editor.", needs_products: true, source_only: true },
 ];
 
 // Margin kanvas: blok tidak menempel pada tepi dan lencana Pantau tidak terpotong.
@@ -39,6 +44,87 @@ const ROW = 150;
 
 function reminderVariables() {
   return { nama: "contact.first_name", order: "order.external_id", nominal: "order.amount", tautan: "order.pay_url" };
+}
+
+/** Langkah berurutan: tiap blok tersambung ke berikutnya lewat port "next". */
+function chain(steps: StepDef[]): EdgeDef[] {
+  return steps.slice(1).map((s, i) => edge(steps[i]!.step_key, s.step_key, "next"));
+}
+
+const sendInfo = (key: string, label: string, template: string, x: number, y: number) =>
+  step(key, "message", label, x, y, { connection: "woowa", purpose: "info", template: { key: template, version: 1 }, variables: { nama: "contact.first_name" } });
+const toStage = (stage: string, label: string, x: number, y: number) => step(`tahap_${stage}`, "stage", label, x, y, { stage });
+const waitDays = (key: string, days: number, x: number, y: number) => step(key, "wait", `Tunggu ${days} hari`, x, y, { mode: "duration", amount: days, unit: "day", reference: "enter" });
+const activeAccess = (src: string) => step("mulai", "trigger", "Akses produk aktif", 0, 0, { event: "access.granted", ...(src ? { product_ids: [src] } : {}) });
+/** Posisi berkelok empat kolom agar alur panjang tetap terbaca. */
+const at = (i: number) => [COL * (i % 4), ROW * Math.floor(i / 4)] as const;
+
+function afterSalesDrip(kind: "ebook" | "course", src: string): Definition {
+  const steps = [
+    activeAccess(src),
+    toStage("onboarding", "Tahap onboarding", ...at(1)),
+    sendInfo("sambut", "Kirim sambutan", "aftersales_akses", ...at(2)),
+    waitDays("tunggu_1", 3, ...at(3)),
+    toStage("follow_up", "Tahap follow-up", ...at(4)),
+    sendInfo("progres", "Cek progres", "aftersales_progres", ...at(5)),
+    // e-book: testimoni di hari ke-7. e-course: cek progres kedua di hari ke-10, testimoni 4 hari kemudian.
+    ...(kind === "ebook"
+      ? [waitDays("tunggu_2", 4, ...at(6))]
+      : [waitDays("tunggu_2", 7, ...at(6)), sendInfo("progres_2", "Cek progres kedua", "aftersales_progres", ...at(7)), waitDays("tunggu_3", 4, ...at(8))]),
+  ];
+  const n = steps.length;
+  steps.push(
+    toStage("minta_testimoni", "Tahap minta testimoni", ...at(n)),
+    sendInfo("testimoni", "Minta testimoni", "aftersales_testimoni", ...at(n + 1)),
+    waitDays("tunggu_testimoni", 2, ...at(n + 2)),
+    toStage("kandidat", "Jadi kandidat tawaran", ...at(n + 3)),
+    step("selesai", "end", "Selesai", ...at(n + 4), { outcome: "done" }),
+  );
+  return { steps, edges: chain(steps) };
+}
+
+/** Jadwal webinar berupa tanggal dan jam: pemilik mengisinya di editor, sehingga draf belum bisa diaktifkan sebelum itu. */
+function afterSalesWebinar(src: string, assignee: string): Definition {
+  // lateMinutes: pengingat batal bila terlambat sekian menit (H-1 sampai jam kirim tutup, 1 jam sebelum mulai sampai sebelum acara).
+  const waitAt = (key: string, label: string, x: number, y: number, lateMinutes?: number) =>
+    step(key, "wait", label, x, y, { mode: "datetime", at: "", ...(lateMinutes ? { late_minutes: lateMinutes } : {}) });
+  const main = [
+    activeAccess(src),
+    toStage("onboarding", "Tahap onboarding", ...at(1)),
+    waitAt("tunggu_h1", "Tunggu H-1 pukul 10.00", ...at(2), 480),
+    sendInfo("ingat_h1", "Pengingat H-1", "webinar_pengingat", ...at(3)),
+    waitAt("tunggu_1jam", "Tunggu 1 jam sebelum mulai", ...at(4), 45),
+    sendInfo("ingat_1jam", "Pengingat 1 jam", "webinar_pengingat", ...at(5)),
+    waitAt("tunggu_usai", "Tunggu 2 jam setelah mulai", ...at(6)),
+    sendInfo("rekaman", "Kirim rekaman", "webinar_rekaman", ...at(7)),
+    step("cek_hadir", "condition", "Hadir?", ...at(8), { match: "all", rules: [{ field: "contact.has_tag", op: "is_true", value: "webinar-hadir:contoh" }] }),
+  ];
+  const [x, y] = at(8);
+  const rest = [
+    toStage("minta_testimoni", "Hadir: minta testimoni", x + COL, y),
+    sendInfo("testimoni", "Minta testimoni", "aftersales_testimoni", x + COL * 2, y),
+    toStage("follow_up", "Absen: follow-up", x + COL, y + ROW),
+    waitDays("tunggu_kandidat", 2, x + COL * 2, y + ROW),
+    toStage("kandidat", "Jadi kandidat tawaran", x + COL * 2, y + ROW * 2),
+    step("selesai", "end", "Selesai", x + COL, y + ROW * 2, { outcome: "done" }),
+    step("tugas_cs", "task", "Periksa kehadiran", x, y + ROW, { title: "Kehadiran webinar belum jelas, periksa manual", kind: "follow_up", assignee_id: assignee, due_minutes: 1440 }),
+    step("selesai_cs", "end", "Perlu penanganan CS", x, y + ROW * 2, { outcome: "needs_cs" }),
+  ];
+  return {
+    steps: [...main, ...rest],
+    edges: [
+      ...chain(main),
+      edge("cek_hadir", "tahap_minta_testimoni", "yes"),
+      edge("cek_hadir", "tahap_follow_up", "no"),
+      edge("cek_hadir", "tugas_cs", "unknown"),
+      edge("tahap_minta_testimoni", "testimoni", "next"),
+      edge("testimoni", "tunggu_kandidat", "next"),
+      edge("tahap_follow_up", "tunggu_kandidat", "next"),
+      edge("tunggu_kandidat", "tahap_kandidat", "next"),
+      edge("tahap_kandidat", "selesai", "next"),
+      edge("tugas_cs", "selesai_cs", "next"),
+    ],
+  };
 }
 
 export function buildTemplate(id: TemplateId, p: TemplateParams = {}): Definition {
@@ -103,6 +189,9 @@ export function buildTemplate(id: TemplateId, p: TemplateParams = {}): Definitio
       ],
     };
   }
+
+  if (id === "aftersales_ebook" || id === "aftersales_course") return afterSalesDrip(id === "aftersales_ebook" ? "ebook" : "course", p.source_product_id ?? "");
+  if (id === "aftersales_webinar") return afterSalesWebinar(p.source_product_id ?? "", assignee);
 
   // upsell dan cross_sell
   const upsell = id === "upsell";

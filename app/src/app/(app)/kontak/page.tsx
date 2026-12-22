@@ -19,7 +19,7 @@ export default async function Page() {
   }
   return (
     <Suspense>
-      <ContactsView />
+      <ContactsView canWrite={permissions.includes("crm.write")} />
     </Suspense>
   );
 }

@@ -6,7 +6,9 @@
 import { createHash } from "node:crypto";
 import demoJson from "@/demo/demo.json";
 import { DEMO_USERS } from "@/demo/users";
-import { MANUAL_STAGES } from "@/domain/pipeline/config";
+import { DEAL_KIND_LABEL, isAfterSalesDefinition, MANUAL_STAGES, stageAllowed } from "@/domain/pipeline/config";
+import { parseTagCsv, tagImportResult } from "@/domain/tag-import";
+import { awaitingReply, demoPlan, emptyMaps, ensureAfterSalesDeal, seedMaps, seedOfferProgress, type DMaps } from "./demo-maps";
 import { advance, buildGraph, cancelToken, initialToken, isTerminal, reachableMessages, sweepDecision, type Graph } from "@/domain/pipeline/engine";
 import { MESSAGE_TEMPLATES, PURPOSE_LABEL } from "@/domain/pipeline/messages";
 import { SCENARIO_IDS, SCENARIO_LABEL, simulate as runSimulation } from "@/domain/pipeline/simulate";
@@ -21,7 +23,7 @@ import { CrmError, initialsOf, isUuid, labelName, parseId } from "./common";
 import type { actionSchema, createSchema, draftSchema, monitorSchema } from "./pipelines";
 import { explain } from "./explain";
 import { decideOfferLink, LINK_REASON_TEXT, type LinkReason } from "@/domain/pipeline/offer-link";
-import type { listSchema, optOutSchema } from "./contacts";
+import type { listSchema, optOutSchema, tagImportSchema } from "./contacts";
 import type { bulkSchema, stageSchema, taskCreateSchema, taskListSchema, taskPatchSchema } from "./tasks";
 
 const SIM_STORE = "demo";
@@ -39,11 +41,13 @@ export function detUuid(name: string): string {
 
 type Consent = "granted" | "none" | "revoked";
 interface DContact { id: string; name: string; erasedAt?: Date; ownerId: string | null; consent: Consent; firstSeen: Date; tags: Set<string>; log: { id: string; purpose: string; status: string; source: string; hasProof: boolean; at: Date }[] }
-interface DOrder { id: string; ext: string; contactId: string; productId: string; orderedAt: Date; paidAt: Date | null; total: number }
+export interface DOrder { id: string; ext: string; contactId: string; productId: string; orderedAt: Date; paidAt: Date | null; total: number }
 interface DProduct { id: string; name: string; sku: string; price: number }
-interface DDeal {
-  id: string; contactId: string; kind: "acquisition" | "upsell" | "cross_sell"; stage: string; potential: number; openedAt: Date; closedAt: Date | null; lossReason: string | null;
+export interface DDeal {
+  id: string; contactId: string; kind: "acquisition" | "upsell" | "cross_sell" | "after_sales"; stage: string; potential: number; openedAt: Date; closedAt: Date | null; lossReason: string | null;
   pipelineId: string | null; originOrder: string | null; resultOrder: string | null; targetProduct: string | null; ownerId: string | null;
+  /** Produk asal sisi tangga (angka Peta Produk). */
+  sourceProduct?: string | null;
   /** U07: tautan order hasil penawaran. */
   link?: { state: "linked" | "ambiguous"; reason: LinkReason | null; candidates: string[]; actualValue: number | null };
   history: { prev: string | null; next: string; at: Date; reason: string | null; source: string }[];
@@ -54,7 +58,7 @@ interface DPipeline { id: string; name: string; kind: string; status: "draft" | 
 interface DToken { id: string; pipelineId: string; workflowId: string; dealId: string; contactId: string; state: TokenState; createdAt: Date }
 interface DVisit { tokenId: string; stepKey: string; result: string; reason: string | null; port: string | null; to: string | null; enteredAt: Date; leftAt: Date }
 
-interface State {
+export interface State {
   clock: Date;
   seq: number;
   contacts: Map<string, DContact>;
@@ -69,6 +73,7 @@ interface State {
   visits: DVisit[];
   runKeys: Set<string>;
   dataRequests: DataRequestDto[];
+  maps: DMaps;
 }
 
 const g = globalThis as { __ngCrmDemo?: State };
@@ -110,7 +115,7 @@ function build(): State {
     clock, seq: 1, contacts, orders, products,
     // Ngaji Pernikahan (kelas) sudah mencakup Istri Prioritas Allah: pemilik kelas memiliki produk itu lewat bundel.
     bundles: new Map([[products[2]!.id, [products[3]!.id]]]),
-    deals: new Map(), tasks: new Map(), pipelines: new Map(), tokens: new Map(), visits: [], runKeys: new Set(), dataRequests: [],
+    deals: new Map(), tasks: new Map(), pipelines: new Map(), tokens: new Map(), visits: [], runKeys: new Set(), dataRequests: [], maps: emptyMaps(),
   };
 
   // Peluang akuisisi untuk setiap order: lunas = menang (bukti paid_at), menunggu = menunggu bayar.
@@ -150,17 +155,24 @@ function build(): State {
     s.deals.set(id, {
       id, contactId: cid, kind: "cross_sell", stage, potential: products[4]!.price, openedAt: new Date(clock.getTime() - (i + 1) * 86_400_000), closedAt: stage === "hilang" ? clock : null,
       lossReason: stage === "hilang" ? "Tidak tertarik" : null, pipelineId: null, originOrder: origin.id, resultOrder: null, targetProduct: products[4]!.id, ownerId: null,
-      history: [{ prev: null, next: stage, at: new Date(clock.getTime() - (i + 1) * 86_400_000), reason: "Penawaran dibuat oleh alur", source: "flow" }],
+      history: [{ prev: null, next: stage, at: new Date(clock.getTime() - (i + 1) * 86_400_000), reason: "Penawaran dibuat oleh alur", source: "flow" }], sourceProduct: products[1]!.id,
     });
   });
 
   seedPipelines(s);
+  // Data contoh bersifat riwayat: pesan tawaran dari seed tidak diantrekan untuk dikirim.
+  const queuedBefore = flowMessages.length;
+  seedMaps(s);
+  demoPlan(s, clock);
+  seedOfferProgress(s);
+  flowMessages.length = queuedBefore;
   return s;
 }
 
 function state(): State {
   return (g.__ngCrmDemo ??= build());
 }
+export const demoState = (): State => state();
 
 export function resetDemoCrm(): void {
   g.__ngCrmDemo = undefined;
@@ -209,7 +221,7 @@ function ownedMap(s: State, contactId: string, now: Date): Map<string, { via: st
   }
   return out;
 }
-const ownedSet = (s: State, contactId: string, now: Date) => new Set(ownedMap(s, contactId, now).keys());
+export const ownedSet = (s: State, contactId: string, now: Date) => new Set(ownedMap(s, contactId, now).keys());
 
 // ---- Fakta dan mesin ----
 
@@ -277,9 +289,10 @@ function effect(s: State, p: DPipeline, t: DToken, deal: DDeal, e: Effect, now: 
     if (e.op === "add") c.tags.add(e.tag);
     else c.tags.delete(e.tag);
   } else if (e.type === "stage") {
-    if (deal.stage === "menang" || deal.stage === "hilang" || deal.stage === e.stage) return;
+    if (["menang", "hilang", "selesai"].includes(deal.stage) || deal.stage === e.stage || !stageAllowed(deal.kind, e.stage)) return;
     deal.history.push({ prev: deal.stage, next: e.stage, at: now, reason: e.reason ?? "Diubah oleh alur", source: "flow" });
     deal.stage = e.stage;
+    if (e.stage === "selesai") deal.closedAt = now;
     if (e.stage === "hilang") {
       deal.closedAt = now;
       deal.lossReason = e.lossReason ?? "Ditutup oleh alur";
@@ -288,7 +301,7 @@ function effect(s: State, p: DPipeline, t: DToken, deal: DDeal, e: Effect, now: 
     // P6: pesan alur diantrekan ke pengendali kirim (tiruan) oleh jembatan WooWa; di sini hanya dicatat.
     flowMessages.push({
       tokenId: t.id, pipelineId: p.id, stepKey: e.stepKey, contactId: c.id, dealId: deal.id, orderId: deal.resultOrder ?? deal.originOrder, purpose: e.purpose,
-      templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, at: now,
+      templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, at: now, expiresAt: e.expiresAt, defer: isAfterSalesDefinition(versionOf(p, t.workflowId).def),
     });
   } else if (e.type === "offer") {
     const origin = deal.resultOrder ?? deal.originOrder;
@@ -298,9 +311,15 @@ function effect(s: State, p: DPipeline, t: DToken, deal: DDeal, e: Effect, now: 
     const id = detUuid(`deal:offer:${origin}:${e.targetProductId}`);
     s.deals.set(id, {
       id, contactId: c.id, kind: e.kind, stage: "siap_ditawari", potential: s.products.find((x) => x.id === e.targetProductId)?.price ?? 0, openedAt: now, closedAt: null, lossReason: null,
-      pipelineId: p.id, originOrder: origin, resultOrder: null, targetProduct: e.targetProductId, ownerId: deal.ownerId, history: [{ prev: null, next: "siap_ditawari", at: now, reason: "Penawaran dibuat oleh alur", source: "flow" }],
+      pipelineId: p.id, originOrder: origin, resultOrder: null, targetProduct: e.targetProductId, sourceProduct: e.sourceProductId, ownerId: deal.ownerId, history: [{ prev: null, next: "siap_ditawari", at: now, reason: "Penawaran dibuat oleh alur", source: "flow" }],
     });
   }
+}
+
+/** Balasan WA menahan alur after-sales dan alur penawaran sampai tugas "Balas pelanggan" selesai. */
+function replyPaused(s: State, t: DToken, def: Definition): boolean {
+  if (triggerOf(def) === "message.replied" || !awaitingReply(s, t.contactId)) return false;
+  return isAfterSalesDefinition(def) || def.steps.some((x) => x.kind === "offer") || s.deals.get(t.dealId)?.kind === "after_sales";
 }
 
 function processToken(s: State, t: DToken, now: Date): boolean {
@@ -309,12 +328,13 @@ function processToken(s: State, t: DToken, now: Date): boolean {
   const v = versionOf(p, t.workflowId);
   const gr = graphOf(v);
   const facts = factsFor(s, t, now);
-  const sw = sweepDecision(gr, t.state, facts, p.status === "paused");
+  const paused = p.status === "paused" || replyPaused(s, t, v.def);
+  const sw = sweepDecision(gr, t.state, facts, paused);
   if (sw.cancel) {
     apply(s, p, t, cancelToken(t.state, sw.cancel, now), now);
     return true;
   }
-  if (p.status === "paused") return false;
+  if (paused) return false;
   const due = t.state.status === "active" || (t.state.resumeAt !== null && t.state.resumeAt.getTime() <= now.getTime()) || sw.wake !== undefined;
   if (!due) return false;
   apply(s, p, t, advance(gr, t.state, { now, facts, wake: sw.wake ?? null }), now);
@@ -338,16 +358,31 @@ function discover(s: State, now: Date): number {
       const key = `${p.id}|${ev}:${o.ext}`;
       if (s.runKeys.has(key)) continue;
       s.runKeys.add(key);
-      const deal = ensureDeal(s, o, p.id, at);
-      const gr = graphOf(v);
-      const id = detUuid(`token:${key}`);
-      const tok: DToken = { id, pipelineId: p.id, workflowId: v.id, dealId: deal.id, contactId: o.contactId, state: initialToken(gr, at), createdAt: at };
-      s.tokens.set(id, tok);
+      const acquisition = ensureDeal(s, o, p.id, at);
+      const deal = isAfterSalesDefinition(v.def) ? ensureAfterSalesDeal(s, o, p.id, at) : acquisition;
+      startToken(s, p, v, key, deal, at);
       started++;
-      processToken(s, tok, at);
+    }
+    if (ev !== "message.replied") continue;
+    for (const r of s.maps.replies) {
+      const key = `${p.id}|${ev}:${r.id}`;
+      if (r.at.getTime() < p.firstActivatedAt.getTime() || r.at.getTime() > now.getTime() || s.runKeys.has(key)) continue;
+      const mine = [...s.deals.values()].filter((d) => d.contactId === r.contactId && !d.closedAt);
+      const deal = mine.find((d) => d.kind !== "acquisition") ?? mine[0] ?? [...s.deals.values()].find((d) => d.contactId === r.contactId);
+      if (!deal) continue;
+      s.runKeys.add(key);
+      startToken(s, p, v, key, deal, r.at);
+      started++;
     }
   }
   return started;
+}
+
+function startToken(s: State, p: DPipeline, v: DVersion, key: string, deal: DDeal, at: Date): void {
+  const id = detUuid(`token:${key}`);
+  const tok: DToken = { id, pipelineId: p.id, workflowId: v.id, dealId: deal.id, contactId: deal.contactId, state: initialToken(graphOf(v), at), createdAt: at };
+  s.tokens.set(id, tok);
+  processToken(s, tok, at);
 }
 
 function syncPayments(s: State, now: Date): void {
@@ -372,7 +407,8 @@ function linkOffers(s: State, now: Date): { linked: number; ambiguous: number } 
     const candidates = s.orders
       .filter((o) => o.contactId === d.contactId && o.productId === d.targetProduct && o.paidAt !== null && o.paidAt.getTime() <= now.getTime())
       .map((o) => ({ orderId: o.id, paidAt: o.paidAt!, targetValue: o.total, takenByOtherDeal: [...s.deals.values()].some((x) => x !== d && x.resultOrder === o.id) }));
-    const r = decideOfferLink({ offeredAt: offered.at, validHours: null, originOrderId: d.originOrder, candidates });
+    const expiresAt = s.maps.queue.find((q) => q.offerDealId === d.id)?.expiresAt;
+    const r = decideOfferLink({ offeredAt: offered.at, validHours: expiresAt ? (expiresAt.getTime() - offered.at.getTime()) / 3_600_000 : null, originOrderId: d.originOrder, candidates });
     if (r.kind === "linked") {
       d.history.push({ prev: d.stage, next: "menang", at: now, reason: "Order hasil penawaran terverifikasi", source: "event" });
       d.stage = "menang";
@@ -395,8 +431,10 @@ export function demoTick(now: Date): { started: number; processed: number; offer
   for (const o of s.orders) if (o.orderedAt <= now) ensureDeal(s, o, null, o.orderedAt);
   const started = discover(s, now);
   syncPayments(s, now);
+  demoPlan(s, now); // refund/STOP menutup kartu sebelum token berjalan
   let processed = 0;
   for (const t of s.tokens.values()) if (processToken(s, t, now)) processed++;
+  demoPlan(s, now); // kartu yang baru menjadi kandidat langsung dinilai
   return { started, processed, offersLinked: offer.linked, offersAmbiguous: offer.ambiguous };
 }
 
@@ -833,7 +871,7 @@ export function getContact(ctx: AuthContext, rawId: string) {
     },
     ownership: [...owned.entries()].map(([pid, v]) => ({ product_id: pid, name: nameOf(pid)?.name ?? "", sku: nameOf(pid)?.sku ?? "", via_bundle: v.via ? { id: v.via, name: nameOf(v.via)?.name ?? null } : null, order_external_id: v.order })).sort((a, b) => a.name.localeCompare(b.name)),
     deals: deals.map((d) => ({
-      id: d.id, kind: d.kind, kind_label: d.kind === "acquisition" ? "Akuisisi" : d.kind === "upsell" ? "Upsell" : "Cross-sell", stage: d.stage, potential: money(d.potential), opened_at: d.openedAt.toISOString(),
+      id: d.id, kind: d.kind, kind_label: DEAL_KIND_LABEL[d.kind] ?? d.kind, stage: d.stage, potential: money(d.potential), opened_at: d.openedAt.toISOString(),
       closed_at: d.closedAt?.toISOString() ?? null, loss_reason: d.lossReason, pipeline: d.pipelineId ? (s.pipelines.get(d.pipelineId)?.name ?? null) : null, origin_order: extOf(d.originOrder), result_order: extOf(d.resultOrder),
       result_paid: d.resultOrder ? (s.orders.find((o) => o.id === d.resultOrder)?.paidAt ?? null) !== null : false, target_product: d.targetProduct ? (nameOf(d.targetProduct)?.name ?? null) : null,
       link: d.link ? { state: d.link.state, reason: d.link.reason, reason_text: d.link.reason ? LINK_REASON_TEXT[d.link.reason] : null, candidates: d.link.candidates.map((id) => extOf(id) ?? id).sort() } : null,
@@ -930,6 +968,19 @@ export function listDataRequests(): DataRequestDto[] {
   return state().dataRequests.slice(0, 50);
 }
 
+export function importTags(ctx: AuthContext, input: z.output<typeof tagImportSchema>) {
+  const s = state();
+  const parsed = parseTagCsv(input.csv);
+  if (!parsed.ok) throw new CrmError(422, "VALIDATION", parsed.error);
+  const result = tagImportResult(parsed.rows, (key) => {
+    const c = s.contacts.get(key);
+    return c ? { id: c.id, tags: c.tags } : null;
+  });
+  if (input.apply) for (const a of result.add) s.contacts.get(a.contactId)!.tags.add(a.tag);
+  void ctx;
+  return { applied: input.apply, ...result.summary };
+}
+
 export function setTag(rawId: string, name: string, op: "add" | "remove") {
   const c = state().contacts.get(parseId(rawId, "Kontak"));
   if (!c) throw new CrmError(404, "NOT_FOUND", "Kontak tidak ditemukan.");
@@ -1016,15 +1067,15 @@ export function moveDealStage(ctx: AuthContext, rawId: string, input: z.output<t
   if (!d) throw new CrmError(404, "NOT_FOUND", "Peluang tidak ditemukan.");
   if (input.stage === "menang") throw new CrmError(422, "PAYMENT_PROTECTED", "Tahap menang hanya berubah lewat bukti pembayaran, tidak dapat diubah manual.");
   if (!(MANUAL_STAGES as readonly string[]).includes(input.stage)) throw new CrmError(422, "VALIDATION", "Tahap tidak dikenal.");
+  if (d.stage !== "menang" && !stageAllowed(d.kind, input.stage)) throw new CrmError(422, "STAGE_NOT_ALLOWED", "Tahap ini tidak berlaku untuk jenis peluang tersebut.");
   if (input.stage === "hilang" && !input.loss_reason) throw new CrmError(422, "VALIDATION", "Isi alasan ditutup.");
   if (d.stage === "menang") throw new CrmError(409, "PAYMENT_PROTECTED", "Peluang sudah menang berdasarkan bukti pembayaran dan tidak dapat dipindahkan.");
   if (d.stage === input.stage) return { stage: d.stage, changed: false };
   d.history.push({ prev: d.stage, next: input.stage, at: s.clock, reason: input.reason, source: "manual" });
   d.stage = input.stage;
-  if (input.stage === "hilang") {
-    d.closedAt = s.clock;
-    d.lossReason = input.loss_reason ?? null;
-  }
+  d.closedAt = input.stage === "hilang" || input.stage === "selesai" ? s.clock : null;
+  d.lossReason = input.stage === "hilang" ? (input.loss_reason ?? null) : null;
+  if (d.kind === "after_sales" && d.closedAt) closeDealWork(d.id, "AFTER_SALES_CLOSED", s.clock);
   void ctx;
   return { stage: d.stage, changed: true };
 }
@@ -1036,9 +1087,35 @@ export function moveDealStage(ctx: AuthContext, rawId: string, input: z.output<t
 export interface FlowMessageInfo {
   tokenId: string; pipelineId: string; stepKey: string; contactId: string; dealId: string; orderId: string | null;
   purpose: string; templateKey: string; templateVersion: number; offerProductId: string | null; at: Date;
+  /** Pesan Peta Produk: sourceRef = baris antrean. Alur biasa memakai tokenId. */
+  source?: "peta"; sourceRef?: string; expiresAt?: Date; defer?: boolean;
 }
 let flowMessages: FlowMessageInfo[] = [];
 let optOutHook: ((contactId: string, now: Date) => void) | null = null;
+let dealClosedHook: ((dealId: string, code: string, now: Date) => void) | null = null;
+export function setDealClosedHook(h: ((dealId: string, code: string, now: Date) => void) | null): void {
+  dealClosedHook = h;
+}
+export const queueDemoMessage = (m: FlowMessageInfo): void => void flowMessages.push(m);
+
+/** Batalkan token alur dan pesan antre milik satu peluang yang ditutup. */
+export function closeDealWork(dealId: string, code: string, now: Date): void {
+  const s = state();
+  for (const t of s.tokens.values()) {
+    if (t.dealId !== dealId || isTerminal(t.state)) continue;
+    apply(s, s.pipelines.get(t.pipelineId)!, t, cancelToken(t.state, "AFTER_SALES_CLOSED", now), now);
+  }
+  flowMessages = flowMessages.filter((m) => m.dealId !== dealId);
+  dealClosedHook?.(dealId, code, now);
+}
+
+/** Pesan tawaran peta sudah diterima transport perekam: peluang menjadi ditawari. */
+export function markPetaOffered(dealId: string, at: Date): void {
+  const d = state().deals.get(dealId);
+  if (!d || d.stage !== "siap_ditawari") return;
+  d.history.push({ prev: d.stage, next: "ditawari", at, reason: "Pesan tawaran terkirim (simulasi)", source: "system" });
+  d.stage = "ditawari";
+}
 
 export function drainFlowMessages(): FlowMessageInfo[] {
   const x = flowMessages;
@@ -1073,6 +1150,7 @@ export function messagingBridge() {
       return o ? { externalId: o.ext, amount: o.total } : null;
     },
     owns: (contactId: string, productId: string, now: Date): boolean => ownedSet(s, contactId, now).has(productId),
+    awaitingReply: (contactId: string): boolean => awaitingReply(s, contactId),
     pipelinePaused: (tokenId: string): boolean => {
       const t = s.tokens.get(tokenId);
       return t ? s.pipelines.get(t.pipelineId)?.status === "paused" : false;

@@ -4,6 +4,7 @@
 // Tidak ada pengiriman: efek "pesan" hanya dicatat di flow_history (transport WooWa baru ada di P6).
 
 import type { Pool, PoolClient } from "pg";
+import { isAfterSalesDefinition, stageAllowed } from "@/domain/pipeline/config";
 import { advance, buildGraph, cancelToken, initialToken, isTerminal, reachableMessages, sweepDecision, type Graph } from "@/domain/pipeline/engine";
 import type { AdvanceResult, Definition, Effect, Fact, FactField, Facts, StepDef, TokenState } from "@/domain/pipeline/types";
 import type { OutboundPurpose } from "@/domain/woowa/types";
@@ -11,6 +12,7 @@ import { appendOutbox } from "@/server/db/outbox";
 import { enqueueFlowMessage } from "@/server/woowa/pg-outbound";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { linkOfferOrders } from "./offer-link";
+import { awaitingReply, markPetaOffered, planProductMaps } from "./product-map";
 
 // ---- Definisi ----
 
@@ -226,7 +228,8 @@ async function persist(tx: Queryable, t: TokenRow, wf: LoadedWorkflow, res: Adva
     [t.id, wf.stepIds.get(tok.stepKey), tok.status, tok.outcome, tok.waitKind, tok.resumeAt, tok.waitKey, tok.recheckCount, tok.enteredAt, terminal ? now : null],
   );
 
-  for (const e of res.effects) await applyEffect(tx, t, snap, e, historyByStep.get(e.stepKey) ?? null, now);
+  const afterSales = isAfterSalesDefinition(wf.definition);
+  for (const e of res.effects) await applyEffect(tx, t, snap, e, historyByStep.get(e.stepKey) ?? null, now, afterSales);
 
   if (terminal) {
     await tx.query(
@@ -238,14 +241,14 @@ async function persist(tx: Queryable, t: TokenRow, wf: LoadedWorkflow, res: Adva
   await appendOutbox(tx, t.store_id, "pipeline", t.pipeline_id);
 }
 
-async function applyEffect(tx: Queryable, t: TokenRow, snap: Snapshot, e: Effect, historyId: string | null, now: Date): Promise<void> {
+async function applyEffect(tx: Queryable, t: TokenRow, snap: Snapshot, e: Effect, historyId: string | null, now: Date, afterSales: boolean): Promise<void> {
   switch (e.type) {
     case "message":
       // Riwayat langkah dicatat oleh visit (result message_recorded). P6: pesan juga diantrekan ke pengendali kirim yang sama
       // dengan broadcast, dalam transaksi yang sama dengan perpindahan token. Transport hanya perekam; tidak ada panggilan keluar.
       await enqueueFlowMessage(tx, {
         storeUuid: t.store_id, tokenId: t.id, stepKey: e.stepKey, contactId: t.contact_id, dealId: t.deal_id, orderId: snap.orderId, intentId: snap.intentId,
-        purpose: e.purpose as OutboundPurpose, templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, mode: "simulation", now,
+        purpose: e.purpose as OutboundPurpose, templateKey: e.template.key, templateVersion: e.template.version, offerProductId: e.offerProductId ?? null, mode: "simulation", now, afterSales, expiresAt: e.expiresAt ?? null,
       });
       return;
     case "task": {
@@ -266,10 +269,10 @@ async function applyEffect(tx: Queryable, t: TokenRow, snap: Snapshot, e: Effect
       }
       return;
     case "stage": {
-      const prev = await maybeOne<{ stage: string }>(tx, "select stage from deals where id = $1 for update", [t.deal_id]);
-      if (!prev || prev.stage === "menang" || prev.stage === "hilang" || prev.stage === e.stage) return;
-      const closing = e.stage === "hilang";
-      await tx.query("update deals set stage = $2, closed_at = $3, loss_reason = $4 where id = $1", [t.deal_id, e.stage, closing ? now : null, closing ? (e.lossReason ?? "Ditutup oleh alur") : null]);
+      const prev = await maybeOne<{ stage: string; kind: string }>(tx, "select stage, kind from deals where id = $1 for update", [t.deal_id]);
+      if (!prev || ["menang", "hilang", "selesai"].includes(prev.stage) || prev.stage === e.stage || !stageAllowed(prev.kind, e.stage)) return;
+      const lost = e.stage === "hilang";
+      await tx.query("update deals set stage = $2, closed_at = $3, loss_reason = $4 where id = $1", [t.deal_id, e.stage, lost || e.stage === "selesai" ? now : null, lost ? (e.lossReason ?? "Ditutup oleh alur") : null]);
       await tx.query(
         "insert into stage_history (store_id, deal_id, flow_history_id, source, previous_stage, next_stage, changed_at, reason) values ($1, $2, $3, 'flow', $4, $5, $6, $7)",
         [t.store_id, t.deal_id, historyId, prev.stage, e.stage, now, e.reason ?? "Diubah oleh alur"],
@@ -313,6 +316,18 @@ export interface ProcessResult {
   status: TokenState["status"] | "skipped";
 }
 
+/**
+ * Balasan WA menghentikan sementara alur after-sales dan alur yang menawarkan produk, sampai tugas "Balas pelanggan" selesai.
+ * Alur berpemicu balasan sendiri tetap jalan.
+ */
+async function replyPaused(tx: Queryable, t: TokenRow, wf: LoadedWorkflow): Promise<boolean> {
+  const trigger = wf.definition.steps.find((s) => s.kind === "trigger");
+  if ((trigger?.config as { event?: string } | undefined)?.event === "message.replied") return false;
+  if (!(await awaitingReply(tx, t.store_id, t.contact_id))) return false;
+  if (isAfterSalesDefinition(wf.definition) || wf.definition.steps.some((s) => s.kind === "offer")) return true;
+  return (await maybeOne(tx, "select 1 as x from deals where id = $1 and kind = 'after_sales'", [t.deal_id])) !== null;
+}
+
 /** Proses satu token: periksa wajib (STOP/bayar/kepemilikan), jatuh tempo, lalu jalankan sampai terhenti. */
 export async function processToken(pool: Pool | PoolClient, tokenId: string, now: Date): Promise<ProcessResult> {
   const run = async (tx: Queryable): Promise<ProcessResult> => {
@@ -321,7 +336,7 @@ export async function processToken(pool: Pool | PoolClient, tokenId: string, now
     const wf = await loadWorkflow(tx, t.workflow_id);
     const snap = await loadSnapshot(tx, t.store_id, t.deal_id, t.contact_id);
     const facts = factsFromSnapshot(snap, now);
-    const paused = t.pipeline_status === "paused";
+    const paused = t.pipeline_status === "paused" || (await replyPaused(tx, t, wf));
     const token = toState(t);
 
     const sw = sweepDecision(wf.graph, token, facts, paused);
@@ -439,6 +454,33 @@ export async function ensureAcquisitionDeal(tx: Queryable, d: DealSeed): Promise
     [d.storeUuid, d.contactId, owner, d.pipelineId, d.intentId ?? null, d.orderId ?? null, stage, o ? toSafeInt(o.invoice_total) : 0, d.now, stage === "menang" ? o!.paid_at : null],
   );
   return created!.id;
+}
+
+/** Kartu after-sales: satu per order asal dan alur, tahap awal "akses aktif" sejak order lunas. Dipakai ulang bila sudah ada. */
+export async function ensureAfterSalesDeal(tx: Queryable, d: { storeUuid: string; contactId: string; pipelineId: string; orderId: string; now: Date }): Promise<string> {
+  const created = await maybeOne<{ id: string; opened_at: Date }>(
+    tx,
+    `insert into deals (store_id, contact_id, owner_id, pipeline_id, kind, origin_order_id, stage, potential, opened_at)
+     select $1, $2, c.owner_id, $3, 'after_sales', o.id, 'akses_aktif', 0, o.paid_at from orders o join contacts c on c.id = $2 where o.id = $4
+     on conflict (origin_order_id, pipeline_id) where kind = 'after_sales' do nothing returning id, opened_at`,
+    [d.storeUuid, d.contactId, d.pipelineId, d.orderId],
+  );
+  if (created) {
+    await tx.query("insert into stage_history (store_id, deal_id, source, previous_stage, next_stage, changed_at, reason) values ($1, $2, 'event', null, 'akses_aktif', $3, 'Akses produk aktif')", [d.storeUuid, created.id, created.opened_at]);
+    await appendOutbox(tx, d.storeUuid, "contact", null);
+    return created.id;
+  }
+  return (await maybeOne<{ id: string }>(tx, "select id from deals where origin_order_id = $1 and pipeline_id = $2 and kind = 'after_sales'", [d.orderId, d.pipelineId]))!.id;
+}
+
+/** Kartu after-sales ditutup (refund, STOP, manual): batalkan sisa langkah dan pesan yang masih antre untuk kartu itu. */
+export async function cancelDealWork(tx: Queryable, storeUuid: string, dealId: string, now: Date): Promise<void> {
+  const list = await rows<TokenRow>(tx, `${TOKEN_SELECT} where ft.store_id = $1 and ft.deal_id = $2 and ft.state in ('active','waiting','held') for update of ft`, [storeUuid, dealId]);
+  for (const t of list) {
+    const wf = await loadWorkflow(tx, t.workflow_id);
+    await persist(tx, t, wf, cancelToken(toState(t), "AFTER_SALES_CLOSED", now), await loadSnapshot(tx, t.store_id, t.deal_id, t.contact_id), now);
+  }
+  await tx.query("update messages set status = 'blocked', block_code = 'AFTER_SALES_CLOSED', hold_code = null, updated_at = $3 where store_id = $1 and context->>'dealId' = $2 and status = 'queued'", [storeUuid, dealId, now]);
 }
 
 /** Sinkronkan tahap menang dengan bukti pembayaran (order hasil punya paid_at). Satu-satunya jalur ke tahap menang. */
@@ -569,6 +611,18 @@ async function candidates(q: Queryable, storeUuid: string, p: ActivePipeline, no
       )
     ).map((r) => ({ key: `contact.created:${r.id}`, contactId: r.id, orderId: null, intentId: null }));
   }
+  if (kind === "message.replied") {
+    return (
+      await rows<{ id: string; contact_id: string }>(
+        q,
+        `select x.id, x.contact_id from contact_replies x
+          where x.store_id = $1 and x.received_at >= $3 and x.received_at <= $4
+            and not exists (select 1 from runs r where r.pipeline_id = $2 and r.trigger_key = 'message.replied:' || x.id::text)
+          order by x.received_at limit 200`,
+        args(),
+      )
+    ).map((r) => ({ key: `message.replied:${r.id}`, contactId: r.contact_id, orderId: null, intentId: null }));
+  }
   return [];
 }
 
@@ -588,6 +642,9 @@ export interface TickStats {
 export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise<TickStats> {
   const stats: TickStats = { started: 0, processed: 0, dealsWon: 0, offersLinked: 0, offersAmbiguous: 0 };
 
+  // Tawaran Peta Produk yang pesannya sudah "terkirim" (perekam) menjadi ditawari sebelum atribusi order hasil.
+  await withTx((tx) => markPetaOffered(tx, storeUuid), pool);
+
   // U07: order tujuan penawaran diklaim peluang lanjutan lebih dulu, sebelum pemicu akuisisi membuat kartu untuk order itu.
   const offer = await withTx((tx) => linkOfferOrders(tx, storeUuid, now), pool);
   stats.offersLinked = offer.linked;
@@ -595,9 +652,11 @@ export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise
 
   for (const p of await activePipelines(pool, storeUuid)) {
     const list = await candidates(pool, storeUuid, p, now);
+    if (!list.length) continue;
+    const afterSales = isAfterSalesDefinition((await loadWorkflow(pool, p.workflow_id)).definition);
     for (const c of list) {
       const startedHere = await withTx(async (tx) => {
-        const dealId = await ensureAcquisitionDeal(tx, { storeUuid, contactId: c.contactId, pipelineId: p.pipeline_id, orderId: c.orderId, intentId: c.intentId, now });
+        const dealId = await dealForRun(tx, { storeUuid, pipelineId: p.pipeline_id, now }, c, afterSales, p.trigger_kind);
         const r = await startRun(tx, { storeUuid, pipelineId: p.pipeline_id, workflowId: p.workflow_id, triggerKey: c.key, contactId: c.contactId, dealId, now, mode: p.mode ?? "simulation" });
         if (r) await appendOutbox(tx, storeUuid, "pipeline", p.pipeline_id);
         return r !== null;
@@ -608,6 +667,9 @@ export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise
 
   await withTx((tx) => linkIntentOrders(tx, storeUuid, now), pool);
   stats.dealsWon = await withTx((tx) => syncDealPayments(tx, storeUuid, now), pool);
+  // Refund/STOP menutup kartu sebelum token sempat berjalan lagi.
+  const onCardLost = (tx: Queryable, dealId: string) => cancelDealWork(tx, storeUuid, dealId, now);
+  await planProductMaps(pool, storeUuid, now, onCardLost);
 
   const due = await rows<{ id: string }>(
     pool,
@@ -618,5 +680,17 @@ export async function runTick(pool: Pool, storeUuid: string, now: Date): Promise
     const r = await processToken(pool, t.id, now);
     if (r.changed) stats.processed++;
   }
+  // Kartu yang baru menjadi kandidat pada putaran ini langsung dinilai tawarannya.
+  await planProductMaps(pool, storeUuid, now, onCardLost);
   return stats;
+}
+
+async function dealForRun(tx: Queryable, s: { storeUuid: string; pipelineId: string; now: Date }, c: Candidate, afterSales: boolean, trigger: string | null): Promise<string> {
+  if (trigger === "message.replied") {
+    const open = await maybeOne<{ id: string }>(tx, "select id from deals where store_id = $1 and contact_id = $2 and closed_at is null order by (kind = 'acquisition'), opened_at desc limit 1", [s.storeUuid, c.contactId]);
+    if (open) return open.id;
+  }
+  const dealId = await ensureAcquisitionDeal(tx, { ...s, contactId: c.contactId, orderId: c.orderId, intentId: c.intentId });
+  // Peluang akuisisi tetap dibuat (data lama utuh); run after-sales berjalan di kartunya sendiri.
+  return afterSales && c.orderId ? ensureAfterSalesDeal(tx, { ...s, contactId: c.contactId, orderId: c.orderId }) : dealId;
 }

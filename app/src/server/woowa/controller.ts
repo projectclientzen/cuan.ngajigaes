@@ -22,7 +22,7 @@ export type DispatchResult =
   | { id: string; result: "sent"; status: MessageStatus }
   | { id: string; result: "unknown" | "failed" | "retry"; code: string };
 
-const metaOf = (m: OutMessage): MessageMeta => ({ source: m.source, purpose: m.purpose, mode: m.mode, attempts: m.attempts, holds: m.holds, expiresAt: m.expiresAt });
+const metaOf = (m: OutMessage): MessageMeta => ({ source: m.source, purpose: m.purpose, mode: m.mode, attempts: m.attempts, holds: m.holds, expiresAt: m.expiresAt, defer: m.context.defer === true });
 const RECHECK_CODES = new Set(["UNKNOWN_STATUS", "PAYMENT_UNVERIFIED"]);
 const MIN = 60_000;
 

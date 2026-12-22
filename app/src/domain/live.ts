@@ -3,7 +3,7 @@
 import type { Permission } from "./permissions";
 
 /** Jenis data pada change_outbox.entity_kind (migrasi 0007). */
-export const LIVE_KINDS = ["order", "payment", "refund", "intent", "contact", "target", "decision", "source", "ad", "product", "pipeline", "resync"] as const;
+export const LIVE_KINDS = ["order", "payment", "refund", "intent", "contact", "target", "decision", "source", "ad", "product", "pipeline", "product_map", "resync"] as const;
 export type LiveKind = (typeof LIVE_KINDS)[number];
 
 export const LIVE_PATH = "/api/v1/events";
@@ -57,6 +57,7 @@ const KIND_PERMISSIONS: Record<LiveKind, readonly Permission[]> = {
   ad: ["ads.read"],
   product: ["orders.read"],
   pipeline: ["orders.read"],
+  product_map: ["maps.summary"],
   resync: ["overview.read"],
 };
 

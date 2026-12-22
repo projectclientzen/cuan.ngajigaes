@@ -100,6 +100,13 @@ const ATURAN: Record<string, Aturan[]> = {
   "GET privacy/retention": [A("settings.read")],
   "PUT privacy/retention": [A("privacy.manage")],
   "POST privacy/retention/run": [A("privacy.manage")],
+  "POST contacts/tags/import": [A("crm.write")],
+  "GET product-maps": [A("maps.summary")],
+  "POST product-maps": [A("maps.edit")],
+  "PUT product-maps/[id]/draft": [A("maps.edit")],
+  "POST product-maps/[id]/activate": [A("maps.activate")],
+  "POST product-maps/[id]/archive": [A("maps.activate")],
+  "POST product-maps/simulate": [A("maps.read")],
   "GET products": [A("products.read")],
   "GET products/[id]": [A("products.read")],
   "PATCH products/[id]": [A("products.write")],
@@ -138,7 +145,7 @@ let pool: Pool;
 let passwords: Record<string, string>;
 const sessions = new Map<string, FakeSession>();
 /** ID nyata milik store-demo. */
-const ids = {} as Record<"contact" | "task" | "deal" | "pipeline" | "broadcast" | "message" | "expense" | "payout" | "recon" | "source" | "cs" | "order", string>;
+const ids = {} as Record<"contact" | "task" | "deal" | "pipeline" | "broadcast" | "message" | "expense" | "payout" | "recon" | "source" | "cs" | "order" | "theme", string>;
 
 const one = async (sql: string, v: unknown[] = []) => (await pool.query<{ id: string }>(sql, v)).rows[0]!.id;
 
@@ -226,6 +233,8 @@ beforeAll(async () => {
   const bc = await call("POST broadcasts", { body: { name: "Broadcast uji", template_key: "promo_produk", link_url: "https://contoh.example/penawaran" } });
   expect(bc.status, await bc.clone().text()).toBeLessThan(300);
   ids.broadcast = await one("select id from broadcasts where store_id = $1 limit 1", [demo]);
+  const th = await call("POST product-maps", { body: { name: "Tema uji otorisasi" } });
+  ids.theme = ((await th.json()) as { id: string }).id;
 }, 120_000);
 
 afterAll(async () => {
@@ -277,6 +286,13 @@ describe("R-10: otorisasi negatif", () => {
 });
 
 /** Keadaan baris toko demo yang menjadi sasaran; harus sama sebelum dan sesudah percobaan dari toko B. */
+/** Impor tag yang menyebut kontak di luar cakupan: dilaporkan tidak cocok, tidak ada tag yang ditulis. */
+async function tidakCocok(): Promise<void> {
+  const res = await call("POST contacts/tags/import", { body: { csv: `kontak,tag\n${ids.contact},uji-impor`, apply: true } });
+  expect(res.status, await res.clone().text()).toBe(200);
+  expect(await res.json()).toMatchObject({ to_add: 0, unmatched_count: 1 });
+}
+
 const sidikJari = async () =>
   JSON.stringify(
     (
@@ -287,8 +303,9 @@ const sidikJari = async () =>
                 (select count(*) from payout_reconciliations where payout_id = $7) as payout, (select status from ad_reconciliations where id = $8) as recon,
                 (select status from ad_sources where id = $9) as source, (select count(*) from contact_tags where contact_id = $10) as tags,
                 (select count(*) from consent_log) as consent, (select count(*) from tasks) as tasks, (select count(*) from message_blocks) as blocks,
-                (select count(*) from data_subject_requests) as requests, (select display_name from contacts where id = $10) as name`,
-        [ids.task, ids.deal, ids.pipeline, ids.broadcast, ids.message, ids.expense, ids.payout, ids.recon, ids.source, ids.contact],
+                (select count(*) from data_subject_requests) as requests, (select display_name from contacts where id = $10) as name,
+                (select row_to_json(h) from product_themes h where id = $11) as theme, (select count(*) from theme_versions where theme_id = $11) as theme_versions`,
+        [ids.task, ids.deal, ids.pipeline, ids.broadcast, ids.message, ids.expense, ids.payout, ids.recon, ids.source, ids.contact, ids.theme],
       )
     ).rows[0],
   );
@@ -323,6 +340,9 @@ describe("R-10: ID milik toko lain (pemilik toko B, semua izin dan MFA segar)", 
       ["POST ads/reconciliations/[id]/review", { id: ids.recon }, { decision: "matched", evidence_ref: "bukti-uji.png" }],
       ["POST ads/imports/[id]/approve", { id: ids.source }],
       ["GET orders/[id]", { id: ids.order }],
+      ["PUT product-maps/[id]/draft", { id: ids.theme }, { name: "diambil alih", description: "", revision: 1, rungs: [] }],
+      ["POST product-maps/[id]/activate", { id: ids.theme }, { revision: 1, reason: "uji otorisasi" }],
+      ["POST product-maps/[id]/archive", { id: ids.theme }, { reason: "uji otorisasi" }],
       ["POST privacy/requests", {}, { contact_id: ids.contact, kind: "erase", reason: "uji otorisasi lintas toko" }],
     ];
     for (const [key, params, body] of kasus) {
@@ -336,6 +356,7 @@ describe("R-10: ID milik toko lain (pemilik toko B, semua izin dan MFA segar)", 
     const sebelum = await sidikJari();
     const bulk = (await (await call("POST tasks/bulk", { body: { ids: [ids.task], assignee_id: null } })).json()) as { changed: number };
     expect(bulk.changed).toBe(0);
+    await tidakCocok();
     const msgs = await call("GET broadcasts/[id]/messages", { params: { id: ids.broadcast } });
     if (msgs.status === 200) expect(((await msgs.json()) as { total: number }).total).toBe(0);
     else expect(msgs.status).toBe(404);
@@ -372,6 +393,7 @@ describe("R-10: akun bercakupan terbatas", () => {
       ["GET orders/[id]", { id: ids.order }],
     ];
     for (const [key, params, body] of kasus) await ditolak(await call(key, { params, body }), key, [404]);
+    await tidakCocok();
     for (const key of ["GET contacts", "GET tasks"]) {
       expect(((await (await call(key)).json()) as { total: number }).total, key).toBe(0);
     }
@@ -380,12 +402,68 @@ describe("R-10: akun bercakupan terbatas", () => {
 
   it("akun terbatas produk: kontak dan alur CRM ditolak, produk di luar cakupan 404", async () => {
     await as("marketing.produk@ngajigaes.test");
-    for (const [key, params] of [["GET contacts", {}], ["GET contacts/[id]", { id: ids.contact }], ["GET tasks", {}], ["GET pipelines", {}], ["GET pipelines/[id]", { id: ids.pipeline }], ["GET pipelines/[id]/monitor", { id: ids.pipeline }]] as const) {
-      await ditolak(await call(key, { params }), key, [403], /^FORBIDDEN$/);
+    for (const [key, params] of [["GET contacts", {}], ["GET contacts/[id]", { id: ids.contact }], ["GET tasks", {}], ["GET pipelines", {}], ["GET pipelines/[id]", { id: ids.pipeline }], ["GET pipelines/[id]/monitor", { id: ids.pipeline }],
+      // R-12: pilihan editor, validasi dan simulasi mengikuti cakupan rute kontak; Peta Produk dicabut dari akun terbatas.
+      ["GET crm/options", {}], ["POST pipelines/[id]/[action]", { id: ids.pipeline, action: "validate" }], ["POST pipelines/[id]/[action]", { id: ids.pipeline, action: "simulate" }],
+      ["GET product-maps", {}], ["POST product-maps/simulate", {}]] as const) {
+      await ditolak(await call(key, { params }), `${key} ${"action" in params ? params.action : ""}`, [403], /^FORBIDDEN$/);
     }
     await ditolak(await call("GET products/[id]", { params: { id: "product-4" } }), "produk di luar cakupan", [404]);
     await ditolak(await call("PATCH products/[id]", { params: { id: "product-4" }, body: { revision: 1, sales_status: "paused" } }), "ubah produk (marketing tanpa products.write)", [403], /^FORBIDDEN$/);
     await ditolak(await call("GET products/unmapped"), "varian belum terpetakan", [403], /^FORBIDDEN$/);
+  });
+});
+
+describe("R-11 regresi: Pantau alur hanya memuat peserta milik PIC", () => {
+  it("PIC tanpa kontak: tanpa nama dan hitungan nol; setelah ditugaskan hanya pesertanya", async () => {
+    await as("owner@ngajigaes.test");
+    const product = await one("select m.product_id as id from product_map m join stores s on s.id = m.store_id where s.code = 'store-demo' limit 1");
+    const made = await call("POST pipelines", { body: { name: "Alur uji PIC", template: "aftersales_ebook", params: { source_product_id: product } } });
+    const { id, workflow_id } = (await made.json()) as { id: string; workflow_id: string };
+    const edge = (await pool.query<{ id: string; from_step_id: string; to_step_id: string; step_key: string; store_id: string }>(
+      "select e.id, e.from_step_id, e.to_step_id, s.step_key, s.store_id from flow_edges e join steps s on s.id = e.to_step_id where e.workflow_id = $1 limit 1", [workflow_id],
+    )).rows[0]!;
+    const run = await one("insert into runs (store_id, pipeline_id, workflow_id, trigger_key) values ($1, $2, $3, 'access.granted:uji-pic') returning id", [edge.store_id, id, workflow_id]);
+    const token = async (key: string, state: string) =>
+      one(
+        `insert into flow_tokens (store_id, run_id, workflow_id, deal_id, contact_id, current_step_id, participant_key, state, outcome, finished_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8::text, case when $8::text = 'done' then 'done' end, case when $8::text = 'done' then now() end) returning id`,
+        [edge.store_id, run, workflow_id, ids.deal, ids.contact, edge.to_step_id, key, state],
+      );
+    const active = await token("a", "active");
+    await token("b", "done");
+    await pool.query("insert into flow_history (store_id, token_id, step_id, edge_id, entered_at, left_at, result) values ($1, $2, $3, $4, now(), now(), 'passed')", [edge.store_id, active, edge.from_step_id, edge.id]);
+
+    type Monitor = { participants: { name: string }[]; steps: Record<string, { running: number; done: number }>; edges: { count: number }[]; outcomes: { count: number }[]; versions: { participants: { running: number; done: number } }[] };
+    const monitor = async () => {
+      const res = await call("GET pipelines/[id]/monitor", { params: { id }, query: `?step=${edge.step_key}` });
+      const text = await res.text();
+      expect(res.status, text).toBe(200);
+      const m = JSON.parse(text) as Monitor;
+      const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+      return {
+        text,
+        angka: [m.participants.length, m.steps[edge.step_key]!.running, m.steps[edge.step_key]!.done, sum(m.edges.map((e) => e.count)), sum(m.outcomes.map((o) => o.count)), m.versions[0]!.participants.running, m.versions[0]!.participants.done],
+      };
+    };
+    const nama = (await pool.query<{ display_name: string }>("select display_name from contacts where id = $1", [ids.contact])).rows[0]!.display_name;
+
+    const pemilik = await monitor();
+    expect(pemilik.angka).toEqual([2, 1, 1, 1, 1, 1, 1]);
+    expect(pemilik.text).toContain(nama);
+
+    await as("pic@ngajigaes.test");
+    const kosong = await monitor();
+    expect(kosong.angka).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(kosong.text).not.toContain(nama);
+    expect(kosong.text).not.toContain(ids.contact);
+
+    await pool.query("update contacts set owner_id = (select id from users where login = 'pic@ngajigaes.test') where id = $1", [ids.contact]);
+    try {
+      expect((await monitor()).angka).toEqual([2, 1, 1, 1, 1, 1, 1]);
+    } finally {
+      await pool.query("update contacts set owner_id = null where id = $1", [ids.contact]);
+    }
   });
 });
 

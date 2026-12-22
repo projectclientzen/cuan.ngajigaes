@@ -3,12 +3,13 @@
 
 import * as demo from "./demo";
 import { z } from "zod";
-import { MANUAL_STAGES } from "@/domain/pipeline/config";
+import { MANUAL_STAGES, stageAllowed } from "@/domain/pipeline/config";
 import { audit } from "@/server/audit";
 import { ctxCan, type AuthContext } from "@/server/auth";
 import { appendOutbox } from "@/server/db/outbox";
 import { maybeOne, rows, toSafeInt, withTx } from "@/server/db/tx";
 import { CrmError, crmNow, db, isUuid, labelName, parseId, requireContactScope, requireStoreUuid } from "./common";
+import { cancelDealWork } from "./runtime";
 
 export const taskListSchema = z.object({
   filter: z.enum(["open", "late", "unassigned", "done", "all"]).default("open"),
@@ -189,21 +190,24 @@ export async function moveDealStage(ctx: AuthContext, rawId: string, input: z.ou
   if (input.stage === "hilang" && !input.loss_reason) throw new CrmError(422, "VALIDATION", "Isi alasan ditutup.");
   const now = await crmNow(storeUuid);
   return withTx(async (tx) => {
-    const d = await maybeOne<{ stage: string; owner_id: string | null }>(
+    const d = await maybeOne<{ stage: string; kind: string; owner_id: string | null }>(
       tx,
-      "select d.stage, c.owner_id from deals d join contacts c on c.id = d.contact_id where d.id = $1 and d.store_id = $2 for update of d",
+      "select d.stage, d.kind, c.owner_id from deals d join contacts c on c.id = d.contact_id where d.id = $1 and d.store_id = $2 for update of d",
       [id, storeUuid],
     );
     if (!d || (assignedOnly && d.owner_id !== ctx.user.id)) throw new CrmError(404, "NOT_FOUND", "Peluang tidak ditemukan.");
     if (d.stage === "menang") throw new CrmError(409, "PAYMENT_PROTECTED", "Peluang sudah menang berdasarkan bukti pembayaran dan tidak dapat dipindahkan.");
     if (d.stage === input.stage) return { stage: d.stage, changed: false };
-    const closing = input.stage === "hilang";
-    await tx.query("update deals set stage = $2, closed_at = $3, loss_reason = $4 where id = $1", [id, input.stage, closing ? now : null, closing ? input.loss_reason : null]);
+    if (!stageAllowed(d.kind, input.stage)) throw new CrmError(422, "STAGE_NOT_ALLOWED", "Tahap ini tidak berlaku untuk jenis peluang tersebut.");
+    const lost = input.stage === "hilang";
+    const closing = lost || input.stage === "selesai";
+    await tx.query("update deals set stage = $2, closed_at = $3, loss_reason = $4 where id = $1", [id, input.stage, closing ? now : null, lost ? input.loss_reason : null]);
     await tx.query(
       "insert into stage_history (store_id, deal_id, actor_id, source, previous_stage, next_stage, changed_at, reason) values ($1, $2, $3, 'manual', $4, $5, $6, $7)",
       [storeUuid, id, ctx.user.id, d.stage, input.stage, now, input.reason],
     );
     await audit(tx, { action: "deal.stage", entity: "deal", entityId: id, storeUuid, actorId: ctx.user.id, reason: input.reason, before: { stage: d.stage }, after: { stage: input.stage } });
+    if (d.kind === "after_sales" && closing) await cancelDealWork(tx, storeUuid, id, now);
     await appendOutbox(tx, storeUuid, "contact", id);
     return { stage: input.stage, changed: true };
   });
