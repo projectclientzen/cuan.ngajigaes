@@ -1,9 +1,10 @@
 // GET /api/v1/events: aliran SSE perubahan data toko sesi (P2-DESAIN 6.4). Tanpa PII; hanya jenis data dan revisi.
 import { RECHECK_MS, HEARTBEAT_MS, parseAfter } from "@/domain/live";
-import { errorJson, requirePermission } from "@/server/auth";
+import { errorJson, requirePermission, tooManyRequests } from "@/server/auth";
 import { getEnv } from "@/server/env";
 import { liveRegistry, liveSource } from "@/server/live";
 import { openLiveStream, type Recheck } from "@/server/live/stream";
+import { sseLimited } from "@/server/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -33,6 +34,9 @@ export async function GET(req: Request): Promise<Response> {
   }
   if (!store) return errorJson(404, "NOT_FOUND", "Toko tidak ditemukan.");
 
+  // Ditolak, bukan mengusir yang tertua: klien yang diusir langsung menyambung lagi dan tab saling mengusir tanpa henti.
+  const wait = await sseLimited(req, ctx, liveRegistry().countUser(ctx.user.id));
+  if (wait) return tooManyRequests(wait, "Terlalu banyak tab dengan pembaruan langsung.");
   const attach = liveRegistry().admit(store, ctx.user.id);
   if (!attach) return liveUnavailable();
 
