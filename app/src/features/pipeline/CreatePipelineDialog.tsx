@@ -32,7 +32,7 @@ export function CreatePipelineDialog({ open, onClose, list }: { open: boolean; o
       if (copy) body.copy_from = source.slice(5);
       else if (source !== "blank") {
         body.template = source;
-        body.params = { assignee_id: assignee, ...(src ? { source_product_id: src } : {}), ...(tgt ? { target_product_id: tgt } : {}) };
+        body.params = { assignee_id: assignee, ...(src ? { source_product_id: src } : {}), ...(tgt && !tpl?.source_only ? { target_product_id: tgt } : {}) };
       } else body.template = "blank";
       const r = await mutate<{ id: string }>("/api/v1/pipelines", "POST", body);
       onClose();
@@ -80,15 +80,17 @@ export function CreatePipelineDialog({ open, onClose, list }: { open: boolean; o
                 ))}
               </select>
             </label>
-            <label className={styles.field}>
-              Produk tujuan
-              <select required value={tgt} onChange={(e) => setTgt(e.target.value)}>
-                <option value="">Pilih produk</option>
-                {opts.data?.products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </label>
+            {tpl.source_only ? null : (
+              <label className={styles.field}>
+                Produk tujuan
+                <select required value={tgt} onChange={(e) => setTgt(e.target.value)}>
+                  <option value="">Pilih produk</option>
+                  {opts.data?.products.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </>
         ) : null}
         {tpl ? (
