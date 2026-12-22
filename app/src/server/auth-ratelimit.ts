@@ -30,20 +30,28 @@ export async function retryAfterSec(q: Queryable, buckets: string[], now: Date):
   return Number(r.rows[0]?.sec ?? 0);
 }
 
-/** Catat satu kegagalan dan kunci bila melewati ambang. Mengembalikan jumlah kegagalan dalam jendela dan waktu kunci (bila ada). */
-export async function recordFailure(q: Queryable, bucket: string, policy: LimitPolicy, now: Date): Promise<{ attempts: number; blockedUntil: Date | null }> {
-  const cutoff = new Date(now.getTime() - policy.windowSec * 1000);
-  const r = await q.query<{ attempts: number }>(
+/**
+ * Inti bersama (login/MFA dan batas API di rate-limit.ts): tambah satu hitungan secara atomik pada jendela tetap.
+ * Jendela baru dimulai bila yang lama habis dan bucket tidak sedang dikunci.
+ */
+export async function countHit(q: Queryable, bucket: string, windowSec: number, now: Date): Promise<{ attempts: number; windowStart: Date }> {
+  const cutoff = new Date(now.getTime() - windowSec * 1000);
+  const r = await q.query<{ attempts: number; window_start: Date }>(
     `insert into auth_attempts (bucket, window_start, attempts) values ($1, $2::timestamptz, 1)
      on conflict (bucket) do update set
        attempts = case when auth_attempts.window_start <= $3::timestamptz and coalesce(auth_attempts.blocked_until, '-infinity') <= $2::timestamptz
                        then 1 else auth_attempts.attempts + 1 end,
        window_start = case when auth_attempts.window_start <= $3::timestamptz and coalesce(auth_attempts.blocked_until, '-infinity') <= $2::timestamptz
                            then $2::timestamptz else auth_attempts.window_start end
-     returning attempts`,
+     returning attempts, window_start`,
     [bucket, now, cutoff],
   );
-  const attempts = r.rows[0]!.attempts;
+  return { attempts: r.rows[0]!.attempts, windowStart: r.rows[0]!.window_start };
+}
+
+/** Catat satu kegagalan dan kunci bila melewati ambang. Mengembalikan jumlah kegagalan dalam jendela dan waktu kunci (bila ada). */
+export async function recordFailure(q: Queryable, bucket: string, policy: LimitPolicy, now: Date): Promise<{ attempts: number; blockedUntil: Date | null }> {
+  const { attempts } = await countHit(q, bucket, policy.windowSec, now);
   if (attempts < policy.threshold) return { attempts, blockedUntil: null };
   const sec = Math.min(policy.baseSec * 2 ** (attempts - policy.threshold), policy.maxSec);
   const blockedUntil = new Date(now.getTime() + sec * 1000);

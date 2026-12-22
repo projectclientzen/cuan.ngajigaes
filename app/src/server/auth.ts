@@ -7,6 +7,7 @@ import { mfaStatus } from "./auth-mfa";
 import { loadAccess, resolveSession, revokeSession, setSessionStore, type AuthOpts } from "./auth-session";
 import { getPool } from "./db/pool";
 import { getEnv } from "./env";
+import { rateLimited } from "./rate-limit";
 import { getSession } from "./session";
 
 export function json(data: unknown, init: ResponseInit = {}): Response {
@@ -19,6 +20,11 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
 export function errorJson(status: number, code: string, message: string, headers?: HeadersInit): Response {
   const body: ApiError = { error: { code, message } };
   return json(body, { status, headers });
+}
+
+export function tooManyRequests(retryAfterSec: number, what = "Terlalu banyak permintaan."): Response {
+  const wait = retryAfterSec > 90 ? `${Math.ceil(retryAfterSec / 60)} menit` : `${retryAfterSec} detik`;
+  return errorJson(429, "RATE_LIMITED", `${what} Coba lagi dalam ${wait}.`, { "Retry-After": String(retryAfterSec) });
 }
 
 export interface AuthUser {
@@ -160,6 +166,9 @@ export async function guardStoreInput(ctx: AuthContext, input: Record<string, un
 
 export async function requireSession(req?: Request, opts: AuthOpts = {}): Promise<Auth> {
   const ctx = await currentContext(opts);
+  // touch=false = pemeriksaan ulang SSE oleh server sendiri, bukan permintaan klien.
+  const wait = req && opts.touch !== false ? await rateLimited(req, ctx) : null;
+  if (wait) return { ok: false, response: tooManyRequests(wait) };
   if (!ctx) return { ok: false, response: errorJson(401, "UNAUTHENTICATED", "Sesi tidak ditemukan atau sudah berakhir.") };
   if (req) {
     const bad = await guardRequestedStore(ctx, req);
