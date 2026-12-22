@@ -267,11 +267,12 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 | Tombol | Produk & tes, "Sinkron dari Scalev" | izin `settings.write` (pemilik, MFA segar), kelas batas impor 10/jam |
 | Harian | worker utama, job `reconcile:catalog.sync` 03.00 WIB | hanya bila `CONNECTORS_ENABLED=true` |
 | Server | `npm run katalog:scalev [-- --toko <kode>] [--terapkan]` | tanpa `--terapkan` hanya menghitung |
+| Baca nyata (staging) | `npm run katalog:scalev -- --sumber=scalev [--toko <kode>]` | semua `APP_MODE`, tidak menulis; butuh `SCALEV_API_KEY` (opsional `SCALEV_STORE_ID`) |
 | Cek akses | `npm run katalog:scalev -- --bentuk` | tanpa database; butuh `APP_MODE=live`, `CONNECTORS_ENABLED=true`, `SCALEV_API_KEY` (opsional `SCALEV_STORE_ID`) |
 
 **Syarat live:** koneksi Scalev toko bermode `live` dengan `secret_ref` (token baca: scope `product:list`, `product:read`), dan ID toko Scalev (`capabilities.store_id`, atau `id_scalev` toko di YAML keputusan).
 
-**Di mode test/staging** (`APP_MODE=test`) sumbernya katalog sintetis, jadi tombol dan `--terapkan` ditolak ("Sinkron katalog butuh konektor Scalev live; di staging pakai dry-run skrip"). Database staging yang berisi data Scalev nyata tidak tercampur produk contoh. Dry-run skrip tetap boleh, tetapi yang dihitung katalog sintetis, bukan data Scalev; untuk membaca Scalev nyata pakai `--bentuk`. Katalog nyata baru bisa diterapkan di `APP_MODE=live`. `NG_KATALOG_FIXTURE=1` hanya untuk tes dan seed; jangan dipasang di server.
+**Di mode test/staging** (`APP_MODE=test`) tombol dan `--terapkan` ditolak ("Penerapan katalog hanya di APP_MODE=live. ..."), jadi produk contoh tidak tercampur dengan data Scalev nyata di database staging. Dry-run tanpa flag menghitung katalog sintetis dan berlabel "SINTETIS, bukan data Scalev". `--sumber=scalev` membaca katalog Scalev nyata lalu menampilkan rencana terhadap database (tambah, ubah, hilang) dan berapa ID varian pada order yang ada di katalog. `NG_KATALOG_FIXTURE=1` hanya untuk tes; jangan dipasang di server.
 
 **Yang diubah sinkron**
 
