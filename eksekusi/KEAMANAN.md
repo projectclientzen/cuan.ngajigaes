@@ -103,6 +103,20 @@ Status R-24, R-27 dan R-28 diperbarui pada `f38072a`: lint, typecheck, unit 795,
 
 Pemutus sudah cukup untuk hal lain: tidak ada kirim ganda (4xx berarti belum diterima, klaim pesan atomik di database), tidak ada putaran panas (pesan ditahan 15 menit). Keadaannya per proses, jadi worker utama dan `worker:woowa` masing-masing bisa mencoba sekali (atau 3 hasil tidak diketahui) sebelum berhenti.
 
+## 3d. Tinjauan "WooWa siap kirim" (Agen V, `agen/woowa-siap-kirim` `f7ddcf0`)
+
+Isi: putusan pesan `unknown`, jam kirim per jenis, saklar kirim nyata per alur, migrasi 1080, tujuh rute baru. Diuji di worktree sesudah digabung dengan main: lint, typecheck, unit 812, integrasi 450 (termasuk 2 probe sementara), build lulus. E2E tidak dijalankan.
+
+Tidak ditemukan: jalur menyalakan kirim nyata tanpa pemilik dengan MFA segar atau di luar live, akses silang toko di rute baru, atau pelonggaran STOP dan larangan kirim 21.00–08.00. Jam 21.00 hanya berlaku untuk template informasi yang isinya tetap di kode.
+
+| ID | Temuan | Tingkat | Status |
+|---|---|---|---|
+| R-29 | Hapus data pelanggan tidak mengosongkan `messages.resolution_note` (bukti dan alasan teks bebas, bisa memuat nama). Teks yang sama masuk `audit_log`, yang tidak bisa dihapus. Terbukti dengan probe. | Sedang | Diteruskan ke Agen AA. |
+| R-30 | Saklar dimatikan saat satu pesan sedang dikirim lalu ditolak sementara: pesan antre lagi bermode `production` dan terkirim. Terbukti dengan probe. | Rendah | Diteruskan ke Agen AA. Henti darurat tetap menghentikannya. |
+| R-31 | Pemilik bisa memasukkan nomor pelanggan sebagai nomor uji; audit hanya mencatat jumlah nomor, bukan nomornya atau tujuan uji. | Rendah | Diteruskan ke Agen AA. |
+
+Diketahui dan dicatat Agen AA: saklar tidak mati saat versi alur diganti, sehingga isi baru tidak diuji ulang (mengaktifkan versi tetap butuh pemilik dengan MFA).
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
@@ -164,7 +178,10 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 
 **WooWa (nyata, lewat `agen/woowa-adaptor`)**
 - [x] R-27 diperbaiki dan diuji (bagian 3c, `f38072a`).
-- [ ] **Pesan `unknown` bisa diselesaikan.** Kini tidak bisa: adaptor nyata tidak dapat mencari pesan (`lookup` selalu galat), sedangkan `recover()` menolak selama ada `unknown`/`sending`. Satu timeout lalu satu henti darurat (manual atau otomatis) mengunci pengiriman sampai database diubah manual. Wajib dibereskan sebelum kirim nyata.
+- [ ] **Pesan `unknown` bisa diselesaikan.** `agen/woowa-siap-kirim` menambah putusan pemilik dan "biarkan tidak pasti" (bagian 3d); centang sesudah digabung dan dicoba sekali di server. Di `f38072a` satu `unknown` ditambah henti darurat mengunci pengiriman.
+- [ ] R-29 diperbaiki sebelum putusan pesan dipakai pada data pelanggan nyata.
+- [ ] Sebelum menyalakan saklar kirim nyata: R-30 diperbaiki, atau saklar dimatikan bersama henti darurat.
+- [ ] Nomor uji internal hanya nomor tim sendiri.
 - [ ] **Respons WooWa nyata untuk kunci salah direkam.** Bila jawabannya 200 berisi teks galat, pemutus kunci tidak bekerja: tiap kiriman jadi `unknown`, hanya jeda 15 menit sesudah 3 beruntun.
 - [ ] `WOOWA_WEBHOOK_STORE` berisi kode toko yang benar (kosong: balasan diabaikan dengan peringatan; salah ketik: diabaikan tanpa peringatan). Kunci kirim WooWa masih global: sebelum toko kedua mengirim, ikat kunci ke toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
