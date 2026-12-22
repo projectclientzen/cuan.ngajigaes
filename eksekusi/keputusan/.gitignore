@@ -1,0 +1,5 @@
+# Berkas keputusan asli tidak masuk git. Hanya contoh dan templat kosong.
+*
+!.gitignore
+!keputusan.contoh.yaml
+!keputusan.kosong.yaml
