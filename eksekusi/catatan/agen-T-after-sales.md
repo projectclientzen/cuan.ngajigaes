@@ -34,13 +34,20 @@ Spesifikasi: [2026-12-22-after-sales-peta-produk.md](../spesifikasi/2026-12-22-a
 |---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | lulus |
 | `npm test` | 742/742 (basis 734) |
-| `npm run db:up && db:reset && db:up && db:migrate && db:seed:test`, lalu `npm run test:integration` | 364/364 (basis 352) |
+| `npm run db:up && db:reset && db:up && db:migrate && db:seed:test`, lalu `npm run test:integration` | 382/382 setelah gabung `main-g5fjx8` 9957b1c (352 basis, +12 after-sales, +17 Agen U, +1 R-11) |
 | e2e demo (`playwright.config.ts`) | 167 lulus, 7 skip (basis 161 + 7) |
 | e2e P4 (`playwright.p4.config.ts`) | 10/10 |
 
 Dua belas uji spesifikasi bagian 9: `tests/integration/peta-produk.test.ts` (PostgreSQL). Klik UI: `tests/e2e/after-sales.spec.ts`. Screenshot: `BUKTI_AFTERSALES=1`, hasil di `bukti/after-sales/`.
 
 Masih simulasi: pesan WA (transport perekam), balasan WA (tombol di detail kontak), data contoh berlabel "(contoh)".
+
+## Perbaikan QC keamanan (temuan Agen U)
+
+- R-11 (T-1): `monitorPipeline` menyaring peserta, hitungan blok, garis, hasil dan versi menurut PIC. Daftar alur dan detail alur masih menampilkan hitungan se-toko (angka saja, tanpa nama).
+- R-12 (T-2): `crm/options`, `validate` dan `simulate` memanggil `requireContactScope`. Simulasi tidak memakai data kontak.
+- Mode demo tidak berubah: tidak punya akun bercakupan terbatas.
+- Tes di `tests/integration/otorisasi-rute.test.ts`: entri izin 7 rute baru, ID tema lintas toko, impor tag di luar cakupan, kasus PIC. Dua tes gagal bila perbaikan dicabut.
 
 ## Menyimpang dari spesifikasi
 
