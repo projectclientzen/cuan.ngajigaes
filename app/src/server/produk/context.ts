@@ -183,5 +183,6 @@ export function buildProductRow(
     contribution,
     owner: nameMap(names, meta.ownerId),
     revision: meta.revision,
+    missing_in_scalev: meta.missingInScalev === true,
   };
 }

@@ -52,6 +52,9 @@ export interface ProductMeta {
   ownerId: string | null;
   revision: number;
   bundle: BundleLineMeta[];
+  /** Dari sinkron katalog Scalev (kosong di demo). */
+  missingInScalev?: boolean;
+  syncedAt?: string | null;
 }
 
 export const productApiId = (index: number): string => `product-${index}`;

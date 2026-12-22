@@ -13,6 +13,7 @@ import type { AuthContext } from "@/server/auth";
 import { appendOutbox } from "@/server/db/outbox";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { getEnv } from "@/server/env";
+import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { CrmError, crmNow, db, isUuid, labelName, parseId, requireContactScope, requireStoreUuid } from "./common";
 import { cancelPipelineTokens, loadDefinition, processToken } from "./runtime";
 
@@ -240,7 +241,7 @@ export async function crmOptions(ctx: AuthContext) {
   requireContactScope(ctx);
   const products = await rows<{ id: string; name: string; sku: string }>(
     db(),
-    "select p.id, p.name, p.sku from products p join product_map m on m.product_id = p.id where m.store_id = $1 order by p.name",
+    `select p.id, ${NAMA_PILIHAN} as name, p.sku from products p join product_map m on m.product_id = p.id where m.store_id = $1 order by p.name`,
     [storeUuid],
   );
   const users = await rows<{ id: string; display_name: string }>(

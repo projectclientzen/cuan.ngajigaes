@@ -112,6 +112,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "PATCH products/[id]": [A("products.write")],
   "POST products/export": [A("export.create")],
   "GET products/unmapped": [A("products.read")],
+  "POST products/sync": [A("settings.write")],
   "POST session": [A("publik")],
   "DELETE session": [A("publik")],
   "POST session/store": [A("sesi")],
@@ -264,12 +265,23 @@ describe("R-10: inventaris rute", () => {
 
 describe("R-10: rute di luar /api/v1", () => {
   // Rute tanpa sesi harus disebut satu per satu; rute publik baru (mis. webhook lain) menggagalkan tes ini sampai ditinjau.
-  it("hanya dua webhook Scalev bertanda tangan", () => {
+  it("hanya webhook Scalev (bertanda tangan) dan WooWa (token di path)", () => {
     const semuaRute = Object.keys(import.meta.glob("../../src/app/**/route.ts"));
     expect(semuaRute.filter((f) => !f.startsWith("../../src/app/api/v1/")).sort()).toEqual([
       "../../src/app/api/webhooks/orderscalev/route.ts",
       "../../src/app/api/webhooks/scalev/[connection]/route.ts",
+      "../../src/app/api/webhooks/woowa/[token]/route.ts",
     ]);
+  });
+
+  // 404 di mode demo diuji di tests/unit/woowa-notifapi.test.ts (mode di-cache per proses, jadi tidak diganti di sini).
+  it("webhook WooWa: token salah 404 walau pemanggil punya sesi pemilik", async () => {
+    await as("owner@ngajigaes.test");
+    process.env.WOOWA_WEBHOOK_TOKEN = "v".repeat(40);
+    const { POST } = await import("@/app/api/webhooks/woowa/[token]/route");
+    const res = await POST(new Request("http://localhost/api/webhooks/woowa/x", { method: "POST", body: "{}" }), { params: Promise.resolve({ token: "w".repeat(40) }) });
+    delete process.env.WOOWA_WEBHOOK_TOKEN;
+    expect(res.status).toBe(404);
   });
 });
 

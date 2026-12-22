@@ -43,9 +43,9 @@ describe("tidak ada permintaan jaringan ke WooWa atau penyedia WhatsApp", () => 
     expect(connectSpy).not.toHaveBeenCalled();
   });
 
-  it("kode transport tidak memuat pemanggil jaringan sama sekali", () => {
+  it("hanya notifapi.ts yang boleh memuat pemanggil jaringan", () => {
     const dir = new URL("../../src/server/woowa/", import.meta.url);
-    for (const f of readdirSync(dir)) {
+    for (const f of readdirSync(dir).filter((n) => n !== "notifapi.ts")) {
       const src = readFileSync(new URL(f, dir), "utf8");
       expect(src, f).not.toMatch(/\bfetch\s*\(/);
       expect(src, f).not.toMatch(/node:https?|node:net|node:tls|\baxios\b|\bundici\b|XMLHttpRequest|WebSocket/);
