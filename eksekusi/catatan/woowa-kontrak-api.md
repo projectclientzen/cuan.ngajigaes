@@ -9,7 +9,7 @@ WooWa punya tiga layanan, semuanya **otomasi WhatsApp tidak resmi** (bukan Whats
 2. Woowa Chrome Extension: mengotomasi web.whatsapp di browser komputer pemilik.
 3. Woowandroid: mengotomasi WhatsApp di ponsel lewat Accessibility Service.
 
-Paket pemilik "WooWa Eco Bulanan" (PRD 11) perlu dipastikan termasuk yang mana. Kemungkinan Woowa Server [perlu verifikasi pemilik].
+Paket pemilik "WooWa Eco Bulanan" (PRD 11). Pemilik (22 Des): "Eco kayanya", tanpa menyebut jenis layanan. Dugaan kuat Woowa Server, karena PRD 11 menyebut Get Key dan Set Webhook di menu My WhatsApp dashboard dan koneksi lewat scan QR (`generate_qr`, `qr_status`). Pastikan saat uji pertama: perangkat tersambung lewat scan QR di dashboard = Woowa Server.
 
 ## 2. Dasar teknis
 
