@@ -1,8 +1,9 @@
 /**
  * Setiap pemanggil menerima hasil eksekusi `fn` yang DIMULAI sesudah ia memanggil (tidak pernah lebih lama), dengan paling
  * banyak satu eksekusi berjalan dan satu menunggu per kunci. Pemanggil yang datang bersamaan berbagi eksekusi menunggu itu.
+ * Eksekusi yang belum selesai sesudah `maxMs` melepas antrean (pool tidak memakai statement_timeout).
  */
-export function freshFlight<T>() {
+export function freshFlight<T>(maxMs = 30_000) {
   const running = new Map<string, Promise<void>>();
   const queued = new Map<string, Promise<T>>();
   /** Eksekusi yang menunggu giliran: belum dimulai, jadi hasilnya pasti segar bagi siapa pun yang ikut sekarang. */
@@ -16,10 +17,16 @@ export function freshFlight<T>() {
       queued.delete(key);
       const out = fn();
       // Gagalnya eksekusi ini milik pemanggilnya saja; antrean berikutnya tetap jalan.
-      const done: Promise<void> = out.then(release, release);
-      function release(): void {
+      const done: Promise<void> = new Promise<void>((free) => {
+        const timer = setTimeout(free, maxMs);
+        const settle = (): void => {
+          clearTimeout(timer);
+          free();
+        };
+        out.then(settle, settle);
+      }).then(() => {
         if (running.get(key) === done) running.delete(key);
-      }
+      });
       running.set(key, done);
       return out;
     };
