@@ -234,3 +234,30 @@ Tidak pernah dihapus oleh retensi: `consent_log` (bukti izin dan cabut), `messag
 **Menjalankan.** Worker mengantre job harian `ops.retention` pukul 20.00 UTC (03.00 WIB), satu per hari walau banyak proses. Idempoten: menjalankan ulang tidak mengubah hasil kedua. Satu putaran pada satu waktu (kunci advisory `ngajigaes:retention`). Dry-run: tombol "Pratinjau" di Pengaturan atau `POST /api/v1/privacy/retention/run {"dry_run": true}`; hanya menghitung dengan WHERE yang sama. Setiap jenis yang menghapus tercatat di `audit_log` (`retention.purge`), detak `retention` dicatat. DELETE pada `audit_log`, `message_events` dan `message_attempts` hanya bisa lewat fungsi SECURITY DEFINER milik peran `ng_purge_owner` (migrasi 0960; bendera `ng.retention_purge` dari 0921 sudah tidak berlaku). Peran login worker harus menjadi anggota `ng_purge_runner` (`GRANT ng_purge_runner TO <peran_worker>`) agar pembersih jalan; peran web tidak perlu dan sebaiknya tidak. Peran aplikasi tidak boleh superuser dan tidak boleh anggota `ng_purge_owner`. UPDATE dan DELETE di luar fungsi itu tetap ditolak. Rincian di [KEAMANAN.md](KEAMANAN.md).
 
 **Koreksi dan hapus data pelanggan.** Dari detail kontak (pemilik saja): alasan wajib (minimal 10 karakter, tanpa data pribadi), MFA segar. Hapus mengosongkan nama, nilai nomor/email, catatan tugas, alasan kalah dan alasan pindah tahap (migrasi 0922), konteks pesan, referensi bayar dan payload event mentah yang memuat ID pelanggan; mencabut izin pemasaran dan membatalkan alur dan pesan antre. Yang tetap: baris order dan semua angka keuangan, riwayat izin, dan blokir nomor opt-out lewat hash. Mengulang permintaan tidak mengubah apa pun. Tercatat di `data_subject_requests` dan `audit_log` (entitas `privacy`) tanpa nilai data pribadi. **Backup lama tetap memuat data sebelum dihapus** sampai backup itu kedaluwarsa; pemulihan dari backup harus mengulang permintaan hapus (daftar di `data_subject_requests`).
+
+## 12. Katalog produk dari Scalev (teruji lokal dengan data sintetis; belum dengan akun nyata)
+
+Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk internal; varian yang sama di toko lain memakai produk yang sama.
+
+**Cara menjalankan**
+
+| Cara | Perintah atau tempat | Catatan |
+|---|---|---|
+| Tombol | Produk & tes, "Sinkron dari Scalev" | izin `settings.write` (pemilik, MFA segar), kelas batas impor 10/jam |
+| Harian | worker utama, job `reconcile:catalog.sync` 03.00 WIB | hanya bila `CONNECTORS_ENABLED=true` |
+| Server | `npm run katalog:scalev [-- --toko <kode>] [--terapkan]` | tanpa `--terapkan` hanya menghitung |
+| Cek akses | `npm run katalog:scalev -- --bentuk` | tanpa database; butuh `APP_MODE=live`, `CONNECTORS_ENABLED=true`, `SCALEV_API_KEY` (opsional `SCALEV_STORE_ID`) |
+
+**Syarat live:** koneksi Scalev toko bermode `live` dengan `secret_ref` (token baca: scope `product:list`, `product:read`), dan ID toko Scalev (`capabilities.store_id`, atau `id_scalev` toko di YAML keputusan).
+
+**Di mode test/staging** sinkron memakai katalog sintetis: tombol atau `--terapkan` menambah produk "(contoh simulasi)" ke database itu. Jangan jalankan terhadap database yang nanti berpindah ke `live`.
+
+**Yang diubah sinkron**
+
+- Produk baru: SKU `SCV-<id varian>`, `readiness=draft`, `sales_status=inactive`. Order lama dengan varian itu dan belum berproduk ikut terhubung.
+- Nama dan harga mengikuti Scalev. Varian tanpa harga: harga lokal tetap.
+- HPP, checklist, atribut, PIC dan status jual tidak disentuh.
+- Varian yang hilang ditandai "Hilang di Scalev" dan tidak ditawarkan di Peta Produk. Tidak ada yang dihapus. Pemetaan manual yang tidak ada di Scalev hanya dihitung "tidak cocok".
+- Katalog kosong, respons tak dikenal atau galat jaringan: tidak ada yang diubah; `sync_runs` mencatat `failed`.
+
+**Dengan impor keputusan (B3.1):** impor mencocokkan lewat ID varian, lalu mengganti SKU `SCV-…` dengan SKU dari YAML, mengaktifkan produk dan memasukkan HPP. Untuk produk hasil Scalev, nama dan harga YAML diabaikan (dicatat di keluaran impor). Urutan sinkron dulu atau impor dulu sama-sama aman.

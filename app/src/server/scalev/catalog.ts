@@ -22,8 +22,8 @@ const MAX_PAGES = 400;
 
 const id = z.union([z.string().min(1), z.number().int()]).transform(String);
 const teks = z.string().nullish();
-const varian = z.object({ id, name: teks, price: z.unknown(), unique_id: teks, sku: teks });
-const produk = z.object({ id, name: z.string().trim().min(1), item_type: teks, label: z.unknown(), labels: z.unknown(), variants: z.array(varian).nullish() });
+const varian = z.object({ id, name: teks, price: z.unknown().optional(), unique_id: teks, sku: teks });
+const produk = z.object({ id, name: z.string().trim().min(1), item_type: teks, label: z.unknown().optional(), labels: z.unknown().optional(), variants: z.array(varian).nullish() });
 type Produk = z.infer<typeof produk>;
 
 type Obj = Record<string, unknown>;
