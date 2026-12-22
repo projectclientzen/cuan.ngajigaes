@@ -33,7 +33,7 @@ Diputuskan diperbaiki (R-16): perubahan kecil di `server/crm/pipelines.ts`.
 
 ## Belum diperiksa
 
-- `agen/woowa-adaptor` (adaptor nyata dan webhook masuk): menunggu permintaan orchestrator.
+- `agen/woowa-adaptor` sesudah `c5ec18a` (termasuk pemutus 4xx dan hasil merge dengan `main`).
 - Infrastruktur VPS dan proksi, perilaku Scalev/Meta/WooWa nyata, rantai pasok di luar `npm audit`.
 
 ## Hasil uji
@@ -49,3 +49,9 @@ Diputuskan diperbaiki (R-16): perubahan kecil di `server/crm/pipelines.ts`.
 | `npm audit --omit=dev` | 0 kerentanan |
 
 E2E memakai konfigurasi Playwright sementara (Chromium `/opt/pw-browsers/chromium`, tanpa trace), tidak di-commit.
+
+## Tinjauan `agen/woowa-adaptor` (`c5ec18a`)
+
+Temuan R-21 (Sedang) sampai R-26 (Rendah) dan yang dinilai cukup: [KEAMANAN.md](../KEAMANAN.md) bagian 3c. Cara: baca diff, jalankan `woowa-notifapi.test.ts` cabang itu (17 lulus) dan dua kiriman webhook sementara di worktree terpisah untuk R-21. Tidak ada berkas Agen W yang diubah.
+
+Saat cabang itu digabung, tes "R-10: rute di luar /api/v1" di `otorisasi-rute.test.ts` akan gagal sampai rute `webhooks/woowa/[token]` ditambahkan ke daftarnya.
