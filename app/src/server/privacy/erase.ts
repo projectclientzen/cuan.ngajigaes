@@ -80,6 +80,10 @@ export async function requestDataChange(ctx: AuthContext, input: ErasureRequest)
     await tx.query("select ng_scrub_stage_history_reason($1, $2)", [storeUuid, id]);
     const msgs = await tx.query("update messages set context = '{}'::jsonb, last_error = null where store_id = $1 and contact_id = $2", [storeUuid, id]);
 
+    // Tag bebas dan jejak balasan WA (ID pesan dari penyedia bisa memuat nomor).
+    await tx.query("delete from contact_tags where contact_id = $1 and store_id = $2", [id, storeUuid]);
+    await tx.query("delete from contact_replies where contact_id = $1 and store_id = $2", [id, storeUuid]);
+
     // 4. Payload event mentah yang memuat ID pelanggan, order atau intent (hanya event yang sudah selesai; yang belum
     //    diproses dibiarkan agar tidak merusak pemrosesan, dan dihitung di ringkasan).
     const extIds = [c.external_id, ...orderExt, ...intentExt].filter((x): x is string => !!x);
