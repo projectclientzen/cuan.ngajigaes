@@ -113,9 +113,11 @@ Tidak ditemukan: jalur menyalakan kirim nyata tanpa pemilik dengan MFA segar ata
 |---|---|---|---|
 | R-29 | Hapus data pelanggan tidak mengosongkan `messages.resolution_note` (bukti dan alasan teks bebas, bisa memuat nama). Teks yang sama masuk `audit_log`, yang tidak bisa dihapus. Terbukti dengan probe. | Sedang | **Diperbaiki** (`19cda47`): catatan dikosongkan saat hapus data; audit hanya mencatat putusan dan `has_evidence`. |
 | R-30 | Saklar dimatikan saat satu pesan sedang dikirim lalu ditolak sementara: pesan antre lagi bermode `production` dan terkirim. Terbukti dengan probe. | Rendah | **Diperbaiki** (`19cda47`): saklar diperiksa lagi saat klaim kirim; pesan kembali ke simulasi. |
-| R-31 | Pemilik bisa memasukkan nomor pelanggan sebagai nomor uji; audit hanya mencatat jumlah nomor, bukan nomornya atau tujuan uji. | Rendah | **Diperbaiki sebagian** (`19cda47`): audit mencatat nomor uji dan tujuan uji (tersamar + 8 karakter HMAC). Nomor pelanggan tidak ditolak otomatis (diterima orchestrator: nomor tim bisa juga tercatat sebagai kontak). |
+| R-31 | Pemilik bisa memasukkan nomor pelanggan sebagai nomor uji; audit hanya mencatat jumlah nomor, bukan nomornya atau tujuan uji. | Rendah | **Diperbaiki** (`6f2a4e6`): nomor yang tercatat sebagai kontak di toko mana pun ditolak saat disimpan dan diuji; audit mencatat nomor uji dan tujuan (tersamar + 8 karakter HMAC). Nomor tim yang pernah memesan ikut ditolak. |
 
 Cek ulang `c0b236b` (sudah memuat main): lint, typecheck, unit 812, integrasi 453, build lulus; probe R-30 dari tinjauan pertama kini berakhir `simulation` dengan satu kali kirim. E2E tidak dijalankan.
+
+`6f2a4e6` (perbaikan R-31): lint, typecheck, unit 812, integrasi 454, build lulus. Pesan yang sedang `sending` saat saklar dimatikan tetap bisa keluar.
 
 Diketahui dan dicatat Agen AA: saklar tidak mati saat versi alur diganti, sehingga isi baru tidak diuji ulang (mengaktifkan versi tetap butuh pemilik dengan MFA).
 
@@ -183,7 +185,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] **Pesan `unknown` bisa diselesaikan.** Putusan pemilik dan "biarkan tidak pasti" tersedia sejak `c0b236b` (bagian 3d); centang sesudah dicoba sekali di server.
 - [x] R-29 diperbaiki: hapus data mengosongkan catatan putusan (`c0b236b`).
 - [x] R-30 diperbaiki: saklar yang dimatikan juga berlaku untuk pesan yang antre ulang (`c0b236b`).
-- [ ] Nomor uji internal hanya nomor tim sendiri (R-31: tidak ditegakkan kode; periksa audit `woowa.policy` sesudah daftar diubah).
+- [ ] Nomor uji internal disiapkan: nomor tim yang tidak ada di daftar kontak (kontak ditolak sejak `6f2a4e6`).
 - [ ] **Respons WooWa nyata untuk kunci salah direkam.** Bila jawabannya 200 berisi teks galat, pemutus kunci tidak bekerja: tiap kiriman jadi `unknown`, hanya jeda 15 menit sesudah 3 beruntun.
 - [ ] `WOOWA_WEBHOOK_STORE` berisi kode toko yang benar (kosong: balasan diabaikan dengan peringatan; salah ketik: diabaikan tanpa peringatan). Kunci kirim WooWa masih global: sebelum toko kedua mengirim, ikat kunci ke toko (R-24).
 - [ ] Payload webhook nyata dari nomor internal: field pengirim benar (bukan nomor perangkat), format JSON, `id`/`msg_id` berbeda tiap pesan, pesan keluar sendiri bertanda `from_me`.
