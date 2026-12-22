@@ -420,6 +420,7 @@ export class PgWoowaStore implements WoowaStore {
   private async claim(c: Queryable, id: string, now: Date): Promise<ClaimedSend | null> {
     const row = await maybeOne<MsgRow>(c, "select * from messages where id = $1 and store_id = $2 and status = 'queued' for update", [id, this.storeId]);
     if (!row) return null;
+    if (row.mode === "production" && (await this.revertIfSwitchedOff(c, id, now))) return null;
     const m = toMsg(row);
     const tpl = findWoowaTemplate(m.templateKey, m.templateVersion);
     const b = m.broadcastId ? await this.getBroadcastOn(c, m.broadcastId) : null;
@@ -432,6 +433,20 @@ export class PgWoowaStore implements WoowaStore {
     await c.query("update messages set status = 'sending', attempts = $2, claimed_at = $3, hold_code = null, updated_at = $3 where id = $1", [id, attempt, now]);
     await c.query("insert into message_attempts (message_id, n, outcome, at) values ($1, $2, 'requested', $3)", [id, attempt, now]);
     return { attempt, to: e164, text: renderMessage(tpl, bindings).text, template: { key: m.templateKey, version: m.templateVersion }, idempotencyKey: m.dedupKey };
+  }
+
+  /** Pesan yang antre lagi (gagal sementara) sesudah saklar alurnya dimatikan kembali ke simulasi, tidak dikirim. */
+  private async revertIfSwitchedOff(q: Queryable, id: string, now: Date): Promise<boolean> {
+    const r = await q.query(
+      `update messages m set mode = 'simulation', updated_at = $3 where m.id = $2 and m.store_id = $1 and exists (
+         select 1 from woowa_live_switch w where w.store_id = $1 and not w.enabled and w.flow_key = case m.source
+           when 'postpurchase' then 'postpurchase'
+           when 'flow' then (select 'pipeline:' || r.pipeline_id from flow_tokens t join runs r on r.id = t.run_id where t.id::text = m.source_ref)
+           when 'peta' then (select 'theme:' || v.theme_id from offer_queue o join theme_rungs g on g.id = o.rung_id join theme_versions v on v.id = g.version_id where o.id::text = m.source_ref)
+         end)`,
+      [this.storeId, id, now],
+    );
+    return (r.rowCount ?? 0) > 0;
   }
 
   private async attempt(q: Queryable, id: string, outcome: string, code: string | null, now: Date): Promise<void> {

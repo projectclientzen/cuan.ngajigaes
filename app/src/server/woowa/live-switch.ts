@@ -15,6 +15,7 @@ import { autoStop } from "./controller";
 import { phoneDestKey } from "./identity";
 import { woowaSendUnlocked } from "./locked";
 import { PgWoowaStore } from "./pg";
+import { auditNumber } from "./settings";
 import { WoowaLockedError, type SendResult, type WoowaTransport } from "./transport";
 
 type GateEnv = Pick<Env, "mode" | "woowaSendEnabled" | "connectorsEnabled">;
@@ -117,7 +118,7 @@ export async function testSend(d: SwitchDeps, actorId: string, input: z.output<t
     "insert into woowa_flow_tests (store_id, flow_key, template_key, dest_masked, ok, code, provider_ref, tested_by, at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     [d.storeUuid, input.flow_key, tpl.key, maskPhone(e164), ok, code, res.kind === "accepted" ? res.providerRef : null, actorId, d.now],
   );
-  await audit(d.pool, { action: "woowa.flow_test", entity: "flow", entityId: input.flow_key, storeUuid: d.storeUuid, actorId, after: { ok, code, template_key: tpl.key } });
+  await audit(d.pool, { action: "woowa.flow_test", entity: "flow", entityId: input.flow_key, storeUuid: d.storeUuid, actorId, after: { ok, code, template_key: tpl.key, destination: auditNumber(e164) } });
   return { ok, code, template_key: tpl.key };
 }
 

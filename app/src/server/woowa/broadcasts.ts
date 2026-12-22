@@ -277,7 +277,8 @@ export async function resolveMessage(svc: Svc, actor: Actor, id: string, input: 
   if (!(await svc.store.resolveUncertain(id, input.outcome, { note, by: actor.id }, staleBefore(now), now))) {
     throw new CrmError(409, "NOT_UNCERTAIN", "Pesan ini tidak sedang menunggu putusan (sudah punya hasil, atau masih sedang dikirim).");
   }
-  await svc.store.audit("woowa.resolve_unknown", id, actor.id, { outcome: input.outcome, evidence: evidence || null, reason, previous: m.status }, now);
+  // Bukti dan alasan bisa memuat nama pelanggan: disimpan di pesan (ikut terhapus), bukan di audit yang tidak bisa dihapus.
+  await svc.store.audit("woowa.resolve_unknown", id, actor.id, { outcome: input.outcome, has_evidence: evidence !== "", previous: m.status }, now);
   await syncBroadcast(svc.store, m.broadcastId);
   return { id, status: input.outcome === "sent" ? ("accepted" as const) : ("failed" as const) };
 }

@@ -73,7 +73,7 @@ function RulesForm({ data, canWrite, onSaved }: { data: PolicyDto; canWrite: boo
           </select>
         </label>
         <label className={styles.field} htmlFor={`${id}-n`}>
-          Nomor uji internal
+          Nomor uji internal (hanya nomor tim sendiri)
           <textarea id={`${id}-n`} value={numbers} disabled={!canWrite} onChange={(e) => setNumbers(e.target.value)} placeholder="Satu nomor per baris" />
           <span className={styles.hint}>{data.internal_numbers.length ? `Tercatat: ${data.internal_numbers.join(", ")}. Isi untuk mengganti seluruh daftar.` : "Belum ada nomor tercatat."}</span>
         </label>

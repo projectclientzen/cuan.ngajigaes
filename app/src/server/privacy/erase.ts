@@ -78,7 +78,7 @@ export async function requestDataChange(ctx: AuthContext, input: ErasureRequest)
     await tx.query("update deals set loss_reason = case when stage = 'hilang' then 'data dihapus' else null end where store_id = $1 and contact_id = $2 and loss_reason is not null", [storeUuid, id]);
     // Hanya fungsi pembersih (migrasi 0960) yang boleh mengosongkan stage_history.reason; tidak ada bendera sesi.
     await tx.query("select ng_scrub_stage_history_reason($1, $2)", [storeUuid, id]);
-    const msgs = await tx.query("update messages set context = '{}'::jsonb, last_error = null where store_id = $1 and contact_id = $2", [storeUuid, id]);
+    const msgs = await tx.query("update messages set context = '{}'::jsonb, last_error = null, resolution_note = null where store_id = $1 and contact_id = $2", [storeUuid, id]);
 
     // Tag bebas dan jejak balasan WA (ID pesan dari penyedia bisa memuat nomor).
     await tx.query("delete from contact_tags where contact_id = $1 and store_id = $2", [id, storeUuid]);

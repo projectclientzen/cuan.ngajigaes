@@ -10,6 +10,7 @@ import type { AuthContext } from "@/server/auth";
 import { isRestricted, UNRESTRICTED } from "@/server/auth-grants";
 import { CrmError } from "@/server/crm/common";
 import { activatePipeline, createPipeline } from "@/server/crm/pipelines";
+import { requestDataChange } from "@/server/privacy/erase";
 import { activateMap, createTheme, listMaps, saveMapDraft } from "@/server/crm/product-map";
 import { runTick } from "@/server/crm/runtime";
 import { closePool } from "@/server/db/pool";
@@ -249,6 +250,29 @@ describe("B9 saklar kirim nyata", () => {
     expect(await realSendMode(pool, store, flow(), LIVE)).toBe("simulation");
   });
 
+  it("R-30: saklar dimatikan saat pesan sedang dikirim lalu ditolak sementara: tidak dikirim lagi sebagai nyata", async () => {
+    await testSend(deps(), ownerId, { flow_key: "postpurchase", number: INTERNAL });
+    await setSwitch(deps(), ownerId, { flow_key: "postpurchase", on: true });
+    gate.force = true;
+    const c = await contact();
+    const order = await paidOrder(c, at(15, "10:00"));
+    await enqueuePostpurchase(pool, store, order, at(15, "10:00"));
+    const s = woowa(at(15, "10:00"));
+    const m = await q1<{ id: string; dest_key: string }>("select id, dest_key from messages where dedup_key = $1", [`postpurchase:${order}`]);
+    await s.withDestination(m.dest_key, (d) => d.claimSending(m.id, at(15, "10:00")));
+    await setSwitch(deps(), ownerId, { flow_key: "postpurchase", on: false });
+    await s.markRetry(m.id, at(15, "10:00"), "TEMPORARY", at(15, "10:00"));
+    expect(await s.withDestination(m.dest_key, (d) => d.claimSending(m.id, at(15, "10:01")))).toBeNull();
+    expect(await q1("select status, mode from messages where id = $1", [m.id])).toEqual({ status: "queued", mode: "simulation" });
+  });
+
+  it("R-31: audit mencatat nomor uji dan tujuan uji, tersamarkan", async () => {
+    const logged = await rowsOf<{ action: string; after_redacted: Record<string, unknown> }>("select action, after_redacted from audit_log where action in ('woowa.policy', 'woowa.flow_test')");
+    expect(logged.find((r) => r.action === "woowa.flow_test")!.after_redacted.destination).toMatch(/^\+62 812-\*{4}-0001#[0-9a-f]{8}$/);
+    expect(JSON.stringify(logged)).toMatch(/"test_numbers":\["\+62 812-\*{4}-0001#/);
+    expect(JSON.stringify(logged)).not.toContain("81299900001");
+  });
+
   it("mode nyata tidak pernah memakai tautan contoh: pesan bertautan diblokir", async () => {
     gate.force = false;
     await testSend(deps(), ownerId, { flow_key: `theme:${themeId}`, number: INTERNAL });
@@ -293,6 +317,17 @@ describe("pesan unknown di PostgreSQL", () => {
     expect(calls).not.toContain("async_send_message");
   });
 
+  it("R-29: bukti dan alasan tidak masuk audit dan hilang saat data pelanggan dihapus", async () => {
+    const id = await unknown("aa-hapus", null);
+    await api.resolve(owner, id, { outcome: "sent", evidence: "dibalas Bu Contoh Rahasia", reason: "Bu Contoh Rahasia sudah membalas" });
+    const note = () => q1<{ resolution_note: string | null; contact_id: string }>("select resolution_note, contact_id from messages where id = $1", [id]);
+    const before = await note();
+    expect(before.resolution_note).toContain("Contoh Rahasia");
+    expect(JSON.stringify(await rowsOf("select after_redacted, reason from audit_log where entity_id = $1", [id]))).not.toContain("Rahasia");
+    await requestDataChange(owner, { kind: "erase", contact_id: before.contact_id, reason: "permintaan hapus" } as never);
+    expect((await note()).resolution_note).toBeNull();
+  });
+
   it("putusan pemilik dan 'biarkan tidak pasti' tersimpan; daftar tersamarkan; recover lanjut", async () => {
     const sent = await unknown("aa-sent", null);
     const notSent = await unknown("aa-not", null);
@@ -312,6 +347,6 @@ describe("pesan unknown di PostgreSQL", () => {
     expect((await api.recoverSending(owner, { ...base, confirm_sent: false, accept_unknown: true })).left_unknown).toBeGreaterThanOrEqual(1);
     expect(await row(left)).toMatchObject({ status: "unknown", resolution: "left_unknown" });
     expect((await api.unresolved(owner)).items.find((i) => i.id === left)).toMatchObject({ left: true, can_resolve: true });
-    expect((await q1<{ n: string }>("select count(*)::text as n from audit_log where action = 'woowa.resolve_unknown'")).n).toBe("2");
+    expect((await q1<{ n: string }>("select count(*)::text as n from audit_log where action = 'woowa.resolve_unknown'")).n).toBe("3");
   });
 });

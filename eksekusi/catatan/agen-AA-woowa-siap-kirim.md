@@ -12,7 +12,7 @@ Langkah mengaktifkan: `eksekusi/OPERASI.md` §12.
 
 ### 1. Pesan `unknown`
 - Respons kirim yang meragukan tetapi menyebut `msg_id`: disimpan, `status_msg_id`/`report_json` bisa menyelesaikannya. Hanya bukti sampai/dibaca.
-- Putusan manual: izin `broadcasts.approve` (pemilik + MFA segar), tanpa izin baru karena cakupannya sama. "Terkirim" wajib bukti; alasan wajib; nomor di teks bebas disamarkan; audit `woowa.resolve_unknown`. `sending` yang berumur lebih dari 10 menit juga bisa diputuskan.
+- Putusan manual: izin `broadcasts.approve` (pemilik + MFA segar), tanpa izin baru karena cakupannya sama. "Terkirim" wajib bukti; alasan wajib; nomor di teks bebas disamarkan; audit `woowa.resolve_unknown` (hasil, status sebelumnya, ada bukti atau tidak; teks bukti dan alasan disimpan di pesan, lihat R-29). `sending` yang berumur lebih dari 10 menit juga bisa diputuskan.
 - Pemulihan: `accept_unknown` (eksplisit) menandai `left_unknown`. Status tetap `unknown`, tidak dihitung lagi, tidak diperiksa otomatis, tidak dikirim ulang. `sending` yang masih baru tetap menolak (`STILL_SENDING`).
 
 ### 2. B7 jam kirim
@@ -35,11 +35,19 @@ Langkah mengaktifkan: `eksekusi/OPERASI.md` §12.
 - Broadcast dengan pesan `left_unknown` tetap berstatus berjalan.
 - Web dan worker harus sama-sama memuat env WooWa; bila tidak, proses tanpa flag membuat pesan `simulation`.
 
+## Tindak lanjut tinjauan Agen V (KEAMANAN bagian 3d)
+
+- **R-29:** hapus data pelanggan kini mengosongkan `messages.resolution_note`. Audit tidak lagi menyimpan teks bukti dan alasan. Akibatnya alasan hanya ada di baris pesan (bersama `resolved_by`, `resolved_at`) dan ikut hilang saat data dihapus atau pesan dibersihkan retensi.
+- **R-30:** saat pesan diklaim untuk dikirim, pesan `production` yang saklar alurnya sudah dimatikan dikembalikan ke `simulation`. Satu pesan yang sedang dalam pengiriman saat saklar dimatikan tetap bisa keluar.
+- **R-31:** audit `woowa.policy` mencatat nomor uji lama dan baru, `woowa.flow_test` mencatat tujuan. Bentuknya tersamarkan ditambah 8 karakter kunci HMAC. Nomor pelanggan tidak ditolak otomatis; aturan "hanya nomor tim" tertulis di layar.
+
+`KEAMANAN.md` tidak diubah (bukan berkas saya).
+
 ## Berkas
 
 - Migrasi `1080_woowa_siap_kirim.sql`.
 - Baru: `server/woowa/{live-switch,settings}.ts`; rute `api/v1/woowa/{unresolved,policy,live,live/test,messages/[id]/resolve}`; UI `pengaturan/WoowaPanel.tsx`, `features/woowa/{UnresolvedPanel,RealSendBadge}.tsx`.
-- Diubah: domain `woowa/{dispatch,types}.ts`; `server/woowa/*`; `server/crm/{runtime,product-map}.ts`; halaman Broadcast, Pipeline, Peta Produk, Pengaturan.
+- Diubah: domain `woowa/{dispatch,types}.ts`; `server/woowa/*`; `server/crm/{runtime,product-map}.ts`; `server/privacy/erase.ts`; halaman Broadcast, Pipeline, Peta Produk, Pengaturan.
 - Peta Produk (area Agen X): hanya satu lencana di `MapView.tsx` dan mode pesan di `server/crm/product-map.ts`. Periksa konflik saat digabung.
 
 ## Tes

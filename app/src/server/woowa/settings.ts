@@ -5,6 +5,7 @@ import { DEFAULT_LIMITS, QUIET } from "@/domain/woowa/dispatch";
 import { maskPhone, normalizePhoneId } from "@/domain/woowa/phone";
 import { CrmError } from "@/server/crm/common";
 import type { Actor, Svc } from "./broadcasts";
+import { phoneDestKey } from "./identity";
 import type { StorePolicy } from "./model";
 
 export const policySchema = z.object({
@@ -18,6 +19,9 @@ export const policySchema = z.object({
   /** Kosong = daftar tidak diubah (layar hanya menerima nomor tersamarkan). */
   internal_numbers: z.array(z.string().max(30)).max(20).optional(),
 });
+
+/** Jejak audit satu nomor: tersamarkan, ditambah potongan kunci HMAC agar bisa dicocokkan dengan kontak bila perlu. */
+export const auditNumber = (e164: string): string => `${maskPhone(e164)}#${phoneDestKey(e164).slice(0, 8)}`;
 
 export function policyDto(p: StorePolicy) {
   return {
@@ -40,6 +44,6 @@ export async function savePolicy(svc: Svc, actor: Actor, input: z.output<typeof 
   const next: StorePolicy = { service: { endHour: input.service.end_hour, skipDailyLimit: input.service.skip_daily_limit, maxRemindersPerEvent: input.service.max_reminders_per_event }, internalNumbers };
   const now = svc.store.now();
   await svc.store.setPolicy(next, actor.id, now);
-  await svc.store.audit("woowa.policy", null, actor.id, { before: cur.service, after: next.service, internal_numbers: next.internalNumbers.length }, now);
+  await svc.store.audit("woowa.policy", null, actor.id, { before: cur.service, after: next.service, test_numbers_before: cur.internalNumbers.map(auditNumber), test_numbers: next.internalNumbers.map(auditNumber) }, now);
   return policyDto(next);
 }
