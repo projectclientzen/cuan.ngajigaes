@@ -177,3 +177,12 @@ MZ: VPS Contabo milik sendiri (yang dipakai Hermes) boleh langsung dipakai untuk
 | B1.3b | Setuju gross profit dari omzet lunas Scalev − belanja Meta. Minta omzet iklan dan organik dipisah lewat UTM supaya gross profit iklan valid | Agen AD: ingest UTM order Scalev ke model atribusi yang ada (attr-1), rincian omzet iklan/organik/tidak diketahui, gross profit iklan, ROAS iklan (UTM) di samping ROAS Meta (atribusi). KPI gross profit utama tetap total |
 | B5.1 (ubah) | Telegram jarang dipakai. Tanpa kanal alarm luar dulu; MZ cek dashboard harian lewat HP (PWA) | Agen AE: Telegram dibatalkan (tetap terkunci), diganti PWA + banner alarm kritis di semua halaman. Akibat: alarm kritis (webhook mati, backup gagal) baru terlihat saat MZ membuka aplikasi, paling lambat sekitar 24 jam |
 | B2.3 (tegas) | Kode pemulihan MFA dipegang MZ sendiri, tanpa cadangan | Reset MFA darurat dari shell server tetap dibuat sebagai jalan terakhir |
+
+### Keputusan MZ 23 Des 2026: pengukuran 3 lapis (menggantikan B1.3b UTM)
+
+MZ memilih pendekatan tanpa UTM:
+1. **Ringkasan (uang nyata):** omzet lunas Scalev (`gross_revenue`, tidak dipotong fee), belanja Meta, ROAS total = omzet ÷ belanja, gross profit = omzet − belanja.
+2. **Menu Iklan (optimasi):** purchase value Meta, ROAS Meta, CPA, estimasi profit menurut Meta, per campaign/ad.
+3. **Menu "Di luar iklan":** omzet Scalev − purchase value Meta per hari = sisa omzet organik dan lainnya. Nilai negatif ditampilkan sebagai peringatan "Meta mengklaim lebih dari uang masuk".
+
+UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixel Scalev apakah event Purchase terkirim saat order dibuat atau saat lunas. Dikerjakan Agen AD.
