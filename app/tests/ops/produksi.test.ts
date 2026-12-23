@@ -33,6 +33,7 @@ beforeEach(() => {
   status) cat "${dir}/kotor" 2>/dev/null;;
   fetch) ;;
   rev-parse) case "$*" in *bbbbbbb*) echo ${BARU};; *--verify*) exit 1;; *--short*) cut -c1-7 "${dir}/head";; *) cat "${dir}/head";; esac;;
+  cat-file) [ ! -e "${dir}/tanpa-berkas-batas" ];;
   checkout) echo "\${@: -1}" > "${dir}/head";;
 esac`,
   );
@@ -40,9 +41,11 @@ esac`,
     "docker",
     `a="$*"
 case "$a" in
+  "ps -aq "*) [ -e "${dir}/batas" ] && echo abc123; true;;
+  *"printenv HTTPS_PROXY"*) [ -e "${dir}/orphan" ] || echo http://proksi-keluar:3128;;
   *"--entrypoint /srv/deploy-scripts/backup-offsite.sh"*) [ -e "${dir}/backup-gagal" ] && exit 1; echo "x backup-offsite: selesai 1 dtk";;
   *db:migrate*) echo "[x] 0001_a.sql"; grep -q ${BARU} "${dir}/head" && echo "[x] 0002_b.sql"; true;;
-  *"--entrypoint sh backup"*) echo "rahasia 0"; echo "umur 3";;
+  *"--entrypoint sh backup"*) b="\${a#*printenv }"; echo "rahasia $(cd "${dir}" && env -i $(cat bocor 2>/dev/null) printenv \${b%%|*} | grep -c .)"; echo "umur 3";;
   *" ps -a "*) echo "app=running(0)";;
   *pg_roles*) printf 'ngajigaes_app|f\\nngajigaes_worker|%s\\n' "$([ -e "${dir}/super" ] && echo t || echo f)";;
   *pg_stat_activity*) printf 'ngajigaes_app|1\\nngajigaes_worker|3\\n';;
@@ -99,6 +102,17 @@ describe("rilis-produksi.sh", () => {
     expect(panggilan()).toMatch(/-f docker-compose\.egress\.yml --profile ops up -d\n/);
   });
 
+  it("batas-egress terpasang: berkasnya menggantikan egress.yml, juga saat mundur", () => {
+    env("true");
+    writeFileSync(join(dir, "batas"), "");
+    writeFileSync(join(dir, "sakit"), "");
+    expect(jalankan("rilis-produksi.sh", [BARU.slice(0, 7)]).status).toBe(1);
+    const log = panggilan();
+    expect(log).toMatch(/-f docker-compose\.batas-egress\.yml --profile ops up -d\n/);
+    expect(log).toMatch(/batas-egress\.yml --profile ops up -d --no-deps proksi-keluar app worker worker-crm worker-woowa/);
+    expect(log).not.toContain("docker-compose.egress.yml");
+  });
+
   it("health gagal: mundur otomatis ke hash sebelumnya", () => {
     writeFileSync(join(dir, "sakit"), "");
     const r = jalankan("rilis-produksi.sh", [BARU.slice(0, 7)]);
@@ -118,6 +132,7 @@ describe("rilis-produksi.sh", () => {
     ["bukan hash", () => undefined, "main", /bukan hash/],
     ["daftar situs tak ada", () => rmSync(join(dir, "cek5.list")), BARU.slice(0, 7), /daftar 5 situs tidak ada/],
     ["backup gagal", () => writeFileSync(join(dir, "backup-gagal"), ""), BARU.slice(0, 7), /backup gagal/],
+    ["batas-egress terpasang, hash tanpa berkasnya", () => { writeFileSync(join(dir, "batas"), ""); writeFileSync(join(dir, "tanpa-berkas-batas"), ""); }, BARU.slice(0, 7), /tidak memuat berkasnya/],
   ])("menolak tanpa mengubah apa pun: %s", (_n, siapkan, hash, pesan) => {
     siapkan();
     const r = jalankan("rilis-produksi.sh", [hash]);
@@ -140,6 +155,25 @@ describe("cek-produksi.sh", () => {
     expect(r.stdout).toContain("2026-12-23 09:00 WIB");
     expect(r.stdout).not.toContain(RAHASIA);
     expect(panggilan()).not.toMatch(/ up | build|git checkout|docker tag| stop | rm /);
+  });
+
+  it.each(["SESSION_SECRET", "MFA_ENCRYPTION_KEY", "IDENTITY_KEY", "META_ACCESS_TOKEN"])("butir 12: %s di kontainer backup = GAGAL", (nama) => {
+    writeFileSync(join(dir, "bocor"), `${nama}=x`);
+    const r = jalankan("cek-produksi.sh");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/butir 12.*: 1 GAGAL/);
+  });
+
+  it("status egress: tidak terpasang, terpasang, dan proksi tertinggal tanpa dipakai", () => {
+    expect(jalankan("cek-produksi.sh").stdout).toContain("egress: batas-egress tidak terpasang");
+    writeFileSync(join(dir, "batas"), "");
+    const ok = jalankan("cek-produksi.sh");
+    expect(ok.stdout).toContain("egress: batas-egress terpasang, worker lewat proksi LULUS");
+    expect(baris(ok.stdout).length).toBeLessThanOrEqual(25);
+    writeFileSync(join(dir, "orphan"), "");
+    const r = jalankan("cek-produksi.sh");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("worker lewat proksi GAGAL");
   });
 
   it("worker superuser: butir 17 GAGAL, keluar 1", () => {
