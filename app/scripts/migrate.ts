@@ -4,7 +4,8 @@ import { assertSafeDatabaseUrl, redactUrl, resolveDatabaseUrl } from "../src/ser
 import { loadMigrations, migrate } from "./lib/migrate";
 
 async function main() {
-  const url = resolveDatabaseUrl();
+  // Peran pemilik skema bila dipisah (R-01); lokal dan test cukup DATABASE_URL.
+  const url = process.env.MIGRATE_DATABASE_URL?.trim() || resolveDatabaseUrl();
   if (!url) throw new Error("DATABASE_URL belum diatur. Jalankan `npm run db:up` dulu.");
   assertSafeDatabaseUrl(url);
   if (process.argv.includes("--status")) {

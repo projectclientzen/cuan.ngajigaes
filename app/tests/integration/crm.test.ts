@@ -336,7 +336,7 @@ describe("U21: jeda alur, cabut izin, lanjutkan", () => {
     expect((await tokenOf(id, "order.created:STOP-1")).state).toBe("cancelled");
     // STOP kedua idempoten; riwayat izin append-only
     expect((await optOutContact(owner, contact!, { reason: "Ulang" })).identities_revoked).toBe(0);
-    const c = await connect(sc.url);
+    const c = await connect(sc.adminUrl);
     await c.query("begin");
     try {
       await expectPgError(c, "55000", "update consent_log set status = 'granted'");

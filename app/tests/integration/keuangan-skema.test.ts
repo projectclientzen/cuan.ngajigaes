@@ -3,7 +3,7 @@ import { describe, expect, inject, it } from "vitest";
 import { buildScenario, addRefundB } from "./keuangan-helpers";
 import { expectPgError, one, rolledBack } from "./helpers";
 
-const url = inject("seededUrl");
+const url = inject("seededAdminUrl");
 
 describe("cost_versions (HPP berversi)", () => {
   it("nol harus dikonfirmasi; konfirmasi hanya untuk nol; versi unik per produk dan tanggal; append-only", async () => {

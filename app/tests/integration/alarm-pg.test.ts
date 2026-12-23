@@ -42,7 +42,7 @@ afterAll(async () => {
   await sc.drop();
 });
 beforeEach(async () => {
-  await pool.query("truncate alert_events, alert_state, ops_heartbeats, ops_settings");
+  await sc.admin.query("truncate alert_events, alert_state, ops_heartbeats, ops_settings");
   // Sinkron Meta seed berumur 15 Des; tes yang memakai jam nyata tidak boleh terpicu alarm Meta terlambat.
   await pool.query("update ad_accounts set last_complete_at = now() + interval '1 day'");
   await pool.query("delete from jobs where kind in ('x_dead', 'ops.alerts')");

@@ -27,6 +27,11 @@ const n = async (sql: string, args: unknown[] = []): Promise<number> => Number((
 const NOW = new Date("2027-06-01T00:00:00Z");
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000);
 const reason = "permintaan pelanggan lewat email";
+/** Peran aplikasi ditolak hak akses; koneksi yang punya hak tetap ditolak pelindung. */
+const ditolak = async (sql: string, args: unknown[] = []) => {
+  await expect(pool.query(sql, args)).rejects.toMatchObject({ code: "42501" });
+  await expect(sc.admin.query(sql, args)).rejects.toMatchObject({ code: "55000" });
+};
 
 beforeAll(async () => {
   sc = await cloneSeeded();
@@ -51,9 +56,9 @@ async function mkContact(store = storeA, phone: string | null = null, createdDay
   let identity: string | null = null;
   if (phone) identity = (await rowsOf<{ id: string }>("insert into identities (contact_id, kind, namespace, lookup_hash, value_enc, verified_at, created_at) values ($1, 'phone', 'wa', $2, $3, $4, $4) returning id", [c, `h-${seq}-${phone}`, encryptValue(phone), t]))[0]!.id;
   // trigger updated_at menimpa nilai awal: paksa mundur lewat set_config tidak tersedia, jadi gunakan UPDATE langsung pada kolom bebas trigger
-  await pool.query("alter table contacts disable trigger contacts_updated");
+  await sc.admin.query("alter table contacts disable trigger contacts_updated");
   await pool.query("update contacts set updated_at = $2 where id = $1", [c, t]);
-  await pool.query("alter table contacts enable trigger contacts_updated");
+  await sc.admin.query("alter table contacts enable trigger contacts_updated");
   return { id: c, identity };
 }
 async function mkMessage(contactId: string, status: string, daysAgo: number, dest: string, store = storeA) {
@@ -68,9 +73,9 @@ async function mkMessage(contactId: string, status: string, daysAgo: number, des
   const ev = (await rowsOf<{ id: string }>("insert into message_events (store_id, message_id, event_key, kind, occurred_at, matched) values ($1, $2, $3, 'delivered', $4, true) returning id", [store, m, `ev-${k}`, ago(daysAgo)]))[0]!.id;
   if (status === "delivered") await pool.query("update messages set status = 'delivered', evidence_event_id = $2 where id = $1", [m, ev]);
   else await pool.query("update messages set status = $2, block_code = 'UJI' where id = $1", [m, status]);
-  await pool.query("alter table messages disable trigger messages_updated");
+  await sc.admin.query("alter table messages disable trigger messages_updated");
   await pool.query("update messages set updated_at = $2 where id = $1", [m, ago(daysAgo)]);
-  await pool.query("alter table messages enable trigger messages_updated");
+  await sc.admin.query("alter table messages enable trigger messages_updated");
   return m;
 }
 
@@ -90,10 +95,10 @@ describe("retensi: kebijakan dan dry-run", () => {
   it("dry-run menghitung dengan WHERE yang sama dan tidak menulis apa pun", async () => {
     await pool.query("insert into event_inbox (store_id, connection_id, source, external_event_id, kind, signature_valid, payload, payload_sha256, state, received_at) values ($1, $2, 'scalev', $3, 'order.created', true, '{\"a\":1}', 'x', 'applied', $4)", [storeA, sc.demo.connectionId, `dry-${process.pid}`, ago(100)]);
     const auditBefore = await n("select count(*) as n from audit_log where entity = 'retention'");
-    const dry = (await runPgRetention(pool, { now: NOW, dryRun: true, only: ["webhook_payload", "inbox_rows"] }))!;
+    const dry = (await runPgRetention(sc.worker, { now: NOW, dryRun: true, only: ["webhook_payload", "inbox_rows"] }))!;
     expect(dry.results.find((r) => r.kind === "webhook_payload")!.count).toBeGreaterThanOrEqual(1);
     expect(await n("select count(*) as n from event_inbox where external_event_id = $1 and payload <> '{\"redacted\":true}'::jsonb", [`dry-${process.pid}`])).toBe(1);
-    const real = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["webhook_payload"] }))!;
+    const real = (await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["webhook_payload"] }))!;
     expect(real.results[0]!.count).toBe(dry.results.find((r) => r.kind === "webhook_payload")!.count);
     expect(await n("select count(*) as n from audit_log where entity = 'retention'")).toBe(auditBefore + 2); // dry_run + purge
   });
@@ -103,16 +108,16 @@ describe("retensi: per jenis, idempoten", () => {
   it("event webhook: payload disamarkan, baris dan hash tetap; jalan kedua nol; lalu baris selesai dihapus", async () => {
     const ext = `wh-${process.pid}-${++seq}`;
     await pool.query("insert into event_inbox (store_id, connection_id, source, external_event_id, kind, signature_valid, payload, payload_sha256, state, received_at) values ($1, $2, 'scalev', $3, 'order.created', true, '{\"customer\":\"Budi\"}', 'sha-1', 'applied', $4)", [storeA, sc.demo.connectionId, ext, ago(40)]);
-    const r1 = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["webhook_payload"] }))!;
+    const r1 = (await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["webhook_payload"] }))!;
     expect(r1.results[0]!.count).toBeGreaterThanOrEqual(1);
     const row = (await rowsOf<{ payload: unknown; payload_sha256: string }>("select payload, payload_sha256 from event_inbox where external_event_id = $1", [ext]))[0]!;
     expect(row.payload).toEqual({ redacted: true });
     expect(row.payload_sha256).toBe("sha-1");
-    expect((await runPgRetention(pool, { now: NOW, dryRun: false, only: ["webhook_payload"] }))!.results[0]!.count).toBe(0);
+    expect((await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["webhook_payload"] }))!.results[0]!.count).toBe(0);
     // event baru (belum lewat batas) tidak disentuh
     const fresh = `wh-fresh-${process.pid}-${++seq}`;
     await pool.query("insert into event_inbox (store_id, connection_id, source, external_event_id, kind, signature_valid, payload, payload_sha256, state, received_at) values ($1, $2, 'scalev', $3, 'order.created', true, '{\"customer\":\"Ani\"}', 'sha-2', 'applied', $4)", [storeA, sc.demo.connectionId, fresh, ago(5)]);
-    await runPgRetention(pool, { now: NOW, dryRun: false, only: ["webhook_payload", "inbox_rows"] });
+    await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["webhook_payload", "inbox_rows"] });
     expect((await rowsOf<{ payload: unknown }>("select payload from event_inbox where external_event_id = $1", [fresh]))[0]!.payload).toEqual({ customer: "Ani" });
     // baris sangat lama (> 365 hari) dihapus; baris yang masih dirujuk change_outbox tetap
     const old = `wh-old-${process.pid}-${++seq}`;
@@ -120,7 +125,7 @@ describe("retensi: per jenis, idempoten", () => {
     for (const e of [old, kept]) await pool.query("insert into event_inbox (store_id, connection_id, source, external_event_id, kind, signature_valid, payload, payload_sha256, state, received_at) values ($1, $2, 'scalev', $3, 'order.created', true, '{}', 'sha', 'ignored', $4)", [storeA, sc.demo.connectionId, e, ago(400)]);
     const keptId = (await rowsOf<{ id: string }>("select id from event_inbox where external_event_id = $1", [kept]))[0]!.id;
     await pool.query("insert into change_outbox (store_id, event_id, revision, entity_kind, entity_id, committed_at) values ($1, $2, (select coalesce(max(revision), 0) + 1000 from change_outbox where store_id = $1), 'order', 'x', $3)", [storeA, keptId, ago(1)]);
-    await runPgRetention(pool, { now: NOW, dryRun: false, only: ["inbox_rows"] });
+    await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["inbox_rows"] });
     expect(await n("select count(*) as n from event_inbox where external_event_id = $1", [old])).toBe(0);
     expect(await n("select count(*) as n from event_inbox where external_event_id = $1", [kept])).toBe(1);
   });
@@ -140,8 +145,8 @@ describe("retensi: per jenis, idempoten", () => {
     const consentBefore = await n("select count(*) as n from consent_log");
 
     // dry-run (WHERE di aplikasi) dan fungsi pembersih (WHERE di SQL) harus menghitung baris yang sama
-    expect((await runPgRetention(pool, { now: NOW, dryRun: true, only: ["message_history"] }))!.results[0]!.count).toBe(2);
-    const r = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["message_history"] }))!;
+    expect((await runPgRetention(sc.worker, { now: NOW, dryRun: true, only: ["message_history"] }))!.results[0]!.count).toBe(2);
+    const r = (await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["message_history"] }))!;
     expect(r.results[0]!.count).toBe(2);
     const left = (await rowsOf<{ id: string }>("select id from messages where contact_id = $1", [c.id])).map((x) => x.id).sort();
     expect(left).toEqual([recent, queued, stopMsg].sort());
@@ -149,14 +154,14 @@ describe("retensi: per jenis, idempoten", () => {
     expect(await n("select count(*) as n from message_events where message_id = any($1::uuid[])", [[oldDelivered, oldFailed]])).toBe(0);
     expect(await n("select count(*) as n from message_blocks")).toBe(blocksBefore);
     expect(await n("select count(*) as n from consent_log")).toBe(consentBefore);
-    expect((await runPgRetention(pool, { now: NOW, dryRun: false, only: ["message_history"] }))!.results[0]!.count).toBe(0);
+    expect((await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["message_history"] }))!.results[0]!.count).toBe(0);
   });
 
   it("riwayat pesan: jejak balasan masuk yang lama ikut terhapus, yang baru utuh", async () => {
     const c = await mkContact(storeA);
     for (const [ext, days] of [["balasan-lama", 500], ["balasan-baru", 10]] as const) await pool.query("insert into contact_replies (store_id, contact_id, external_id, received_at) values ($1, $2, $3, $4)", [storeA, c.id, ext, ago(days)]);
-    expect((await runPgRetention(pool, { now: NOW, dryRun: true, only: ["message_history"] }))!.results[0]!.count).toBe(1);
-    expect((await runPgRetention(pool, { now: NOW, dryRun: false, only: ["message_history"] }))!.results[0]!.count).toBe(1);
+    expect((await runPgRetention(sc.worker, { now: NOW, dryRun: true, only: ["message_history"] }))!.results[0]!.count).toBe(1);
+    expect((await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["message_history"] }))!.results[0]!.count).toBe(1);
     expect((await rowsOf<{ external_id: string }>("select external_id from contact_replies where contact_id = $1", [c.id])).map((x) => x.external_id)).toEqual(["balasan-baru"]);
   });
 
@@ -166,14 +171,14 @@ describe("retensi: per jenis, idempoten", () => {
     await mk("retention", ago(800));
     await mk("privacy", ago(800));
     await mk("order", ago(10));
-    const r = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["audit_log"] }))!;
+    const r = (await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["audit_log"] }))!;
     expect(r.results[0]!.count).toBeGreaterThanOrEqual(1);
     expect((await rowsOf<{ entity: string; at: Date }>("select entity, at from audit_log where entity_id = 'uji-audit' order by at, entity")).map((x) => x.entity).sort()).toEqual(["order", "privacy", "retention"]);
-    await expect(pool.query("delete from audit_log where entity_id = 'uji-audit'")).rejects.toMatchObject({ code: "55000" });
-    await expect(pool.query("update audit_log set action = 'x' where entity_id = 'uji-audit'")).rejects.toMatchObject({ code: "55000" });
+    await ditolak("delete from audit_log where entity_id = 'uji-audit'");
+    await ditolak("update audit_log set action = 'x' where entity_id = 'uji-audit'");
     // Pelindung membaca peran yang berlaku, bukan setelan sesi: bendera lama tidak berpengaruh sama sekali (migrasi 0960).
-    await expect(pool.query("delete from message_events")).rejects.toMatchObject({ code: "55000" });
-    const c = await pool.connect();
+    await ditolak("delete from message_events");
+    const c = await sc.admin.connect();
     try {
       await c.query("begin");
       await c.query("select set_config('ng.retention_purge', 'on', true)");
@@ -182,7 +187,7 @@ describe("retensi: per jenis, idempoten", () => {
       await c.query("rollback");
       c.release();
     }
-    const c2 = await pool.connect();
+    const c2 = await sc.admin.connect();
     try {
       await c2.query("begin");
       await c2.query("select set_config('ng.retention_purge', 'on', true)");
@@ -198,7 +203,7 @@ describe("retensi: per jenis, idempoten", () => {
     const active = await mkContact(storeA, "+6281200000003", 900);
     await pool.query("insert into orders (store_id, contact_id, external_id, ordered_at, goods_net, invoice_total, created_at) values ($1, $2, $3, $4, 1000, 1000, $4)", [storeA, active.id, `ord-act-${process.pid}-${++seq}`, ago(20)]);
     const young = await mkContact(storeA, "+6281200000004", 10);
-    const r = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["inactive_phone"] }))!;
+    const r = (await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["inactive_phone"] }))!;
     expect(r.results[0]!.count).toBeGreaterThanOrEqual(1);
     const val = async (id: string) => (await rowsOf<{ value_enc: string; lookup_hash: string; verified_at: Date | null }>("select value_enc, lookup_hash, verified_at from identities where id = $1", [id]))[0]!;
     expect((await val(stale.identity!)).value_enc).toBe("erased:v1");
@@ -206,14 +211,14 @@ describe("retensi: per jenis, idempoten", () => {
     expect((await val(stale.identity!)).lookup_hash).toContain("+6281200000002");
     expect((await val(active.identity!)).value_enc).not.toBe("erased:v1");
     expect((await val(young.identity!)).value_enc).not.toBe("erased:v1");
-    expect((await runPgRetention(pool, { now: NOW, dryRun: false, only: ["inactive_phone"] }))!.results[0]!.count).toBe(0);
+    expect((await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["inactive_phone"] }))!.results[0]!.count).toBe(0);
   });
 
   it("riwayat pekerjaan dan alarm: selesai/mati dan alarm pulih lama dihapus; antre dan aktif utuh", async () => {
     await pool.query("insert into jobs (queue, kind, dedupe_key, state, finished_at, created_at) values ('outbox', 'uji', $1, 'done', $2, $2), ('outbox', 'uji', $3, 'queued', null, $2)", [`jh-done-${process.pid}`, ago(60), `jh-q-${process.pid}`]);
     await pool.query("insert into alert_state (alert_key, area, severity, title, detail, state, first_seen_at, last_seen_at, resolved_at) values ('meta:lama', 'meta', 'critical', 't', 'd', 'resolved', $1, $1, $1), ('meta:aktif', 'meta', 'critical', 't', 'd', 'firing', $1, $1, null) on conflict (alert_key) do nothing", [ago(400)]);
     await pool.query("insert into alert_events (alert_key, kind, area, severity, title, detail, channel, delivery, at) values ('meta:lama', 'fire', 'meta', 'critical', 't', 'd', 'recorder', 'recorded', $1)", [ago(400)]);
-    await runPgRetention(pool, { now: NOW, dryRun: false, only: ["job_history", "alert_history"] });
+    await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["job_history", "alert_history"] });
     expect(await n("select count(*) as n from jobs where dedupe_key = $1", [`jh-done-${process.pid}`])).toBe(0);
     expect(await n("select count(*) as n from jobs where dedupe_key = $1", [`jh-q-${process.pid}`])).toBe(1);
     expect(await n("select count(*) as n from alert_state where alert_key = 'meta:lama'")).toBe(0);
@@ -225,7 +230,7 @@ describe("retensi: per jenis, idempoten", () => {
     const hold = await pool.connect();
     try {
       await hold.query("select pg_advisory_lock(hashtextextended('ngajigaes:retention', 0))");
-      expect(await runPgRetention(pool, { now: NOW, dryRun: true })).toBeNull();
+      expect(await runPgRetention(sc.worker, { now: NOW, dryRun: true })).toBeNull();
     } finally {
       await hold.query("select pg_advisory_unlock(hashtextextended('ngajigaes:retention', 0))");
       hold.release();
@@ -332,8 +337,8 @@ describe("hapus dan koreksi data pelanggan", () => {
     const c = await mkContact(storeA);
     const deal = (await rowsOf<{ id: string }>("insert into deals (store_id, contact_id) values ($1, $2) returning id", [storeA, c.id]))[0]!.id;
     await pool.query("insert into stage_history (store_id, deal_id, next_stage, reason) values ($1, $2, 'prospek', 'x')", [storeA, deal]);
-    await expect(pool.query("update stage_history set reason = null where deal_id = $1", [deal])).rejects.toMatchObject({ code: "55000" });
-    const t = await pool.connect();
+    await ditolak("update stage_history set reason = null where deal_id = $1", [deal]);
+    const t = await sc.admin.connect();
     try {
       await t.query("begin");
       await t.query("select set_config('ng.privacy_scrub', 'on', true)");
@@ -346,6 +351,6 @@ describe("hapus dan koreksi data pelanggan", () => {
       await t.query("rollback");
       t.release();
     }
-    await expect(pool.query("delete from stage_history where deal_id = $1", [deal])).rejects.toMatchObject({ code: "55000" });
+    await ditolak("delete from stage_history where deal_id = $1", [deal]);
   });
 });

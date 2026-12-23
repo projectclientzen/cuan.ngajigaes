@@ -398,7 +398,8 @@ describe("celah rendah R-33..R-35", () => {
     expect((await state(id)).provider_ref).toBeNull();
     expect(JSON.stringify(await rowsOf("select provider_ref, event_key from message_events where message_id = $1", [id]))).not.toContain(raw.slice(1));
     // Bukti tetap append-only bagi aplikasi.
-    await expect(pool.query("update message_events set provider_ref = 'x' where message_id = $1", [id])).rejects.toThrow(/append-only/);
+    await expect(pool.query("update message_events set provider_ref = 'x' where message_id = $1", [id])).rejects.toThrow(/permission denied/);
+    await expect(sc.admin.query("update message_events set provider_ref = 'x' where message_id = $1", [id])).rejects.toThrow(/append-only/);
   });
 
   it("R-34: nomor uji internal tidak tersimpan polos", async () => {

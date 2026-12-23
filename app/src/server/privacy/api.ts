@@ -6,13 +6,14 @@ import { audit } from "@/server/audit";
 import { ctxCan, errorJson, json, type AuthContext } from "@/server/auth";
 import { CrmError } from "@/server/crm/common";
 import { getPool } from "@/server/db/pool";
+import { enqueue } from "@/server/db/jobs";
 import { withTx } from "@/server/db/tx";
 import { getEnv } from "@/server/env";
 import { lastBeat, memorySettings, pgSettings, type OpsSettingsStore } from "@/server/ops/settings";
 import { parseBody } from "@/server/params";
 import type { DataRequestsResponse, RetentionResponse } from "@/types/ops";
 import { requestDataChange, listDataRequests } from "./erase";
-import { RETENTION_SETTING_KEY, runPgRetention } from "./retention";
+import { RETENTION_JOB, RETENTION_SETTING_KEY, runPgRetention } from "./retention";
 
 const hasDb = (ctx: AuthContext) => ctx.storeUuid !== null;
 const forbidden = () => errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
@@ -81,12 +82,20 @@ export async function putRetention(ctx: AuthContext, req: Request): Promise<Resp
 
 const runSchema = z.object({ dry_run: z.boolean().default(true) }).strict();
 
-/** Jalankan retensi sekarang. Default dry-run; menghapus sungguhan butuh `dry_run: false` eksplisit (hanya PostgreSQL). */
+/**
+ * Jalankan retensi sekarang. Default dry-run; menghapus sungguhan butuh `dry_run: false` eksplisit (hanya PostgreSQL).
+ * Peran web tidak boleh menghapus audit dan riwayat pesan (R-01): permintaannya diantrekan ke worker (202).
+ */
 export async function runRetentionNow(ctx: AuthContext, req: Request): Promise<Response> {
   if (!ctxCan(ctx, "privacy.manage")) return forbidden();
   const body = await parseBody(req, runSchema);
   if (!body.ok) return body.response;
   if (!hasDb(ctx)) return json(await buildRetentionView(ctx, true));
+  if (!body.value.dry_run && !(await getPool().query<{ ya: boolean }>("select pg_has_role('ng_purge_runner', 'usage') as ya")).rows[0]!.ya) {
+    await enqueue(getPool(), { ...RETENTION_JOB, dedupeKey: `ops-retention:manual:${Math.floor(Date.now() / 60_000)}`, maxAttempts: 3 });
+    await audit(getPool(), { action: "retention.requested", entity: "retention", entityId: "all", storeUuid: ctx.storeUuid, actorId: ctx.user.id });
+    return json(await buildRetentionView(ctx), { status: 202 });
+  }
   const run = await runPgRetention(getPool(), { dryRun: body.value.dry_run, actorId: ctx.user.id });
   if (run === null) return errorJson(409, "BUSY", "Pembersihan lain sedang berjalan. Coba lagi sebentar.");
   return json(await buildRetentionView(ctx, body.value.dry_run));

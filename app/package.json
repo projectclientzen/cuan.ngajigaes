@@ -14,6 +14,7 @@
     "db:down": "bash scripts/db-local.sh down",
     "db:reset": "bash scripts/db-local.sh reset",
     "db:migrate": "tsx scripts/migrate.ts",
+    "db:roles": "tsx scripts/db-roles.ts",
     "db:seed:test": "tsx scripts/seed-test.ts",
     "test:integration": "vitest run --config vitest.integration.config.mts",
     "worker": "tsx workers/index.ts",

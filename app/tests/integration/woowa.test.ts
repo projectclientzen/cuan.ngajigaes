@@ -128,12 +128,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   now = T0;
   rec.reset();
-  await pool.query("truncate message_attempts, message_events, messages, broadcast_recipients, broadcasts, message_blocks, woowa_sender cascade");
+  await sc.admin.query("truncate message_attempts, message_events, messages, broadcast_recipients, broadcasts, message_blocks, woowa_sender cascade");
   await pool.query("delete from jobs where kind = 'broadcast.dispatch'");
   // Pulihkan data bawaan antartes: izin yang dicabut tes lain (tabel append-only: pemicu dimatikan hanya di DB uji ini), order dan niat buatan tes.
-  await pool.query("alter table consent_log disable trigger consent_log_append_only");
-  await pool.query("delete from consent_log where source = 'uji' or policy_version in ('woowa-1', 'crm-1')");
-  await pool.query("alter table consent_log enable trigger consent_log_append_only");
+  await sc.admin.query("alter table consent_log disable trigger consent_log_append_only");
+  await sc.admin.query("delete from consent_log where source = 'uji' or policy_version in ('woowa-1', 'crm-1')");
+  await sc.admin.query("alter table consent_log enable trigger consent_log_append_only");
   await pool.query("delete from orders where external_id ~ '^(U03|PP|FQ|STOP)-'");
   await pool.query("delete from intents where external_id = 'int-fq'");
   await pool.query("delete from tasks where kind = 'optout_note'");
@@ -178,7 +178,7 @@ describe("skema dan batas integritas (migrasi 0700)", () => {
     expect((await s.recordProviderEvent(e, now)).recorded).toBe(true);
     expect((await s.recordProviderEvent(e, now)).recorded).toBe(false);
     expect((await q1<{ n: string }>("select count(*)::text as n from message_events where event_key = 'cb-int-1'")).n).toBe("1");
-    const c = await connect(sc.url);
+    const c = await connect(sc.adminUrl);
     try {
       await c.query("begin");
       await expectPgError(c, "55000", "delete from message_events where event_key = 'cb-int-1'");
@@ -276,7 +276,7 @@ describe("U03 pembayaran dan pascapembelian", () => {
     expect(rec.sends).toHaveLength(0);
     expect((await q1<{ status: string; block_code: string }>("select status, block_code from messages where dedup_key like 'flow:%'")).block_code).toBe("PAID");
 
-    await pool.query("truncate message_attempts, messages cascade");
+    await sc.admin.query("truncate message_attempts, messages cascade");
     const odd = await mkOrder("U03-B", ids[1]!, "failed");
     await pool.query("update orders set payment_status = 'refund_pending' where id = $1", [odd]).catch(() => undefined);
     const unk = await mkOrder("U03-C", ids[2]!, "pending");

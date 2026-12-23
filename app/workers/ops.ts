@@ -10,14 +10,14 @@ import { enqueue } from "../src/server/db/jobs";
 import { getPool } from "../src/server/db/pool";
 import { getEnv } from "../src/server/env";
 import { runPgAlertCycle } from "../src/server/alerts/service";
-import { runPgRetention } from "../src/server/privacy/retention";
+import { RETENTION_JOB, runPgRetention } from "../src/server/privacy/retention";
 import { pgSettings, recordBeat } from "../src/server/ops/settings";
 import { safeErrorMessage } from "../src/server/scalev/errors";
 import { registerHandler } from "./registry";
 
 export const OPS_QUEUE = "outbox";
 export const ALERT_KIND = "ops.alerts";
-export const RETENTION_KIND = "ops.retention";
+export const RETENTION_KIND = RETENTION_JOB.kind;
 
 registerHandler(OPS_QUEUE, ALERT_KIND, async () => {
   const r = await runPgAlertCycle(getPool());

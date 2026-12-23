@@ -9,13 +9,20 @@ import { computeSignature, signatureScheme } from "../../src/server/scalev/signa
 import { receiveScalevWebhook, type WebhookResult } from "../../src/server/scalev/webhook";
 import { loadFixture, type Json } from "../fixtures/scalev/builders";
 import { sleep } from "./helpers";
+import { asRole } from "./roles-helpers";
 
 export const TEST_SECRET = "rahasia-uji-webhook-" + "k".repeat(24);
 process.env.NG_TEST_SCALEV_SECRET = TEST_SECRET;
 
 export interface ScalevCtx {
+  /** Koneksi sebagai peran aplikasi: dipakai kode yang diuji. */
   pool: Pool;
   url: string;
+  /** Superuser: hanya untuk fixture dan pemeriksaan yang butuh DDL atau mengubah tabel append-only. */
+  admin: Pool;
+  adminUrl: string;
+  /** Peran worker: satu-satunya yang boleh memanggil pembersih retensi. */
+  worker: Pool;
   dbName: string;
   demo: { connectionId: string; storeUuid: string };
   storeB: { connectionId: string; storeUuid: string };
@@ -24,7 +31,7 @@ export interface ScalevCtx {
 
 /** Salin DB seed (template) ke DB baru. Tes berjalan serial, jadi template tidak sedang dipakai. */
 export async function cloneSeeded(): Promise<ScalevCtx> {
-  const seeded = inject("seededUrl");
+  const seeded = inject("seededAdminUrl");
   const server = inject("serverUrl");
   const dbName = `ng_sv_${process.pid}_${randomBytes(3).toString("hex")}`;
   const admin = new Client({ connectionString: withDatabase(server, "postgres") });
@@ -33,6 +40,8 @@ export async function cloneSeeded(): Promise<ScalevCtx> {
     for (let i = 0; ; i++) {
       try {
         await admin.query(`create database ${dbName} template ${databaseName(seeded)}`);
+        // Hak tingkat database tidak ikut tersalin dari template.
+        await admin.query(`revoke temporary on database ${dbName} from public`);
         break;
       } catch (e) {
         if (i >= 20) throw e;
@@ -42,7 +51,8 @@ export async function cloneSeeded(): Promise<ScalevCtx> {
   } finally {
     await admin.end();
   }
-  const url = withDatabase(server, dbName);
+  const adminUrl = withDatabase(server, dbName);
+  const url = asRole(adminUrl, "app");
   const pool = new Pool({ connectionString: url, max: 10 });
   await pool.query("update connections set webhook_secret_ref = 'env:NG_TEST_SCALEV_SECRET' where provider = 'scalev'");
   const conns = await pool.query<{ code: string; id: string; store_id: string }>(
@@ -52,16 +62,20 @@ export async function cloneSeeded(): Promise<ScalevCtx> {
     const r = conns.rows.find((x) => x.code === code)!;
     return { connectionId: r.id, storeUuid: r.store_id };
   };
-  return {
-    pool, url, dbName, demo: pick("store-demo"), storeB: pick("store-b"),
+  const ctx: ScalevCtx = {
+    pool, url, admin: new Pool({ connectionString: adminUrl, max: 4 }), adminUrl,
+    worker: new Pool({ connectionString: asRole(adminUrl, "worker"), max: 4 }), dbName, demo: pick("store-demo"), storeB: pick("store-b"),
     drop: async () => {
       await pool.end();
+      await ctx.admin.end();
+      await ctx.worker.end();
       const a = new Client({ connectionString: withDatabase(server, "postgres") });
       await a.connect();
       await a.query(`drop database if exists ${dbName} with (force)`);
       await a.end();
     },
   };
+  return ctx;
 }
 
 export const bodyBytes = (o: unknown): Buffer => (Buffer.isBuffer(o) ? o : Buffer.from(typeof o === "string" ? o : JSON.stringify(o), "utf8"));

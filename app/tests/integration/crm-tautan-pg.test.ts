@@ -188,7 +188,7 @@ describe("U07: tautan order hasil penawaran", () => {
   });
 
   it("batas basis data: akuisisi tidak boleh bertautan; nilai aktual hanya untuk tertaut; ambigu wajib beralasan; kandidat append-only", async () => {
-    const c = await connect(sc.url);
+    const c = await connect(sc.adminUrl);
     try {
       await c.query("begin");
       await expectPgError(c, "23514", "insert into deals (store_id, contact_id, kind, stage, link_state, link_reason) values ($1, $2, 'acquisition', 'prospek', 'ambiguous', 'MULTIPLE_CANDIDATES')", [storeA, contacts[7]]);
