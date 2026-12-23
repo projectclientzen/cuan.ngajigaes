@@ -155,6 +155,29 @@ Sisa: `product-N` di URL, filter dan target tetap berbasis urutan. Tautan tersim
 | PWA menyimpan data bisnis atau PII di HP | Service worker hanya menyimpan `offline.html` dan satu ikon; tidak menyimpan `/api/**` atau halaman aplikasi; diuji di e2e (isi cache) | Sesi tetap hidup di HP sampai kedaluwarsa: kunci layar HP wajib, keluar bila HP dipinjamkan |
 | Alarm tidak terlihat (tanpa kanal luar, ralat B5.1) | Pita merah di semua halaman, termasuk saat pemeriksaan alarm berhenti | Tidak ada pemberitahuan bila aplikasi tidak dibuka; butuh pemantau luar terhadap `/api/v1/health` |
 
+## 3h. Tinjauan keempat: delta sesudah `d915756` sampai `e109f48` (Agen AH, `agen/keamanan-4`)
+
+Lingkup: tinjau sendiri rekonsiliasi, reset MFA darurat, health publik, PWA dan pita alarm, gross profit dan Di luar iklan, audit pixel, nilai pembelian Meta, deploy egress, rute baru. Tinjauan kode dan tes lokal, tanpa jaringan penyedia, tanpa deploy; bukan uji penetrasi. Rincian: [catatan/agen-AH-keamanan-4.md](catatan/agen-AH-keamanan-4.md).
+
+| ID | Temuan | Tingkat | Status dan bukti |
+|---|---|---|---|
+| R-40 | Penguncian percobaan bisa dilewati dengan permintaan serentak: semua membaca bucket sebelum satu kegagalan tercatat. Terbukti dengan tes: 20 dari 20 tebakan sandi (atau kode MFA saat login) diperiksa, bukan 5; verifikasi MFA sesi (dipakai tinjau sendiri) 8 dari 12. Kode login ini lebih tua dari delta. | Sedang | **Diperbaiki**: login antre per akun di proses web; `confirmMfaCode` memakai kunci advisory per pengguna. `operator-tunggal-pg.test.ts`. Sisa: antrean login per proses (satu replika web sekarang); batas per IP untuk akun yang berbeda-beda masih bisa terlampaui serentak. |
+| R-41 | Angka raksasa di `action_values` Meta (≥ 1e16) melewati `numeric(20,4)` dan menggagalkan seluruh sinkron belanja; di audit pixel menjadi `"Infinity"`. | Rendah | **Diperbaiki**: di atas 1e15 dibaca "belum diketahui". `pixel-audit.test.ts`. |
+| R-42 | `POST /ads/outside/pixel-audit` memakai batas mutasi 60/menit, padahal tiap panggilan bisa sampai 400 permintaan ke Scalev. | Rendah | **Diperbaiki**: kelas impor (10/jam). `rate-limit.test.ts`. |
+| R-43 | `GET /api/v1/health` publik menjalankan dua kueri per permintaan tanpa batas; banjir bisa menghabiskan koneksi database. | Rendah | **Diperbaiki**: permintaan serentak berbagi satu pemeriksaan. `migrasi-tertunda.test.ts`. Nomor migrasi tetap terlihat publik (dipakai operator); proksi belum membatasi laju rute ini. |
+| R-44 | Audit pixel tidak menyaring toko. Bila kunci API Scalev satu toko juga mengembalikan order toko lain, agregatnya tercampur dan terlihat oleh `ads.read` toko itu. | Rendah | **Terbuka**: perlu dibuktikan di akun asli (catatan Agen AG butir 3). Dampak nol selama satu toko. |
+| R-45 | Pita alarm memuat ulang pada event `source` di semua halaman pemilik, sehingga tab yang ditinggal terbuka terus memperbarui sesi (perluasan perilaku R-15) sampai batas mutlak 12 jam. | Rendah | **Terbuka**, diterima sementara: halaman awal (Ringkasan) sudah berperilaku sama. Kunci layar HP wajib. |
+| R-46 | Lapis pengaman jaringan hanya menahan worker. Kontainer web punya jalan keluar lewat jaringan `edge`, jadi "Periksa sekarang" dan sinkron katalog dari web hanya ditahan flag env. | Info | Perilaku sejak awal; catat saat menilai "konektor mati". |
+
+Diperiksa dan dinilai cukup:
+- **Tinjau sendiri:** wajib kode baru (TOTP terpakai ditolak, tes), bucket percobaan sama dengan login, hanya bila peninjau aktif tinggal dia (peninjau non-pemilik boleh hanya bila tidak ada pemilik aktif di toko tertaut), constraint basis data tetap menolak tanpa `self_review`. Peninjau kedua yang ditambahkan tepat di tengah transaksi tidak tertangkap (jendela milidetik, penambahan pengguna hanya dari server); tidak diubah.
+- **`ops:mfa-reset`:** cek TTY bisa dipalsukan siapa pun yang sudah punya shell, jadi itu pencegah salah pakai, bukan batas keamanan (shell sudah bisa mengubah database). Audit `mfa.emergency_reset` tercatat, semua sesi pengguna itu dicabut (tes).
+- **PWA:** service worker hanya menyimpan `offline.html` dan satu ikon; navigasi dari jaringan; CSP produksi tanpa `unsafe-eval`; pita alarm hanya dirender dan dilayani untuk `settings.read`.
+- **Gross profit, Di luar iklan, ekspor:** izin ditegakkan di API (`finance.read`, `ads.read`), akun terbatas tidak mendapatnya, respons `private, no-store`, SSE tanpa angka. Fee hanya masuk lewat webhook bertanda tangan atau API baca; nilai negatif atau cacat menjadi "tertunda".
+- **Audit pixel:** yang disimpan dan dicatat hanya agregat; token tidak masuk URL dan disamarkan dari ringkasan galat; `settings.write` dengan MFA segar.
+- **Deploy:** egress opt-in, DB tanpa port terbit, worker bawaan hanya di jaringan internal (`deploy-compose.test.ts`; `docker` tidak dijalankan).
+- **Rute baru:** `pixel-audit`, `ads/outside` dan `health` tercantum di ATURAN `otorisasi-rute.test.ts`; mutasi baru lewat batas laju.
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
@@ -202,17 +225,20 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] Rahasia hanya lewat `secret_ref` (`env:` atau berkas rahasia), berbeda antara staging dan produksi, tidak pernah masuk log, Git atau jawaban API. Periksa log sesudah uji pertama.
 - [ ] `npm audit --omit=dev`, unit, integrasi dan e2e lulus.
 - [ ] Uji penetrasi eksternal terjadwal (belum pernah dilakukan).
+- [x] R-40: penguncian login dan MFA tahan permintaan serentak (satu proses web). Ulangi bila web dijalankan lebih dari satu replika.
 
 **Scalev webhook**
 - [ ] Skema tanda tangan cocok dengan satu event nyata (header, algoritma, encoding); tanda tangan salah dibalas 401.
 - [ ] Rahasia webhook minimal 16 karakter; tepat satu koneksi Scalev mode live.
 - [ ] Kirim ulang event yang sama: balasan `duplikat`, angka order tidak berubah. Periksa juga replay sesudah masa simpan inbox lewat.
 - [ ] Pantau karantina (dibatasi 500 per jam per koneksi).
+- [ ] Sebelum toko kedua: buktikan kunci API satu toko tidak mengembalikan order toko lain (R-44).
 
 **Meta**
 - [ ] Token hanya baca (`ads_read`), lewat `secret_ref`, punya tanggal kedaluwarsa yang dipantau.
 - [ ] Galat API tidak mencatat URL atau header yang memuat token.
 - [ ] Tidak ada jalur tulis ke akun iklan.
+- [ ] Status 23 Des (Agen AH): klien Meta di kode hanya GET dan pesan galatnya tidak memuat URL atau token; belum diperiksa pada log server nyata. `META_PURCHASE_VALUE_VALIDATED` tetap mati sampai angka dicocokkan dengan Ads Manager.
 
 **WooWa (nyata, lewat `agen/woowa-adaptor`)**
 - [x] R-27 diperbaiki dan diuji (bagian 3c, `f38072a`).
