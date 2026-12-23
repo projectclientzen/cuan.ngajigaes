@@ -12,7 +12,7 @@ import { loginWithPassword } from "../../src/server/auth-login";
 import type { FinanceResponse } from "../../src/types/api";
 import type { ProductListResponse, ProductRow } from "../../src/types/produk";
 import type { AdSuggestion, SuggestionsResponse } from "../../src/types/saran";
-import { fakeSession, get, MFA_KEY, newPool, useTestMode } from "./auth-helpers";
+import { lolosMfa, fakeSession, get, MFA_KEY, newPool, useTestMode } from "./auth-helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("@/server/session", () => ({ getSession: async () => sess.current }));
@@ -41,6 +41,7 @@ beforeAll(async () => {
   const s = fakeSession();
   s.sid = r.sessionId;
   sess.current = s;
+  await lolosMfa(pool, r.sessionId);
 }, 90_000);
 afterAll(async () => {
   sess.current = null;

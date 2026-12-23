@@ -61,6 +61,10 @@ export async function POST(req: Request) {
       return errorJson(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan. Coba lagi nanti.", { "Retry-After": String(r.retryAfterSec) });
     case "mfa_required":
       return errorJson(401, "MFA_CODE_REQUIRED", "Masukkan kode verifikasi dua langkah.");
+    case "temp_dead":
+      return r.used
+        ? errorJson(403, "TEMP_PASSWORD_USED", "Sandi sementara ini sudah pernah dipakai. Minta sandi baru. Bila bukan Anda yang memakainya, sampaikan segera.")
+        : errorJson(403, "TEMP_PASSWORD_EXPIRED", "Sandi sementara sudah kedaluwarsa. Minta sandi baru.");
     case "no_access":
       return errorJson(403, "NO_STORE_ACCESS", "Akun belum memiliki akses ke toko mana pun. Hubungi pemilik.");
     case "ok": {
@@ -70,7 +74,7 @@ export async function POST(req: Request) {
       s.simulation = undefined;
       s.sid = r.sessionId;
       await s.save();
-      return json({ ok: true, role: r.role, store_id: r.storeCode, mfa_enroll_required: r.mfaEnrollRequired });
+      return json({ ok: true, role: r.role, store_id: r.storeCode, mfa_enroll_required: r.mfaEnrollRequired, password_change_required: r.passwordChangeRequired });
     }
   }
 }

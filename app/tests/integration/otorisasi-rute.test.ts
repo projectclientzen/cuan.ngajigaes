@@ -48,6 +48,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "POST auth/mfa/confirm": [A("sesi")],
   "POST auth/mfa/enroll": [A("sesi")],
   "POST auth/mfa/verify": [A("sesi")],
+  "POST auth/password": [A("sesi")], // alur lengkap: sandi-sementara.test.ts
   "POST auth/sessions": [A("sesi")], // cabut sesi orang lain: diuji terpisah
   "GET broadcasts": [A("broadcasts.read")],
   "POST broadcasts": [A("broadcasts.write")],
@@ -311,6 +312,35 @@ describe("R-10: otorisasi negatif", () => {
     const izin = effectivePermissions(role, restricted);
     const dilarang = terlindung.filter((r) => r.perlu !== "sesi" && !izin.includes(r.perlu as Permission));
     for (const r of dilarang) await ditolak(await call(r.key, { params: r.params }), `${login} ${r.label}`, [403], /^FORBIDDEN$/);
+  });
+
+  it("sesi sandi sementara: setiap rute terlindung 403 kecuali MFA dan ganti sandi", async () => {
+    await as("owner@ngajigaes.test");
+    const tandai = (on: boolean) =>
+      pool.query("update users set password_must_change = $1, temp_password_expires_at = case when $1 then now() + interval '1 hour' end where login = 'owner@ngajigaes.test'", [on]);
+    await tandai(true);
+    try {
+      const dibatasi = terlindung.filter((r) => !/ auth\/(mfa|password)/.test(r.key));
+      expect(terlindung.length - dibatasi.length).toBe(5);
+      for (const r of dibatasi) await ditolak(await call(r.key, { params: r.params }), r.label, [403], /^PASSWORD_CHANGE_REQUIRED$/);
+      await ditolak(await call("GET alerts", { query: "?peek" }), "GET alerts?peek", [403], /^PASSWORD_CHANGE_REQUIRED$/);
+    } finally {
+      await tandai(false);
+    }
+  });
+
+  it("pemilik yang belum lolos authenticator: setiap rute terlindung 403 kecuali rute MFA (R-48)", async () => {
+    await as("owner@ngajigaes.test");
+    const sid = sessions.get("owner@ngajigaes.test")!.sid;
+    await pool.query("update auth_sessions set mfa_verified_at = null where id = $1", [sid]);
+    try {
+      const dibatasi = terlindung.filter((r) => !/ auth\/mfa/.test(r.key));
+      expect(terlindung.length - dibatasi.length).toBe(4);
+      for (const r of dibatasi) await ditolak(await call(r.key, { params: r.params }), r.label, [403], /^MFA_ENROLL_REQUIRED$/);
+      await ditolak(await call("GET alerts", { query: "?peek" }), "GET alerts?peek", [403], /^MFA_ENROLL_REQUIRED$/);
+    } finally {
+      await pool.query("update auth_sessions set mfa_verified_at = now() + interval '1 hour' where id = $1", [sid]);
+    }
   });
 
   it("menyebut toko lain (?store_id) 403 FORBIDDEN_STORE pada setiap rute berizin", async () => {

@@ -14,7 +14,7 @@ const body = z.object({ code: z.string().trim().min(6).max(32) });
 export async function POST(req: Request) {
   const bad = checkMutation(req);
   if (bad) return bad;
-  const a = await requireSession();
+  const a = await requireSession(undefined, { gantiSandi: true, alurMfa: true });
   if (!a.ok) return a.response;
   if (getEnv().mode === "demo" || !a.ctx.sessionId) return errorJson(404, "NOT_AVAILABLE", "MFA tidak dipakai pada mode demo.");
   const { ctx } = a;

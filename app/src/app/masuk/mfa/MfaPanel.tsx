@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import styles from "../login.module.css";
 
@@ -8,6 +9,8 @@ interface Props {
   enrolled: boolean;
   verifiedAt: string | null;
   recoveryLeft: number;
+  /** Sesi pemilik yang belum lolos: dashboard tertutup, jalan lain hanya keluar. */
+  wajib: boolean;
 }
 
 async function post(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
@@ -18,7 +21,8 @@ async function post(path: string, body?: unknown): Promise<{ ok: boolean; status
 const errMsg = (d: Record<string, unknown>, fallback: string) => ((d.error as { message?: string } | undefined)?.message ?? fallback);
 
 /** Pendaftaran TOTP (rahasia teks + URI otpauth) dan verifikasi step-up. Kode cadangan hanya tampil sekali. */
-export function MfaPanel({ enrolled: initialEnrolled, verifiedAt: initialVerified, recoveryLeft }: Props) {
+export function MfaPanel({ enrolled: initialEnrolled, verifiedAt: initialVerified, recoveryLeft, wajib }: Props) {
+  const router = useRouter();
   const [enrolled, setEnrolled] = useState(initialEnrolled);
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -60,8 +64,16 @@ export function MfaPanel({ enrolled: initialEnrolled, verifiedAt: initialVerifie
     setVerified(String(r.data.verified_at));
   }
 
+  async function logout() {
+    await fetch("/api/v1/session", { method: "DELETE" });
+    window.sessionStorage.clear();
+    router.replace("/masuk");
+    router.refresh();
+  }
+
   return (
     <>
+      {wajib && !verified && <p>Akun pemilik wajib memakai verifikasi dua langkah. Dashboard terbuka setelah kodenya benar.</p>}
       {codes && (
         <>
           <p className={styles.ok} role="status">
@@ -85,7 +97,7 @@ export function MfaPanel({ enrolled: initialEnrolled, verifiedAt: initialVerifie
       )}
 
       {setup && (
-        <form className={styles.form} onSubmit={confirm} noValidate>
+        <form className={styles.form} method="post" onSubmit={confirm} noValidate>
           <ol className={styles.steps}>
             <li>Buka aplikasi autentikator (Google Authenticator, 1Password, Authy, dan sejenisnya) lalu tambahkan akun dengan kunci berikut.</li>
           </ol>
@@ -110,7 +122,7 @@ export function MfaPanel({ enrolled: initialEnrolled, verifiedAt: initialVerifie
       )}
 
       {enrolled && !codes && (
-        <form className={styles.form} onSubmit={verify} noValidate>
+        <form className={styles.form} method="post" onSubmit={verify} noValidate>
           <p>
             {verified ? `Terakhir diverifikasi ${new Date(verified).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB.` : "Belum diverifikasi pada sesi ini."} Sisa kode cadangan: {recoveryLeft}.
           </p>
@@ -135,9 +147,15 @@ export function MfaPanel({ enrolled: initialEnrolled, verifiedAt: initialVerifie
           Sesi ini terverifikasi. Aksi sensitif dapat dilanjutkan beberapa menit ke depan.
         </p>
       )}
-      <Link href="/ringkasan" className={styles.link}>
-        Kembali ke dashboard
-      </Link>
+      {wajib && !verified ? (
+        <button type="button" className={styles.secondary} style={{ marginTop: 16 }} onClick={logout}>
+          Keluar
+        </button>
+      ) : (
+        <Link href="/ringkasan" className={styles.link}>
+          Kembali ke dashboard
+        </Link>
+      )}
     </>
   );
 }

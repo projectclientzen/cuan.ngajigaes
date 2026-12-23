@@ -26,7 +26,8 @@ export function PasswordLoginForm({ next }: { next: string }) {
       if (res.ok) {
         // Bersihkan cache klien sebelum masuk: pengguna sebelumnya di tab ini tidak boleh meninggalkan jejak.
         window.sessionStorage.clear();
-        router.replace(next);
+        const ok = (await res.json().catch(() => ({}))) as { password_change_required?: boolean };
+        router.replace(ok.password_change_required ? "/masuk/sandi" : next);
         router.refresh();
         return;
       }
@@ -37,8 +38,9 @@ export function PasswordLoginForm({ next }: { next: string }) {
       } else if (j.error?.code === "MFA_CODE_REQUIRED") {
         setNeedCode(true);
         setError("Masukkan kode 6 digit dari aplikasi autentikator Anda, atau salah satu kode cadangan.");
-      } else if (res.status === 403 && j.error?.code === "NO_STORE_ACCESS") {
-        setError(j.error.message ?? "Akun belum memiliki akses toko.");
+      } else if (res.status === 403 && j.error?.message) {
+        // Akun tanpa akses toko, atau sandi sementara yang sudah dipakai/kedaluwarsa.
+        setError(j.error.message);
       } else {
         setError("Login atau sandi salah.");
       }
@@ -50,7 +52,7 @@ export function PasswordLoginForm({ next }: { next: string }) {
   }
 
   return (
-    <form className={styles.form} onSubmit={submit} noValidate>
+    <form className={styles.form} method="post" onSubmit={submit} noValidate>
       <div className={styles.field}>
         <label htmlFor="login">Login</label>
         <input id="login" name="login" type="text" className={styles.input} autoComplete="username" autoCapitalize="none" spellCheck={false} required readOnly={pending} />

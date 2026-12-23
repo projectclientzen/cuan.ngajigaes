@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { Client } from "pg";
+import { lolosMfaPemilik } from "./lib/perf-mfa";
 
 const USERS = Number(process.env.PERF_USERS ?? 10);
 const ITER = Number(process.env.PERF_ITER ?? 30);
@@ -117,6 +118,7 @@ async function main() {
     await pg.end();
     const cookies: string[] = [];
     for (let i = 0; i < USERS; i++) cookies.push(await login(LOGINS[i % LOGINS.length]!));
+    await lolosMfaPemilik(dbUrl);
     for (const c of cookies) await hit(c, `/api/v1/overview?${Q}`); // pemanasan (JIT, koneksi)
     const hasil = [];
     hasil.push(await runScenario("ringkasan", cookies.slice(0, 1), ITER));

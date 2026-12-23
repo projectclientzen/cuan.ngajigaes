@@ -15,7 +15,7 @@ import { withTx } from "../../src/server/db/tx";
 import { withDatabase } from "../../src/server/db/url";
 import type { ApiError, MeResponse, ReconRowDto } from "../../src/types/api";
 import { connect, tempDatabase } from "./helpers";
-import { fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
+import { lolosMfa, fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("@/server/session", () => ({ getSession: async () => sess.current }));
@@ -66,6 +66,7 @@ async function loginAs(login: string, o: { mfa?: boolean; store?: string } = {})
   const s = fakeSession();
   s.sid = r.sessionId;
   sess.current = s;
+  await lolosMfa(pool, r.sessionId);
   if (o.mfa) await pool.query("update auth_sessions set mfa_verified_at = now() where id = $1", [r.sessionId]);
   if (o.store) await pool.query("update auth_sessions set store_id = $2 where id = $1", [r.sessionId, await storeId(o.store)]);
   return s;

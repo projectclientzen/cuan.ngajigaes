@@ -9,7 +9,7 @@ import { withDatabase } from "../../src/server/db/url";
 import { loginWithPassword } from "../../src/server/auth-login";
 import type { ApiError } from "../../src/types/api";
 import type { ExperimentDetailResponse, ExperimentListResponse, ProductDetailResponse, ProductListResponse, UnmappedResponse } from "../../src/types/produk";
-import { fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
+import { lolosMfa, fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
 import { connect, expectPgError, one, rolledBack } from "./helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
@@ -54,6 +54,7 @@ async function loginAs(login: string): Promise<FakeSession> {
   const s = fakeSession();
   s.sid = r.sessionId;
   sess.current = s;
+  await lolosMfa(pool, r.sessionId);
   return s;
 }
 
