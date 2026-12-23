@@ -169,3 +169,11 @@ MZ: VPS Contabo milik sendiri (yang dipakai Hermes) boleh langsung dipakai untuk
 | B3.7 | Biaya operasional (gaji) tidak dicatat di aplikasi | Laba operasional = gross profit − fee bila biaya operasional kosong |
 | B5.1 | Telegram, ke akun Telegram yang dipakai MZ sekarang | Notifier Telegram masih terkunci tanpa kode jaringan. Agen AE membangun adaptor nyata (token bot lewat `secret_ref`, chat ID di pengaturan), hanya aktif di live + ALERTS_ENABLED. Disarankan bot khusus alarm, bukan token bot Hermes |
 | B5.2 | Penerima: MZ saja | Satu chat ID |
+
+### Tambahan MZ 23 Des 2026 (siang)
+
+| No | Jawaban MZ | Akibat |
+|---|---|---|
+| B1.3b | Setuju gross profit dari omzet lunas Scalev − belanja Meta. Minta omzet iklan dan organik dipisah lewat UTM supaya gross profit iklan valid | Agen AD: ingest UTM order Scalev ke model atribusi yang ada (attr-1), rincian omzet iklan/organik/tidak diketahui, gross profit iklan, ROAS iklan (UTM) di samping ROAS Meta (atribusi). KPI gross profit utama tetap total |
+| B5.1 (ubah) | Telegram jarang dipakai. Tanpa kanal alarm luar dulu; MZ cek dashboard harian lewat HP (PWA) | Agen AE: Telegram dibatalkan (tetap terkunci), diganti PWA + banner alarm kritis di semua halaman. Akibat: alarm kritis (webhook mati, backup gagal) baru terlihat saat MZ membuka aplikasi, paling lambat sekitar 24 jam |
+| B2.3 (tegas) | Kode pemulihan MFA dipegang MZ sendiri, tanpa cadangan | Reset MFA darurat dari shell server tetap dibuat sebagai jalan terakhir |
