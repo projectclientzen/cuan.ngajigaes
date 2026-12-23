@@ -7,10 +7,12 @@ import { PgSource } from "../../src/server/live/pg-source";
 import { openLiveStream, type Recheck, type StreamOptions } from "../../src/server/live/stream";
 import { migrate } from "../../scripts/lib/migrate";
 import { tempDatabase } from "./helpers";
+import { asRole } from "./roles-helpers";
 
 export interface LiveDb {
   pool: Pool;
   url: string;
+  admin: Pool;
   storeA: string;
   storeB: string;
   connA: string;
@@ -22,7 +24,9 @@ export interface LiveDb {
 export async function liveDb(serverUrl: string): Promise<LiveDb> {
   const db = await tempDatabase(serverUrl);
   await migrate(db.url);
-  const pool = new Pool({ connectionString: db.url, max: 12 });
+  const url = asRole(db.url, "app");
+  const pool = new Pool({ connectionString: url, max: 12 });
+  const admin = new Pool({ connectionString: db.url, max: 2 });
   const mk = async (code: string, ext: string) => {
     const s = await pool.query<{ id: string }>("insert into stores (code, external_id, name) values ($1, $2, $1) returning id", [code, ext]);
     const c = await pool.query<{ id: string }>("insert into connections (store_id, provider, external_account) values ($1, 'scalev', $2) returning id", [s.rows[0]!.id, `acct-${code}`]);
@@ -32,13 +36,15 @@ export async function liveDb(serverUrl: string): Promise<LiveDb> {
   const b = await mk("store-b", "ext-b");
   return {
     pool,
-    url: db.url,
+    url,
+    admin,
     storeA: a.store,
     storeB: b.store,
     connA: a.conn,
     connB: b.conn,
     drop: async () => {
       await pool.end();
+      await admin.end();
       await db.drop();
     },
   };

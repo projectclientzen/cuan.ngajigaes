@@ -33,7 +33,8 @@ async function asApp<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
 
 beforeAll(async () => {
   sc = await cloneSeeded();
-  pool = sc.pool;
+  // Mekanisme pelindung diuji lewat peran buatan dan SET SESSION AUTHORIZATION: butuh superuser.
+  pool = sc.admin;
   storeA = sc.demo.storeUuid;
   await pool.query(`create role ${role} nologin nosuperuser nocreaterole`);
   await pool.query(`grant usage on schema public to ${role}`);
@@ -169,7 +170,7 @@ describe("pelindung retensi berbasis peran (0960)", () => {
   it("pembersih resmi (runPgRetention) tetap menghapus audit_log lama dan mengecualikan privacy/retention", async () => {
     await mkAudit("order", "pl-3");
     await mkAudit("privacy", "pl-3");
-    const r = (await runPgRetention(pool, { now: NOW, dryRun: false, only: ["audit_log"] }))!;
+    const r = (await runPgRetention(sc.worker, { now: NOW, dryRun: false, only: ["audit_log"] }))!;
     expect(r.results[0]!.count).toBeGreaterThanOrEqual(1);
     const left = (await pool.query("select entity from audit_log where entity_id = 'pl-3'")).rows.map((x: { entity: string }) => x.entity);
     expect(left).toEqual(["privacy"]);

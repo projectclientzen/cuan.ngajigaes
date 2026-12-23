@@ -88,7 +88,7 @@ beforeEach(async () => {
   delete (globalThis as { __ngWoowaGate?: unknown }).__ngWoowaGate;
   vi.restoreAllMocks();
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void logs.push(a.map(String).join(" ")));
-  await pool.query("truncate message_attempts, message_events, messages, broadcast_recipients, broadcasts, message_blocks, woowa_sender, woowa_inbound cascade");
+  await sc.admin.query("truncate message_attempts, message_events, messages, broadcast_recipients, broadcasts, message_blocks, woowa_sender, woowa_inbound cascade");
 });
 
 afterAll(async () => {
@@ -416,7 +416,7 @@ describe("webhook masuk", () => {
     const body = { from: phoneAt(6), message: "STOP", msg_id: "S-1" };
     await post(body);
     // Seolah penghentian pertama tidak tersimpan padahal event sudah tercatat.
-    await pool.query("truncate message_events, message_blocks cascade");
+    await sc.admin.query("truncate message_events, message_blocks cascade");
     expect((await post(body)).body.status).toBe("diterima");
     expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(6))])).toBe(1);
   });

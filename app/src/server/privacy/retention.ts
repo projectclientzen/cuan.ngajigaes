@@ -37,6 +37,9 @@ export interface RetentionRun {
   results: RetentionResult[];
 }
 
+/** Job retensi di antrean worker: dijadwalkan harian, atau diminta web yang tidak berhak menghapus (R-01). */
+export const RETENTION_JOB = { queue: "outbox", kind: "ops.retention" } as const;
+
 interface Purger {
   /** Hitung baris yang terkena (dry-run), dengan WHERE yang sama dengan purge. */
   count(q: Queryable, cutoff: Date): Promise<number>;

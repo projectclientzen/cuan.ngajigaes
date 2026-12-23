@@ -1,7 +1,7 @@
 import { describe, expect, inject, it } from "vitest";
 import { connect, expectPgError, one, rolledBack } from "./helpers";
 
-const url = inject("seededUrl");
+const url = inject("seededAdminUrl");
 
 // Peta ID berasal dari data seed: toko demo (A) dan toko B.
 async function ids(c: Awaited<ReturnType<typeof connect>>) {

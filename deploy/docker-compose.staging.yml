@@ -24,11 +24,22 @@ x-hardening: &hardening
 x-app-env: &app-env
   env_file: [ "${NG_ENV_FILE:-./env.staging}" ]
 
+# env_file membawa seluruh env.staging. Sandi superuser dan sandi peran dikosongkan di web, worker, migrate, seed dan backup
+# (`environment` menang atas env_file): tiap layanan hanya memegang URL perannya sendiri. Hanya `db` dan `roles` memegang superuser.
+x-tanpa-sandi-db: &tanpa-sandi-db
+  POSTGRES_PASSWORD: ""
+  NG_MIGRATE_DB_PASSWORD: ""
+  NG_APP_DB_PASSWORD: ""
+  NG_WORKER_DB_PASSWORD: ""
+
 x-worker: &worker
   <<: [*hardening, *app-env]
   image: ngajigaes-worker:${NG_TAG:-staging}
   build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
   networks: [backend]
+  environment: &worker-env
+    <<: *tanpa-sandi-db
+    DATABASE_URL: postgres://ngajigaes_worker:${NG_WORKER_DB_PASSWORD:?isi NG_WORKER_DB_PASSWORD di env.staging}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
   depends_on:
     migrate: { condition: service_completed_successfully }
   volumes:
@@ -55,7 +66,25 @@ services:
       timeout: 3s
       retries: 20
 
-  # Sekali jalan setiap `up`: migrasi berurutan (checksum, advisory lock). Gagal = web dan worker tidak mulai.
+  # Sekali jalan setiap `up`, satu-satunya layanan aplikasi yang memakai superuser: membuat peran, mengisi sandinya dari env dan
+  # memindahkan kepemilikan objek ke ngajigaes_migrate (idempoten). Gagal = migrasi, web dan worker tidak mulai.
+  roles:
+    <<: *app-env
+    image: ngajigaes-worker:${NG_TAG:-staging}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+    init: true
+    restart: "no"
+    command: ["npm", "run", "db:roles"]
+    environment:
+      ADMIN_DATABASE_URL: postgres://${POSTGRES_USER:-ngajigaes}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
+      NG_MIGRATE_DB_PASSWORD: ${NG_MIGRATE_DB_PASSWORD:?isi NG_MIGRATE_DB_PASSWORD di env.staging}
+      NG_APP_DB_PASSWORD: ${NG_APP_DB_PASSWORD:?isi NG_APP_DB_PASSWORD di env.staging}
+      NG_WORKER_DB_PASSWORD: ${NG_WORKER_DB_PASSWORD:?isi NG_WORKER_DB_PASSWORD di env.staging}
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Sekali jalan setiap `up`: migrasi berurutan (checksum, advisory lock) sebagai pemilik skema. Gagal = web dan worker tidak mulai.
   migrate:
     <<: *app-env
     image: ngajigaes-worker:${NG_TAG:-staging}
@@ -63,9 +92,12 @@ services:
     init: true
     restart: "no"
     command: ["npm", "run", "db:migrate"]
+    environment:
+      <<: *tanpa-sandi-db
+      MIGRATE_DATABASE_URL: postgres://ngajigaes_migrate:${NG_MIGRATE_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
     networks: [backend]
     depends_on:
-      db: { condition: service_healthy }
+      roles: { condition: service_completed_successfully }
 
   # Data uji sintetis. Sandi diberikan lewat NG_SEED_PASSWORD saat dijalankan (tidak ditulis ke berkas). Menolak APP_MODE=live.
   seed:
@@ -76,6 +108,8 @@ services:
     restart: "no"
     command: ["sh", "-c", "test -n \"$$NG_SEED_PASSWORD\" || { echo 'isi NG_SEED_PASSWORD di baris perintah (NG_SEED_PASSWORD=... docker compose ... run --rm seed)'; exit 1; }; npm run db:seed:test"]
     environment:
+      <<: *tanpa-sandi-db
+      DATABASE_URL: postgres://ngajigaes_migrate:${NG_MIGRATE_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
       NG_SEED_PASSWORD: ${NG_SEED_PASSWORD:-}
     networks: [backend]
     depends_on:
@@ -87,6 +121,9 @@ services:
     build: { context: .., dockerfile: deploy/Dockerfile, target: web }
     read_only: true
     tmpfs: ["/tmp"]
+    environment:
+      <<: *tanpa-sandi-db
+      DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD:?isi NG_APP_DB_PASSWORD di env.staging}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
     volumes: ["nextcache:/srv/app/.next/cache"]
     networks: [edge, backend]
     depends_on:
@@ -97,6 +134,7 @@ services:
     <<: *worker
     command: ["npm", "run", "worker"]
     environment:
+      <<: *worker-env
       OPS_BACKUP_DIR: /var/backups/ngajigaes
   worker-crm:
     <<: *worker
@@ -150,6 +188,9 @@ services:
     profiles: [ops]
     env_file: [ "${NG_ENV_FILE:-./env.staging}", "${NG_OPS_ENV_FILE:-./env.ops}" ]
     command: ["/srv/deploy-scripts/jadwal-backup.sh"]
+    environment:
+      <<: *tanpa-sandi-db
+      DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
     volumes: ["backup:/backup"]
     networks: [backend, egress]
     depends_on:

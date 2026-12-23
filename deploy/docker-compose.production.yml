@@ -21,11 +21,21 @@ x-app-env: &app-env
 x-live: &live
   APP_MODE: live
 
+# env_file membawa seluruh env.production. Sandi superuser dan sandi peran dikosongkan di web, worker, migrate dan backup
+# (`environment` menang atas env_file): tiap layanan hanya memegang URL perannya sendiri. Hanya `db` dan `roles` memegang superuser.
+x-tanpa-sandi-db: &tanpa-sandi-db
+  POSTGRES_PASSWORD: ""
+  NG_MIGRATE_DB_PASSWORD: ""
+  NG_APP_DB_PASSWORD: ""
+  NG_WORKER_DB_PASSWORD: ""
+
 x-worker: &worker
   <<: [*hardening, *app-env]
   image: ngajigaes-worker:${NG_TAG:-produksi}
   build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
-  environment: *live
+  environment: &worker-env
+    <<: [*live, *tanpa-sandi-db]
+    DATABASE_URL: postgres://ngajigaes_worker:${NG_WORKER_DB_PASSWORD:?isi NG_WORKER_DB_PASSWORD di env.production}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
   networks: [backend]
   cpus: "0.5"
   mem_limit: 512m
@@ -58,7 +68,26 @@ services:
       timeout: 3s
       retries: 20
 
-  # Sekali jalan setiap `up`: migrasi berurutan. Gagal = web dan worker tidak mulai.
+  # Sekali jalan setiap `up`, satu-satunya layanan aplikasi yang memakai superuser: membuat peran database, mengisi sandinya dari
+  # env dan memindahkan kepemilikan objek ke ngajigaes_migrate (idempoten). Gagal = migrasi, web dan worker tidak mulai.
+  roles:
+    <<: *app-env
+    image: ngajigaes-worker:${NG_TAG:-produksi}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+    init: true
+    restart: "no"
+    command: ["npm", "run", "db:roles"]
+    environment:
+      <<: *live
+      ADMIN_DATABASE_URL: postgres://${POSTGRES_USER:-ngajigaes}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
+      NG_MIGRATE_DB_PASSWORD: ${NG_MIGRATE_DB_PASSWORD:?isi NG_MIGRATE_DB_PASSWORD di env.production}
+      NG_APP_DB_PASSWORD: ${NG_APP_DB_PASSWORD:?isi NG_APP_DB_PASSWORD di env.production}
+      NG_WORKER_DB_PASSWORD: ${NG_WORKER_DB_PASSWORD:?isi NG_WORKER_DB_PASSWORD di env.production}
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Sekali jalan setiap `up`: migrasi berurutan sebagai pemilik skema. Gagal = web dan worker tidak mulai.
   migrate:
     <<: *app-env
     image: ngajigaes-worker:${NG_TAG:-produksi}
@@ -66,16 +95,20 @@ services:
     init: true
     restart: "no"
     command: ["npm", "run", "db:migrate"]
-    environment: *live
+    environment:
+      <<: [*live, *tanpa-sandi-db]
+      MIGRATE_DATABASE_URL: postgres://ngajigaes_migrate:${NG_MIGRATE_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
     networks: [backend]
     depends_on:
-      db: { condition: service_healthy }
+      roles: { condition: service_completed_successfully }
 
   app:
     <<: [*hardening, *app-env]
     image: ngajigaes-web:${NG_TAG:-produksi}
     build: { context: .., dockerfile: deploy/Dockerfile, target: web }
-    environment: *live
+    environment:
+      <<: [*live, *tanpa-sandi-db]
+      DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD:?isi NG_APP_DB_PASSWORD di env.production}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
     read_only: true
     tmpfs: ["/tmp"]
     volumes: ["nextcache:/srv/app/.next/cache"]
@@ -91,7 +124,7 @@ services:
     <<: *worker
     command: ["npm", "run", "worker"]
     environment:
-      <<: *live
+      <<: *worker-env
       OPS_BACKUP_DIR: /var/backups/ngajigaes
   worker-crm:
     <<: *worker
@@ -107,7 +140,9 @@ services:
     build: { context: .., dockerfile: deploy/Dockerfile, target: ops }
     profiles: [ops]
     env_file: ["./env.production", "./env.ops.production"]
-    environment: *live
+    environment:
+      <<: [*live, *tanpa-sandi-db]
+      DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
     command: ["/srv/deploy-scripts/jadwal-backup.sh"]
     volumes: ["backup:/backup"]
     networks: [backend, egress]

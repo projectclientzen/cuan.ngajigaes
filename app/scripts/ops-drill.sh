@@ -32,6 +32,8 @@ ls -la "$WORK/backup" | sed 's/^/  /'
 
 step "4. Restore ke DB baru dan verifikasi (harus LULUS)"
 TARGET_URL="$ROOT/$R1" AGE_IDENTITY_FILE="$WORK/kunci-pribadi.txt" ./scripts/ops-restore.sh "$PREFIX"; expect "0" "$?" "restore + verifikasi"
+expect "ng_purge_owner" "$(psql "$ROOT/$R1" -Atc "select pg_get_userbyid(proowner) from pg_proc where proname = 'ng_purge_messages'")" "fungsi purge kembali milik ng_purge_owner"
+expect "t" "$(psql "$ROOT/$R1" -Atc "select has_table_privilege('ngajigaes_app','orders','insert') and not has_table_privilege('ngajigaes_app','message_blocks','delete')")" "grant peran aplikasi terpasang lagi"
 echo "  status pengiriman setelah restore:"; psql "$ROOT/$R1" -Atc "select halted, reason from woowa_sender" | sed 's/^/    /'
 
 step "5. Kegagalan yang harus terdeteksi"

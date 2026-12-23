@@ -2,7 +2,9 @@
 
 Dasar: [KEPUTUSAN-B1-B5.md](../eksekusi/KEPUTUSAN-B1-B5.md) "subdomain staging menjadi produksi" (23 Des 2026). Pemilik tidak memakai terminal; semua perintah dijalankan Hermes di VPS. Latar umum (kapasitas, proksi, rotasi): [README.md](README.md).
 
-Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal (lokal saja dan S3 tiruan). **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata.
+Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal (lokal saja dan S3 tiruan). **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata. Pemisahan peran database (layanan `roles`, R-01) **belum dijalankan di kontainer**: diuji di PostgreSQL 16 lokal dan `docker compose config`.
+
+Produksi yang sudah berjalan dengan kode sebelum peran dipisah: jangan ulangi bagian 2 sampai 7, ikuti "Pasang peran DB pada produksi yang SUDAH berjalan".
 
 ## Aturan
 
@@ -45,7 +47,7 @@ cek5
 DC="docker compose --env-file env.production -f docker-compose.production.yml"
 DCO="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml --profile ops"
 # rahasia harus berbeda dari staging; tidak boleh ada keluaran "SAMA"
-for k in POSTGRES_PASSWORD SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY; do
+for k in POSTGRES_PASSWORD NG_MIGRATE_DB_PASSWORD NG_APP_DB_PASSWORD NG_WORKER_DB_PASSWORD SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY; do
   [ "$(grep "^$k=" env.production)" = "$(grep "^$k=" /srv/ngajigaes-staging/deploy/env.staging)" ] && echo "SAMA $k"; done
 ```
 
@@ -61,13 +63,16 @@ nice -n 10 docker build -f deploy/Dockerfile --target web    -t ngajigaes-web:pr
 nice -n 10 docker build -f deploy/Dockerfile --target worker -t ngajigaes-worker:produksi .
 nice -n 10 docker build -f deploy/Dockerfile --target ops    -t ngajigaes-ops:produksi .
 cd deploy
-$DC up -d
-$DC ps -a                                            # db healthy, migrate Exited (0), app healthy
+$DC up -d                                            # urutan: db, roles (db:roles), migrate, lalu web dan worker
+$DC ps -a                                            # db healthy, roles dan migrate Exited (0), app healthy
+$DC logs roles | tail -1                             # "Peran siap ... Sandi dipasang: ngajigaes_migrate, ngajigaes_app, ngajigaes_worker."
 curl -s http://127.0.0.1:3130/api/v1/health          # "status":"ok"
 docker ps --format '{{.Names}} {{.Ports}}' | grep ngajigaes-produksi   # hanya app: 127.0.0.1:3130->3100
 $DC exec -T worker node -e "fetch('https://api.scalev.com').then(r=>console.log(r.status),e=>console.log('GAGAL',e.cause?.code))"   # harus GAGAL
 cek5
 ```
+
+Peran database: `POSTGRES_USER` (superuser) hanya dipakai `db`, `roles` dan pemulihan. Web dan backup masuk sebagai `ngajigaes_app`, worker sebagai `ngajigaes_worker`, migrasi sebagai `ngajigaes_migrate` ([KEAMANAN.md](../eksekusi/KEAMANAN.md) bagian 3k). Ganti sandi peran: ubah `NG_*_DB_PASSWORD` di `env.production`, lalu `$DC up -d`.
 
 Bila `app` atau worker berhenti dengan pesan "Mode live butuh ..." atau "... terlalu lemah", periksa `env.production`. Itu disengaja.
 
@@ -195,9 +200,101 @@ cek5
 
 Staging dinyalakan lagi hanya saat uji (`start`). Bila perlu alamat: subdomain lain dengan DNS dari pemilik, sertifikat baru, dan `nginx/host-staging.conf.example`.
 
+## Pasang peran DB pada produksi yang SUDAH berjalan
+
+Untuk produksi yang dinaikkan dengan kode tanpa migrasi 1160 (web dan worker masih superuser). Bila produksi belum pernah naik, lewati: bagian 3 sudah memasang peran. Web mati dari langkah 4 sampai 6 (nginx membalas 502), jadi pilih jam sepi dan beri tahu pemilik. Bila konektor sudah menyala, ganti setiap `$DC up` di bawah dengan `$EG up` (bagian 8).
+
+```sh
+cd /srv/ngajigaes-produksi/deploy
+DC="docker compose --env-file env.production -f docker-compose.production.yml"
+DCO="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml --profile ops"
+cek5
+```
+
+**1. Backup dan titik mundur** (kode lama, belum ada yang berubah):
+
+```sh
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup     # harus "selesai"
+for i in web worker ops; do docker tag ngajigaes-$i:produksi ngajigaes-$i:sebelum; done
+git rev-parse --short HEAD                                                            # catat: hash lama
+install -d -m 0700 /root/ngajigaes-aktivasi
+install -m 0600 env.production /root/ngajigaes-aktivasi/env.production.sebelum-peran
+```
+
+**2. Env**: tambahkan tiga sandi peran (tidak tercetak). Kode lama mengabaikannya. Biarkan baris `DATABASE_URL` sampai langkah 7.
+
+```sh
+echo >> env.production
+for p in MIGRATE APP WORKER; do
+  grep -q "^NG_${p}_DB_PASSWORD=" env.production || echo "NG_${p}_DB_PASSWORD=$(openssl rand -hex 32)" >> env.production
+done
+grep -c "^NG_.*_DB_PASSWORD=" env.production          # harus 3
+```
+
+**3. Kode baru dan image** (web masih melayani):
+
+```sh
+cd /srv/ngajigaes-produksi && git fetch && git checkout <hash rilis yang disetujui>
+for t in web worker ops; do nice -n 10 docker build -f deploy/Dockerfile --target $t -t ngajigaes-$t:produksi . || break; done
+cd deploy
+```
+
+**4. Hentikan proses yang memegang koneksi**, agar pemindahan kepemilikan tidak menunggu lock:
+
+```sh
+$DCO stop app worker worker-crm worker-woowa backup
+```
+
+**5. `db:roles`** (superuser; satu transaksi, gagal = tidak ada yang berubah):
+
+```sh
+$DC run --rm roles                                    # "Peran siap ... Sandi dipasang: ngajigaes_migrate, ngajigaes_app, ngajigaes_worker."
+```
+
+**6. Migrasi lalu naikkan**:
+
+```sh
+$DC run --rm migrate                                  # memuat "diterapkan 1160_peran_aplikasi.sql"
+$DC up -d
+$DCO up -d backup
+$DC ps -a                                             # roles dan migrate Exited (0), app healthy
+```
+
+**7. Verifikasi**: jalankan bagian 9 butir 12, lalu:
+
+```sh
+curl -s http://127.0.0.1:3130/api/v1/health           # "status":"ok"
+$DC exec -T worker npm run ops:check                  # migrasi tertunda 0
+$DC logs --since 10m app worker worker-crm worker-woowa 2>&1 | grep -ciE "permission denied|statement timeout"   # 0
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup     # backup sebagai ngajigaes_app: "selesai"
+cek5
+```
+
+Minta pemilik masuk dan membuka Ringkasan. Semua lulus: hapus URL superuser lama dengan `sed -i '/^DATABASE_URL=/d' env.production` (compose sudah menimpanya).
+
+**Mundur.** Migrasi 1160 tidak menghapus atau mengubah data. `--no-deps` wajib: `migrate` versi lama menolak database yang sudah memuat 1160.
+
+- Aplikasi baru bermasalah, peran sehat (tetap bukan superuser):
+
+  ```sh
+  NG_TAG=sebelum $DC up -d --no-deps app worker worker-crm worker-woowa
+  NG_TAG=sebelum $DCO up -d --no-deps backup
+  ```
+
+- Peran bermasalah (kembali ke superuser; **konektor harus mati** selama itu, KEAMANAN bagian 6):
+
+  ```sh
+  cd /srv/ngajigaes-produksi && git checkout <hash lama> && cd deploy
+  install -m 0600 /root/ngajigaes-aktivasi/env.production.sebelum-peran env.production
+  NG_TAG=sebelum $DC up -d --no-deps app worker worker-crm worker-woowa
+  NG_TAG=sebelum $DCO up -d --no-deps backup
+  ```
+
+  Peran, grant dan kepemilikan baru boleh ditinggal. Lapor keluaran galatnya.
+
 ## 8. Menyalakan konektor (dokumen saja; jangan dijalankan tanpa izin tertulis pemilik per langkah)
 
-**BERHENTI dulu**: gerbang bagian 9 harus terisi, termasuk butir R-01 yang saat ini **belum terpenuhi**.
+**BERHENTI dulu**: gerbang bagian 9 harus terisi, termasuk butir 12 (R-01).
 
 Urutan: Scalev, lalu Meta. **WooWa tetap mati** (Fase 4): `WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`.
 
@@ -280,7 +377,7 @@ Isi hasil tiap baris di laporan. Satu baris gagal = konektor tidak dinyalakan.
 | # | Periksa | Perintah | Lulus bila |
 |---|---|---|---|
 | 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED META_PURCHASE_VALUE_VALIDATED` | baris pertama `live`; `true` hanya `META_PURCHASE_VALUE_VALIDATED` dan flag konektor yang sudah diizinkan |
-| 2 | Rahasia berbeda dari staging, berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
+| 2 | Rahasia berbeda dari staging (termasuk tiga sandi peran), berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
 | 3 | Header | `curl -sI https://$PROD_HOST/masuk` | CSP dengan `nonce-`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; HSTS tepat satu |
 | 4 | Cookie | bagian 7 | `__Host-`, `Secure`, `HttpOnly`, `SameSite=lax` |
 | 5 | Port | dari komputer di luar VPS: `nc -vz <ip> 5432 3100 3120 3130` | semua gagal |
@@ -290,10 +387,21 @@ Isi hasil tiap baris di laporan. Satu baris gagal = konektor tidak dinyalakan.
 | 9 | Backup terenkripsi (lokal; R2 menyusul bagian 10), restore lulus | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
 | 10 | Tanpa akun uji dan data uji | query bagian 4 | `1\|0` |
 | 11 | Dependensi | di checkout rilis: `cd app && npm audit --omit=dev` | tanpa temuan tinggi atau kritis |
-| 12 | **R-01: aplikasi bukan superuser PostgreSQL** | `$DC exec -T db psql -U ngajigaes -d ngajigaes_prod -Atc "select rolsuper from pg_roles where rolname = 'ngajigaes'"` | `f`. **Saat ini `t`**: paket ini belum memisahkan peran. [KEAMANAN.md](../eksekusi/KEAMANAN.md) bagian 6 melarang konektor menyala sebelum ini beres. Lapor; jangan lewati sendiri |
+| 12 | **R-01: web dan worker bukan superuser PostgreSQL** | perintah "Butir 12" di bawah tabel | `ngajigaes_app\|f` dan `ngajigaes_worker\|f`; daftar koneksi hanya `ngajigaes_app` dan `ngajigaes_worker`, keduanya muncul, tanpa `ngajigaes` |
+
+Butir 12. `POSTGRES_USER` (`ngajigaes`) memang tetap superuser; yang diperiksa adalah peran yang dipakai aplikasi. `curl` membuat web membuka koneksi (ditutup lagi setelah sekitar 10 detik menganggur), jadi jalankan kedua baris berurutan:
 
 ```sh
-for k in SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY POSTGRES_PASSWORD SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN; do
+curl -s http://127.0.0.1:3130/api/v1/health; echo
+$DC exec -T db psql -U ngajigaes -d ngajigaes_prod -At \
+  -c "select rolname, rolsuper from pg_roles where rolname in ('ngajigaes_app','ngajigaes_worker') order by 1" \
+  -c "select usename, count(*) from pg_stat_activity where datname = 'ngajigaes_prod' and backend_type = 'client backend' and pid <> pg_backend_pid() group by 1 order by 1"
+```
+
+Perulangan butir 8:
+
+```sh
+for k in NG_MIGRATE_DB_PASSWORD NG_APP_DB_PASSWORD NG_WORKER_DB_PASSWORD SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY POSTGRES_PASSWORD SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN; do
   v=$(grep "^$k=" env.production | cut -d= -f2-); [ -n "$v" ] && $DCO logs --no-color 2>&1 | grep -qF -- "$v" && echo "BOCOR $k"; done
 ```
 
@@ -325,4 +433,4 @@ for i in web worker ops; do docker tag ngajigaes-$i:produksi ngajigaes-$i:sebelu
 git fetch && git checkout <hash baru>    # lalu bangun tiga image seperti bagian 3, dan `$DC up -d` (atau `$EG up -d`)
 ```
 
-Mundur: `NG_TAG=sebelum $DC up -d`. Migrasi tidak bisa dibatalkan; bila versi lama tidak jalan dengan skema baru, pulihkan backup ke database baru (OPERASI bagian 6).
+Mundur: `NG_TAG=sebelum $DC up -d`. Bila rilis baru membawa migrasi, `migrate` versi lama menolak database itu: pakai `NG_TAG=sebelum $DC up -d --no-deps app worker worker-crm worker-woowa`. Migrasi tidak bisa dibatalkan; bila versi lama tidak jalan dengan skema baru, pulihkan backup ke database baru (OPERASI bagian 6).

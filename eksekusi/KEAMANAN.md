@@ -32,8 +32,8 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 
 | ID | Risiko | Tingkat | Catatan dan syarat staging |
 |---|---|---|---|
-| R-01 | Pelindung append-only tidak menahan **superuser PostgreSQL** atau anggota `ng_purge_owner` (mereka bisa `SET ROLE` atau mematikan trigger). Di lingkungan lokal aplikasi memakai superuser. | Tinggi bila dilanggar | Staging dan produksi: peran aplikasi **bukan superuser**, **bukan anggota** `ng_purge_owner`, tanpa hak `TRUNCATE` (trigger baris tidak menjaga TRUNCATE), tanpa `ALTER`/`DROP` pada tabel append-only. Migrasi dijalankan peran terpisah. Paket staging di `deploy/` (Agen L) harus membuat peran ini. |
-| R-02 | Fungsi pembersih menerima `cutoff` apa saja. Peran dengan `ng_purge_runner` yang dikuasai penyerang bisa menghapus audit dan riwayat pesan yang sudah terminal, termasuk yang masih muda. Batas bawah masa simpan dijaga domain/API, bukan SQL, karena tes retensi memakai waktu simulasi di masa depan (batas `now()` di SQL membuat tes itu tidak mungkin). Fungsi tetap menjaga: entitas `privacy`/`retention` tidak pernah terhapus, pesan berisi STOP tidak terhapus, `consent_log` dan `message_blocks` tidak tersentuh. | Sedang | Beri `ng_purge_runner` hanya ke peran login worker (`GRANT ng_purge_runner TO <peran_worker>`), bukan ke peran web. Migrasi memberi keanggotaan itu ke peran yang menjalankannya bila bukan superuser (agar pengaturan satu peran tetap jalan); cabut dari peran web bila dipisah. |
+| R-01 | Pelindung append-only tidak menahan **superuser PostgreSQL** atau anggota `ng_purge_owner` (mereka bisa `SET ROLE` atau mematikan trigger). | Tinggi bila dilanggar | **Diperbaiki di kode, paket staging dan paket produksi** (Agen AL, `agen/peran-db`, bagian 3k): web, worker, migrasi dan backup memakai peran non-superuser; superuser hanya dipakai layanan `roles` dan pemulihan. **Belum berlaku di server mana pun** sampai staging atau produksi dinaikkan dengan kode ini (produksi yang sudah berjalan: `deploy/README-produksi.md`, "Pasang peran DB"). Sisa: `ngajigaes_migrate` pemilik skema, jadi pemegang sandinya tetap bisa mematikan trigger; superuser tetap bisa segalanya. Pengembangan lokal (`db:up`) masih memakai superuser. |
+| R-02 | Fungsi pembersih menerima `cutoff` apa saja. Peran dengan `ng_purge_runner` yang dikuasai penyerang bisa menghapus audit dan riwayat pesan yang sudah terminal, termasuk yang masih muda. Batas bawah masa simpan dijaga domain/API, bukan SQL, karena tes retensi memakai waktu simulasi di masa depan (batas `now()` di SQL membuat tes itu tidak mungkin). Fungsi tetap menjaga: entitas `privacy`/`retention` tidak pernah terhapus, pesan berisi STOP tidak terhapus, `consent_log` dan `message_blocks` tidak tersentuh. | Sedang | Sejak 1160 hanya `ngajigaes_worker` anggota `ng_purge_runner` (dan `ngajigaes_migrate` dengan ADMIN). Web tidak anggota: ia hanya mendapat EXECUTE pada dua fungsi penyamaran (`ng_scrub_stage_history_reason`, `ng_scrub_provider_ref`), dan retensi nyata yang diminta lewat API diantre ke worker (balasan 202, audit `retention.requested`). |
 | R-03 | `style-src 'unsafe-inline'`: 30 komponen memakai atribut `style` (lebar bar, grafik). Injeksi CSS masih mungkin; injeksi skrip tidak (skrip bernonce, tanpa `unsafe-inline`/`unsafe-eval`). | Rendah | Pindahkan gaya dinamis ke variabel CSS atau kelas bila ingin menutupnya. |
 | R-04 | CSRF memakai `Host`/`X-Forwarded-Host`. Proksi yang tidak meneruskan `Host` asli membuat **semua** mutasi browser ditolak 403 (gagal tertutup, bukan celah). | Operasional | Konfigurasi proksi harus meneruskan `Host` (`proxy_set_header Host $host`) atau `X-Forwarded-Host`. Uji di staging. |
 | R-05 | Alamat klien untuk pembatas laju diambil dari entri terakhir `X-Forwarded-For`. Tanpa proksi tepercaya di depan, klien bisa memalsukannya dan menghindari bucket IP (bucket akun tetap berlaku). | Rendah | Server hanya mendengar di `127.0.0.1`; wajib di belakang proksi yang menimpa `X-Forwarded-For`. |
@@ -198,9 +198,25 @@ Uji lokal dari sisi penyerang di internet. Bukan uji penetrasi. Rincian dan tabe
 | R-51 | Form masuk dan ganti sandi tanpa `method`: submit sebelum JavaScript siap menjadi GET, sandi masuk URL (log proksi, riwayat browser). | Sedang | **Diperbaiki**: `method="post"`. Terbukti merah lalu hijau di `p4-sandi-sementara.spec.ts`. |
 | R-52 | Siapa pun yang tahu login bisa terus mengunci akun itu dengan sandi salah (penguncian sampai 15 menit per putaran). Satu-satunya pengguna adalah pemilik. | Rendah | **Terbuka**, konsekuensi penguncian per akun. Login pemilik jangan dipublikasikan; bila terjadi, batasi alamat penyerang di proksi. |
 
+## 3k. Pemisahan peran database (Agen AL, `agen/peran-db`, R-01)
+
+| Peran login | Dipakai | Hak | Batas waktu (statement / idle dalam transaksi / lock) |
+|---|---|---|---|
+| `ngajigaes` (`POSTGRES_USER`) | layanan `db` dan `roles`, pemulihan backup | superuser | bawaan server |
+| `ngajigaes_migrate` | `migrate`, `seed` | pemilik database, skema dan objek; `CREATEROLE`; bukan superuser | tanpa batas |
+| `ngajigaes_app` | web, backup | DML; tabel append-only hanya SELECT dan INSERT; tanpa DDL, TRUNCATE, TEMP | 30 dtk / 60 dtk / 10 dtk |
+| `ngajigaes_worker` | tiga worker | hak `ngajigaes_app` + `ng_purge_runner` | 5 mnt / 5 mnt / 30 dtk |
+
+- Migrasi `1160_peran_aplikasi.sql` membuat peran (tanpa sandi), memasang batas waktu bila peran belum punya, dan fungsi `ng_apply_role_grants()`. Runner memanggil ulang fungsi itu setelah migrasi baru, jadi tabel baru ikut ter-grant dan tabel append-only baru ikut ditutup.
+- `npm run db:roles` (superuser) mengisi sandi dari env, memindahkan kepemilikan objek lama ke `ngajigaes_migrate` dan memasang grant. Menolak dijalankan bukan superuser. Aman diulang.
+- Dibuktikan lokal (PostgreSQL 16): `tests/integration/peran-db.test.ts` (24 tes), seluruh suite integrasi berjalan dengan peran aplikasi, P4 e2e dengan web berperan aplikasi, latihan restore, simulasi naik dari database produksi berperan superuser dengan web mode live. **Belum dibuktikan**: compose di kontainer, VPS, PostgreSQL selain 16.
+- Batas: batas waktu peran adalah nilai awal sesi; SQL yang disuntikkan bisa menaikkannya untuk sesinya sendiri (`SET statement_timeout = 0`). Ia melindungi dari kueri macet, bukan dari penyerang. Peran aplikasi masih bisa UPDATE dan DELETE pada tabel biasa (order, pembayaran): itu dijaga kode, trigger dan backup, bukan grant. Daftar tabel yang ditutup diturunkan dari nama empat fungsi pelindung; pelindung append-only baru dengan nama fungsi lain harus ditambahkan ke `ng_apply_role_grants()`.
+
+Prosedur operator: [catatan/agen-AL-peran-db.md](catatan/agen-AL-peran-db.md).
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
-- [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
+- [x] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE` (bagian 3k, di berkas compose; periksa di server sesudah naik).
 - [ ] Proksi: TLS, meneruskan `Host`, menimpa `X-Forwarded-For`, SSE tanpa buffering, batas ukuran isi dan laju.
 - [ ] `APP_MODE=test` untuk staging; `SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY` acak (`openssl rand`), berbeda dari produksi dan tidak di Git.
 - [ ] Cookie sesi: di staging `test` cookie `Secure` mengikuti `NODE_ENV=production`; pastikan TLS aktif sebelum login nyata.
@@ -222,7 +238,7 @@ HSTS ganda sudah dihapus. Diuji lokal dengan upstream tiruan yang mengirim HSTS 
 
 Build standalone (`NG_STANDALONE=1 npm run build`, dijalankan lewat `node .next/standalone/server.js`, `APP_MODE=demo`) diverifikasi: `/masuk` memuat CSP bernonce (nonce berbeda tiap permintaan) dan semua header di atas; 404 memuat CSP bernonce; API memuat `default-src 'none'`; POST lintas origin ke `/api/v1/session` dibalas 403. Header memang berasal dari `proxy.ts` dan `next.config.ts` yang ikut dalam bundel standalone.
 
-Peran database di staging: `docker-compose.staging.yml` memakai satu peran (`POSTGRES_USER`, superuser) untuk migrasi, web dan semua worker. Pembersih retensi (migrasi 0960) tetap jalan tanpa `GRANT ng_purge_runner` karena superuser melewati pemeriksaan EXECUTE, jadi tidak ada GRANT yang perlu ditambahkan. Tetapi itu berarti staging melanggar syarat "aplikasi bukan superuser" di bagian 4 dan pelindung append-only tidak menahan peran itu (R-01). Saat peran dipisah (migrator vs aplikasi non-superuser), tambahkan `GRANT ng_purge_runner TO <peran worker>` sesudah migrasi.
+Peran database di staging: `docker-compose.staging.yml` memakai tiga peran non-superuser (bagian 3k); superuser hanya di layanan `db` dan `roles`. Staging yang sudah jalan baru memakainya setelah dinaikkan ulang.
 
 ## 5. Cara memverifikasi ulang
 
@@ -240,7 +256,7 @@ npm audit --omit=dev
 Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yang belum terpenuhi.
 
 **Semua konektor**
-- [ ] Bagian 4 terpenuhi, terutama peran database terpisah dan aplikasi bukan superuser (R-01). Paket staging sekarang masih memakai superuser (bagian 4a).
+- [ ] Bagian 4 terpenuhi, terutama peran database terpisah dan aplikasi bukan superuser (R-01). Kode dan compose staging siap (bagian 3k); centang setelah `select rolname, rolsuper from pg_roles` dan `pg_stat_activity` di server membuktikannya.
 - [ ] Proksi membatasi ukuran isi dan laju, termasuk di `/api/webhooks/` (aplikasi tidak membatasi laju webhook). Impor CSV dan API terautentikasi punya batas laju di aplikasi; ukuran isi tetap di proksi (R-06).
 - [ ] Rahasia hanya lewat `secret_ref` (`env:` atau berkas rahasia), berbeda antara staging dan produksi, tidak pernah masuk log, Git atau jawaban API. Periksa log sesudah uji pertama.
 - [ ] `npm audit --omit=dev`, unit, integrasi dan e2e lulus.
@@ -266,7 +282,7 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [x] R-29 diperbaiki: hapus data mengosongkan catatan putusan (`c0b236b`).
 - [x] R-30 diperbaiki: saklar yang dimatikan juga berlaku untuk pesan yang antre ulang (`c0b236b`).
 - [ ] Nomor uji internal disiapkan: nomor tim yang tidak ada di daftar kontak (kontak ditolak sejak `6f2a4e6`).
-- [ ] Peran basis data aplikasi web memakai `statement_timeout` (mis. `alter role <peran> set statement_timeout = '30s'`, diuji dulu; worker dan migrasi boleh lebih longgar). Sejak `a0918e6` antrean pemuatan dilepas sesudah 30 dtk, tetapi permintaan dengan data yang belum berubah masih menunggu kueri yang menggantung, dan koneksinya tetap terpakai.
+- [ ] Peran basis data aplikasi web memakai `statement_timeout`: dipasang migrasi 1160 (30 dtk web, 5 mnt worker). Centang setelah `show statement_timeout` di server sesuai. Sejak `a0918e6` antrean pemuatan dilepas sesudah 30 dtk, jadi kueri yang menggantung kini juga diputus di database.
 - [ ] Prosedur Buka kembali dipahami pemilik (R-35): layar meminta pilihan bila ada antrean nyata lama; bawaannya tidak mengirim.
 - [x] R-33: hapus data mengosongkan ID pesan penyedia apa pun bentuknya.
 - [ ] R-36: templat nginx terbaru terpasang di server (batas woowa 100/dtk burst 200). Kirim ulang WooWa saat 503 tetap belum diketahui.

@@ -10,6 +10,8 @@ services:
     profiles: [perf]
     env_file: ["${NG_ENV_FILE:-./env.staging}"]
     environment:
+      # perf:seed membuat ulang database ngajigaes_perf, jadi layanan uji ini memakai superuser (hanya latihan lokal).
+      DATABASE_URL: ${PERF_DATABASE_URL:?isi PERF_DATABASE_URL}
       PERF_BASE_URL: https://${STAGING_HOST}
       NODE_EXTRA_CA_CERTS: /certs/fullchain.pem
       PERF_TAG: kontainer

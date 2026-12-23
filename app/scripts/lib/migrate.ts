@@ -80,6 +80,10 @@ export async function migrate(url: string, opts: { dir?: string; log?: (m: strin
       log(`diterapkan ${f.name}`);
       result.applied.push(f.name);
     }
+    // Tabel baru sudah ter-grant lewat default privileges; ini menerapkan ulang pengetatannya (append-only) bagi migrasi baru.
+    if (result.applied.length && (await client.query("select to_regprocedure('ng_apply_role_grants()') is not null as ada")).rows[0].ada) {
+      await client.query("select ng_apply_role_grants()");
+    }
     return result;
   } finally {
     await client.query("select pg_advisory_unlock($1)", [LOCK_KEY]).catch(() => undefined);

@@ -34,6 +34,17 @@ describe("deploy/docker-compose", () => {
     for (const s of Object.values(vps.services)) expect(s.networks).toBeUndefined();
   });
 
+  it("tiap layanan memakai peran DB-nya sendiri; sandi superuser hanya di db dan roles (KEAMANAN R-01)", () => {
+    const peran: Record<string, string> = { app: "app", backup: "app", worker: "worker", "worker-crm": "worker", "worker-woowa": "worker", seed: "migrate" };
+    const env = (n: string) => (base.services[n] as { environment: Record<string, string> }).environment;
+    for (const [n, role] of Object.entries(peran)) expect(env(n).DATABASE_URL, n).toMatch(new RegExp(`^postgres://ngajigaes_${role}:`));
+    expect(env("migrate").MIGRATE_DATABASE_URL).toMatch(/^postgres:\/\/ngajigaes_migrate:/);
+    for (const n of [...Object.keys(peran), "migrate"]) {
+      for (const k of ["POSTGRES_PASSWORD", "NG_MIGRATE_DB_PASSWORD", "NG_APP_DB_PASSWORD", "NG_WORKER_DB_PASSWORD"]) expect(env(n)[k], `${n}.${k}`).toBe("");
+    }
+    expect(read("env.staging.example")).not.toMatch(/^(MIGRATE_|ADMIN_)?DATABASE_URL=/m);
+  });
+
   it("healthcheck image web memakai /api/v1/health", () => {
     expect(read("Dockerfile")).toContain("fetch('http://127.0.0.1:3100/api/v1/health')");
   });
@@ -51,7 +62,7 @@ describe("deploy/docker-compose.production", () => {
   it("proyek terpisah dari staging, tanpa seed dan tanpa proksi compose", () => {
     expect(prod.name).toBe("ngajigaes-produksi");
     expect(prod.name).not.toBe((base as unknown as { name: string }).name);
-    expect(nama).toEqual(["app", "backup", "db", "migrate", "worker", "worker-crm", "worker-woowa"]);
+    expect(nama).toEqual(["app", "backup", "db", "migrate", "roles", "worker", "worker-crm", "worker-woowa"]);
     expect(read("docker-compose.production.yml")).not.toMatch(/db:seed|NG_SEED|env\.staging/);
   });
 
@@ -69,18 +80,29 @@ describe("deploy/docker-compose.production", () => {
 
   it("worker tanpa egress bawaan; DB hanya di backend internal", () => {
     expect(prod.networks.backend!.internal).toBe(true);
-    for (const n of ["db", "migrate", "worker", "worker-crm", "worker-woowa"]) expect(prod.services[n]!.networks, n).toEqual(["backend"]);
+    for (const n of ["db", "roles", "migrate", "worker", "worker-crm", "worker-woowa"]) expect(prod.services[n]!.networks, n).toEqual(["backend"]);
     expect(nama.filter((n) => prod.services[n]!.networks?.includes("egress"))).toEqual(["backup"]);
     const egress = parse(read("docker-compose.egress.yml")) as Compose;
     for (const n of Object.keys(egress.services)) expect(prod.services[n], n).toBeDefined();
   });
 
   it("layanan yang jalan terus dibatasi CPU dan RAM", () => {
-    for (const n of nama.filter((x) => x !== "migrate")) {
+    for (const n of nama.filter((x) => x !== "migrate" && x !== "roles")) {
       expect(prod.services[n]!.cpus, n).toBeDefined();
       expect(prod.services[n]!.mem_limit, n).toBeDefined();
       expect(prod.services[n]!.restart, n).toBe("unless-stopped");
     }
+  });
+
+  it("tiap layanan memakai peran DB-nya sendiri; sandi superuser hanya di db dan roles (KEAMANAN R-01)", () => {
+    const env = (n: string) => prod.services[n]!.environment!;
+    const peran: Record<string, string> = { app: "app", backup: "app", worker: "worker", "worker-crm": "worker", "worker-woowa": "worker" };
+    for (const [n, role] of Object.entries(peran)) expect(env(n).DATABASE_URL, n).toMatch(new RegExp(`^postgres://ngajigaes_${role}:`));
+    expect(env("migrate").MIGRATE_DATABASE_URL).toMatch(/^postgres:\/\/ngajigaes_migrate:/);
+    for (const n of [...Object.keys(peran), "migrate"]) {
+      for (const k of ["POSTGRES_PASSWORD", "NG_MIGRATE_DB_PASSWORD", "NG_APP_DB_PASSWORD", "NG_WORKER_DB_PASSWORD"]) expect(env(n)[k], `${n}.${k}`).toBe("");
+    }
+    expect(read("env.production.example")).not.toMatch(/^(MIGRATE_|ADMIN_)?DATABASE_URL=/m);
   });
 
   it("contoh env: konektor, kirim dan alarm mati; backup lokal dulu; nilai contoh ditolak saat start", () => {
@@ -99,8 +121,11 @@ describe("deploy/docker-compose.production", () => {
       for (const f of ["scripts", "env.production.example", "env.ops.production.example"]) cpSync(new URL(`../../../deploy/${f}`, import.meta.url), join(dir, f), { recursive: true });
       execFileSync("bash", [join(dir, "scripts/gen-env-staging.sh"), "production"], { stdio: "pipe" });
       const e = envFile(readFileSync(join(dir, "env.production"), "utf8"));
-      expect(() => loadEnv(e)).not.toThrow();
-      expect(e.DATABASE_URL).toBe(`postgres://ngajigaes:${e.POSTGRES_PASSWORD}@db:5432/ngajigaes_prod`);
+      // DATABASE_URL disusun compose dari sandi peran.
+      expect(() => loadEnv({ ...e, DATABASE_URL: `postgres://ngajigaes_app:${e.NG_APP_DB_PASSWORD}@db:5432/ngajigaes_prod` })).not.toThrow();
+      const sandi = [e.POSTGRES_PASSWORD, e.NG_MIGRATE_DB_PASSWORD, e.NG_APP_DB_PASSWORD, e.NG_WORKER_DB_PASSWORD];
+      for (const s of sandi) expect(s).toMatch(/^[0-9a-f]{64}$/);
+      expect(new Set(sandi).size).toBe(4);
       expect(envFile(readFileSync(join(dir, "env.ops.production"), "utf8")).AGE_RECIPIENT).toMatch(/GANTI/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
