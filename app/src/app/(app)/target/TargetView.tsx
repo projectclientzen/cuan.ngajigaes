@@ -4,16 +4,17 @@ import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, EmptyState, GoalCard, Panel, PanelSkeleton, Row } from "@/components/ui";
-import { fmtDateTime, num, rp } from "@/domain/format";
+import { fmtDateTime, rp } from "@/domain/format";
 import type { TargetResponse } from "@/types/api";
 import { useApi } from "@/features/api";
 import { qs } from "@/features/period";
 import { TargetDialog, monthLabel } from "@/features/target/TargetDialog";
 import { LoadError } from "@/features/ui";
+import { PnlPanel } from "./PnlPanel";
 import styles from "./target.module.css";
 
 export function TargetView() {
-  const { data, error, reload } = useApi<TargetResponse>("/api/v1/targets", { revalidateOn: ["target", "order", "payment", "refund"] });
+  const { data, error, reload } = useApi<TargetResponse>("/api/v1/targets", { revalidateOn: ["target", "order", "payment", "refund", "ad", "source"] });
   const [open, setOpen] = useState(false);
   const t = data?.target;
   const month = t ? monthLabel(t.month) : "Desember";
@@ -49,6 +50,7 @@ export function TargetView() {
               action={t.can_edit ? <Button variant="primary" onClick={() => setOpen(true)}>Atur target</Button> : undefined}
             />
           </Panel>
+          {data.pnl ? <PnlPanel pnl={data.pnl} target={t} /> : null}
           <TargetDialog open={open} onClose={() => setOpen(false)} target={t} onSaved={reload} />
         </>
       ) : (
@@ -75,11 +77,6 @@ export function TargetView() {
                 />
                 <Row label="Sisa target" value={money(t.remaining)} />
                 <Row label="Proyeksi akhir bulan" sub={`Berdasarkan rata-rata ${isGross ? "gross profit" : "omzet"} ${t.days_closed} hari`} value={t.projection === null ? "—" : rp(Number(t.projection))} />
-                <Row
-                  label="Order per hari yang diperlukan"
-                  sub={t.avg_order === null ? undefined : `Rata-rata per order ${rp(Number(t.avg_order))}`}
-                  value={t.orders_per_day_needed === null ? "—" : num(t.orders_per_day_needed)}
-                />
               </Panel>
               {t.spend_limit != null ? (
                 <Panel pad title="Pagu">
@@ -106,13 +103,13 @@ export function TargetView() {
                 basisLabel={isGross ? "gross profit" : undefined}
                 provisional={t.actual_state !== "complete"}
                 pct={t.pct}
-                dailyNeed={t.daily_need === null ? null : Number(t.daily_need)}
                 canEdit={t.can_edit}
                 decorativeEdit
                 onEdit={() => setOpen(true)}
               />
             </div>
           </div>
+          {data.pnl ? <PnlPanel pnl={data.pnl} target={t} /> : null}
           <TargetDialog open={open} onClose={() => setOpen(false)} target={t} onSaved={reload} />
         </>
       )}

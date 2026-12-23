@@ -25,10 +25,11 @@ test.describe("F01 Ringkasan bisnis", () => {
     await expect(page.getByRole("link", { name: /Belanja iklan/ })).toContainText("ROAS 4,09×");
   });
 
-  test("kartu Target Desember: 65,0% dan Rp1.749.563 per hari, ada tombol Ubah target", async ({ page }) => {
+  test("kartu Target Desember: 65,0% dan Kurang Rp27.993.000, ada tombol Ubah target", async ({ page }) => {
     const kartu = page.getByText("Target Desember").locator("xpath=ancestor::*[self::section or self::article or self::div][.//*[contains(text(),'65,0%')]][1]");
     await expect(kartu).toContainText("65,0%");
-    await expect(kartu).toContainText("Rp1.749.563");
+    await expect(kartu).toContainText("Kurang Rp27.993.000");
+    await expect(kartu).not.toContainText("/ hari");
     await expect(page.getByRole("button", { name: "Ubah target" })).toBeVisible();
   });
 

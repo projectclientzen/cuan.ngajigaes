@@ -329,7 +329,7 @@ describe("target berversi (demo)", () => {
 
   it("bulan tanpa rencana: configured=false dan aksi Atur target; bulan ini tak bisa dibuat ulang lewat POST", async () => {
     const nov = await targets("?month=2026-11");
-    expect(nov.target).toMatchObject({ month: "2026-11", configured: false, goal: "0", revision: 0, pct: 0, daily_need: null, status: null });
+    expect(nov.target).toMatchObject({ month: "2026-11", configured: false, goal: "0", revision: 0, pct: 0, remaining: "0", status: null });
     expect(nov.history).toEqual([]);
     expect((await getTargets(get("/targets?month=2026-13"))).status).toBe(422);
     expect((await getTargets(get("/targets?month=desember"))).status).toBe(422);
@@ -346,10 +346,10 @@ describe("target berversi (demo)", () => {
     const after = (await targets()).target;
     expect(after.basis).toBe("net_sales");
     expect(after.actual).toBe(before.actual);
-    expect(after.daily_need).toBe(before.daily_need);
+    expect(after.remaining).toBe(before.remaining);
   });
 
-  it("bobot memengaruhi laju target (selisih terhadap target kumulatif), bukan kebutuhan harian rata-rata", async () => {
+  it("bobot memengaruhi laju target (selisih terhadap target kumulatif), bukan sisa target", async () => {
     const even = (await targets()).target;
     // 100% bobot pada dua hari pertama → target kumulatif sampai hari ke-15 = seluruh target
     const w = [5000, 5000, ...Array(29).fill(0)];
@@ -358,7 +358,7 @@ describe("target berversi (demo)", () => {
     expect(t.expected_to_date).toBe("80000000");
     expect(Number(t.gap)).toBe(52_007_000 - 80_000_000);
     expect(t.status).toBe("behind");
-    expect(t.daily_need).toBe(even.daily_need);
+    expect(t.remaining).toBe(even.remaining);
   });
 
   it("CS tidak boleh membaca atau mengubah target; pengamat membaca tetapi tidak mengubah", async () => {
@@ -367,5 +367,40 @@ describe("target berversi (demo)", () => {
     actAs("viewer");
     expect((await getTargets(get("/targets"))).status).toBe(200);
     expect((await put({ goal: 80_000_000, revision: 1 })).status).toBe(403);
+  });
+});
+
+describe("GET /targets: PnL harian", () => {
+  const targets = async () => body<TargetResponse>(await getTargets(get("/targets")));
+
+  it("per hari sampai hari berjalan; akumulasi mengikuti dasar target (bawaan omzet lunas)", async () => {
+    const p = (await targets()).pnl!;
+    expect(p).toMatchObject({ show_finance: true, show_spend: true });
+    expect(p.days.map((d) => d.date)).toEqual(Array.from({ length: 15 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`));
+    expect(p.days.at(-1)).toMatchObject({ today: true, cumulative: "52007000", gross_profit: expect.any(String) });
+  });
+
+  it("dasar gross profit: akumulasi = omzet lunas − belanja Meta", async () => {
+    await putTarget(send("PUT", "/targets/2026-12", { goal: 80_000_000, revision: 1, basis: "gross_profit" }), params("2026-12"));
+    const r = await targets();
+    expect(r.pnl!.days.at(-1)!.cumulative).toBe("39278000"); // 52.007.000 − 12.729.000
+    expect(r.pnl!.days.at(-1)!.cumulative).toBe(r.target.actual);
+  });
+
+  it("kolom mengikuti izin: marketing hanya belanja, pengamat tanpa tabel", async () => {
+    actAs("marketing");
+    const p = (await targets()).pnl!;
+    expect(p).toMatchObject({ show_finance: false, show_spend: true });
+    expect(p.days[0]).toMatchObject({ revenue: null, gross_profit: null, cumulative: null });
+    expect(p.days[0]!.ad_spend).not.toBeNull();
+    actAs("viewer");
+    expect((await targets()).pnl).toBeNull();
+  });
+
+  it("Meta tertunda: belanja, gross profit dan omzet dan akumulasi omzet tetap", async () => {
+    await postStale(send("POST", "/demo/meta-stale", { stale: true }));
+    const last = (await targets()).pnl!.days.at(-1)!;
+    expect(last).toMatchObject({ ad_spend: null, gross_profit: null, cumulative: "52007000" });
+    expect(last.revenue).not.toBeNull();
   });
 });

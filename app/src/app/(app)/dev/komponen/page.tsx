@@ -138,7 +138,6 @@ export default function Page() {
   const tgt = overview.target;
   const goal = Number(tgt.value);
   const actual = Number(overview.metrics.paid_revenue.value);
-  const dailyNeed = Number(tgt.daily_required);
   const asOf = "Meta terakhir 21.30 WIB";
 
   return (
@@ -185,7 +184,7 @@ export default function Page() {
         <div className={styles.layout}>
           <TrendDemo series={series} />
           <div className={styles.stack}>
-            <GoalCard monthLabel="Desember" goal={goal} actual={actual} dailyNeed={dailyNeed} canEdit editHref="/target" />
+            <GoalCard monthLabel="Desember" goal={goal} actual={actual} canEdit editHref="/target" />
           </div>
         </div>
       </section>
@@ -193,11 +192,11 @@ export default function Page() {
       <section className={styles.section} aria-labelledby="g-goal">
         <h2 id="g-goal">GoalCard · terlampaui 120%, tercapai, target kosong, tanpa izin, nominal panjang</h2>
         <div className={styles.cols3}>
-          <GoalCard monthLabel="November" goal={80000000} actual={96000000} dailyNeed={0} canEdit editHref="/target" />
-          <GoalCard monthLabel="Januari" goal={null} actual={null} dailyNeed={null} canEdit editHref="/target" />
-          <GoalCard monthLabel="Februari" goal={null} actual={null} dailyNeed={null} canEdit={false} />
-          <GoalCard monthLabel="Desember" goal={80000000} actual={52007000} dailyNeed={null} canEdit={false} />
-          <GoalCard monthLabel="Desember" goal={1234567890123} actual={52007000} dailyNeed={80000000000} canEdit editHref="/target" />
+          <GoalCard monthLabel="November" goal={80000000} actual={96000000} canEdit editHref="/target" />
+          <GoalCard monthLabel="Januari" goal={null} actual={null} canEdit editHref="/target" />
+          <GoalCard monthLabel="Februari" goal={null} actual={null} canEdit={false} />
+          <GoalCard monthLabel="Desember" goal={80000000} actual={52007000} canEdit={false} />
+          <GoalCard monthLabel="Desember" goal={1234567890123} actual={52007000} canEdit editHref="/target" />
           <PanelSkeleton height={337} />
         </div>
       </section>
