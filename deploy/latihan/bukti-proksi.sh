@@ -15,9 +15,10 @@ now() { date +%s.%N; }
 redact() { sed -E 's/(ng_session=)[^;]+/\1<disamarkan>/I'; }
 hr() { echo; echo "=== $*"; }
 
+# Akun marketing: owner wajib MFA sejak R-48, sesi owner tanpa kode dialihkan ke /masuk/mfa dan SSE menjawab 403.
 cookie() {
   cv -si -X POST "https://$H/api/v1/session" -H 'content-type: application/json' \
-    -d "{\"login\":\"owner@ngajigaes.test\",\"password\":\"$PW\"}" | tr -d '\r' | sed -n 's/^set-cookie: \(ng_session=[^;]*\).*/\1/Ip' | head -1
+    -d "{\"login\":\"marketing@ngajigaes.test\",\"password\":\"$PW\"}" | tr -d '\r' | sed -n 's/^set-cookie: \(ng_session=[^;]*\).*/\1/Ip' | head -1
 }
 
 bukti_sse() {
@@ -78,7 +79,7 @@ bukti_port() {
   hr "L2(c) cookie Secure, HSTS, port tidak terbuka"
   echo "--- Set-Cookie dan HSTS pada login (nilai sesi disamarkan):"
   cv -si -X POST "https://$H/api/v1/session" -H 'content-type: application/json' \
-    -d "{\"login\":\"owner@ngajigaes.test\",\"password\":\"$PW\"}" | tr -d '\r' | grep -iE '^(HTTP|set-cookie|strict-transport)' | redact
+    -d "{\"login\":\"marketing@ngajigaes.test\",\"password\":\"$PW\"}" | tr -d '\r' | grep -iE '^(HTTP|set-cookie|strict-transport)' | redact
   echo "--- HSTS pada halaman biasa, SSE dan 404:"
   for p in /masuk /api/v1/events /tidak-ada; do printf '%-18s ' "$p"; cv -sI "https://$H$p" | tr -d '\r' | awk 'BEGIN{h="(tanpa HSTS)"} /^HTTP/{s=$0} tolower($0) ~ /^strict-transport-security/{h=$0} END{print s " | " h}'; done
   echo "--- jumlah header Strict-Transport-Security per respons (harus 1, satu sumber = proksi):"

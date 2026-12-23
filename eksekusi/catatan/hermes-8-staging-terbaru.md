@@ -28,7 +28,7 @@ Prosedur sama dengan T2 Hermes 5:
    - `docker inspect` status health container web = healthy (healthcheck kini `/api/v1/health`).
    - `curl -s https://$STAGING_HOST/api/v1/health` → status `ok`, migrasi tertunda kosong. Jangan tempel isi lengkap bila memuat info server; cukup status dan jumlah migrasi.
    - `https://$STAGING_HOST/manifest.webmanifest` 200 dan `/sw.js` 200.
-   - Gerbang integrasi staging lulus (catat angka; basis repo 492).
+   - Gerbang integrasi staging lulus (catat angka; basis repo 514 sejak a23b7f9). Bila staging sudah naik ke hash sebelum a23b7f9, ulangi T1 ke hash terbaru (migrasi 1140) sebelum T2.
 7. 5 situs produksi setelah naik.
 
 ## T2 · Login pemilik dengan sandi sementara (tunggu fitur `--sementara`)
@@ -36,7 +36,7 @@ Prosedur sama dengan T2 Hermes 5:
 Pemilik tidak memakai SSH sendiri, jadi sandi dibuat lewat sandi sementara sekali pakai: berlaku 24 jam, wajib diganti saat masuk pertama, lalu wajib daftar MFA. Fitur ini sedang dibangun (Agen AI, branch `agen/sandi-sementara`).
 
 1. Bila `origin/main-g5fjx8` belum memuat `aktivasi:atur-sandi -- --sementara` (cek OPERASI.md atau `app/scripts/aktivasi/cli.ts`), LEWATI T2 dan tulis "menunggu fitur sandi sementara". Jangan memakai cara lain untuk mengatur sandi (tidak lewat pipa, `script`, berkas, atau env).
-2. Bila sudah ada dan staging sudah di hash yang memuatnya: tentukan login akun owner staging (mis. `owner@ngajigaes.test`), jalankan `npm run aktivasi:atur-sandi -- --login <login> --sementara` di container worker sesuai OPERASI.md.
+2. Owner wajib MFA sejak a23b7f9 (R-48). Bila sudah ada dan staging sudah di hash yang memuatnya: tentukan login akun owner staging (mis. `owner@ngajigaes.test`), jalankan `npm run aktivasi:atur-sandi -- --login <login> --sementara` di container worker sesuai OPERASI.md.
 3. Kirim sandi sementara ke pemilik SEKALI lewat chat, bersama login dan alamat `/masuk`. JANGAN tulis sandi itu ke repo, laporan, berkas, atau log. Di "Hasil" tulis hanya: login yang dipakai, jam terbit, dan "sandi sementara sudah dikirim ke pemilik".
 
 ## T3 · Uji beban 100k pada hash baru (HANYA 00.00–05.00 WIB)
