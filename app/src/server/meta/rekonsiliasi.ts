@@ -4,6 +4,7 @@
 // Input manusia: angka Ads Manager (belanja, impresi, klik tautan) dan opsional ekspor CSV per iklan per hari.
 // Modul ini tidak memanggil Meta dan tidak mengubah angka iklan.
 import { createHash, randomUUID } from "node:crypto";
+import { effectivePermissions } from "@/domain/permissions";
 import { parseAdsCsv } from "@/domain/csv-ads";
 import { localDate, type IsoDay } from "@/domain/meta";
 import {
@@ -22,7 +23,9 @@ import {
 } from "@/domain/rekonsiliasi";
 import type { ReconCreateRequest, ReconLineDto, ReconReviewRequest, ReconRowDto, ReconSummary } from "@/types/api";
 import { audit } from "../audit";
-import type { AuthContext } from "../auth";
+import { confirmMfaCode, type AuthContext } from "../auth";
+import { storeRoles } from "../auth-grants";
+import { loadAccess } from "../auth-session";
 import { getClock } from "../dataset";
 import { appendOutbox } from "../db/outbox";
 import { getPool } from "../db/pool";
@@ -38,7 +41,7 @@ export interface ReconAccount {
   timezone_name: string;
 }
 
-export type ReconError = { ok: false; status: 404 | 409 | 422; code: string; message: string };
+export type ReconError = { ok: false; status: 404 | 409 | 422 | 429; code: string; message: string };
 export type CreateOutcome = { ok: true; row: ReconRowDto; replay: boolean } | ReconError;
 export type ReviewOutcome = { ok: true; row: ReconRowDto } | ReconError;
 
@@ -47,6 +50,8 @@ export interface ReconList {
   default_range: { from: IsoDay; to: IsoDay };
   reconciliations: ReconRowDto[];
   summary: ReconSummary;
+  /** true = pengguna sesi satu-satunya peninjau aktif (test/live). */
+  sole_reviewer?: boolean;
 }
 
 export interface ReconStore {
@@ -58,7 +63,7 @@ export interface ReconStore {
 
 const WIB = 7 * 3_600_000;
 const wibIso = (d: Date): string => new Date(d.getTime() + WIB).toISOString().slice(0, 19) + "+07:00";
-const fail = (status: 404 | 409 | 422, code: string, message: string): ReconError => ({ ok: false, status, code, message });
+const fail = (status: ReconError["status"], code: string, message: string): ReconError => ({ ok: false, status, code, message });
 
 export const DEMO_ACCOUNT: ReconAccount = { account_ext: "1200000000000", name: "Akun iklan simulasi", currency: "IDR", timezone_name: "Asia/Jakarta" };
 /** ID iklan demo berupa digit (parser CSV mewajibkan digit). Hanya untuk simulasi. */
@@ -294,12 +299,13 @@ interface DbRow {
   reviewed_at: Date | null;
   evidence_ref: string | null;
   review_note: string | null;
+  self_review: boolean;
 }
 
 const SELECT = `select r.id::text, a.account_ext, a.name as account_name, to_char(r.starts_on, 'YYYY-MM-DD') as "from", to_char(r.ends_on, 'YYYY-MM-DD') as "to",
        r.status, r.currency, r.expected_spend::text, r.expected_impressions::text, r.expected_link_clicks::text, r.actual_spend::text,
        r.actual_impressions::text, r.actual_link_clicks::text, r.input_kind, r.row_count, r.discrepancy_count, r.discrepancies, r.actual_hash,
-       r.created_by::text as created_by_id, uc.display_name as created_by, r.created_at, ur.display_name as reviewed_by, r.reviewed_at, r.evidence_ref, r.review_note
+       r.created_by::text as created_by_id, uc.display_name as created_by, r.created_at, ur.display_name as reviewed_by, r.reviewed_at, r.evidence_ref, r.review_note, r.self_review
   from ad_reconciliations r
   join ad_accounts a on a.id = r.account_id
   left join users uc on uc.id = r.created_by
@@ -308,7 +314,8 @@ const STORE_SCOPE = `exists (select 1 from ad_store_links l where l.account_id =
 
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
-function pgDto(ctx: AuthContext, r: DbRow, current: boolean): ReconRowDto {
+function pgDto(ctx: AuthContext, r: DbRow, current: boolean, sole = false): ReconRowDto {
+  const mine = r.created_by_id !== null && r.created_by_id === ctx.user.id;
   const lines = (r.discrepancies ?? []).filter((x) => (x as { kind?: string }).kind === "total" || (x as { kind?: string }).kind === "ad_day");
   return {
     id: r.id,
@@ -331,8 +338,10 @@ function pgDto(ctx: AuthContext, r: DbRow, current: boolean): ReconRowDto {
     reviewed_at: r.reviewed_at ? wibIso(r.reviewed_at) : null,
     evidence_ref: r.evidence_ref,
     review_note: r.review_note,
-    created_by_me: r.created_by_id !== null && r.created_by_id === ctx.user.id,
+    created_by_me: mine,
     current,
+    self_review_allowed: sole && mine && r.status === "pending_review",
+    self_reviewed: r.self_review,
   };
 }
 
@@ -345,6 +354,26 @@ async function pgAppRows(q: Parameters<typeof rows>[0], accountId: string, from:
     [accountId, from, to],
   );
   return r.map((x) => ({ adExt: x.ad_ext, date: x.d, spend: x.spend, impressions: num(x.impressions), linkClicks: num(x.link_clicks) }));
+}
+
+/**
+ * true = `userId` satu-satunya pengguna aktif yang berhak meninjau rekonsiliasi akun iklan ini (di toko mana pun yang
+ * tertaut). Dibaca setiap kali, sehingga pengguna keuangan kedua langsung mengembalikan aturan empat mata.
+ */
+async function soleReviewer(q: Parameters<typeof rows>[0], accountId: string, userId: string): Promise<boolean> {
+  const links = await rows<{ user_id: string; store_id: string }>(
+    q,
+    `select distinct g.user_id::text, g.store_id::text from access_grants g join users u on u.id = g.user_id and u.active
+       join ad_store_links l on l.store_id = g.store_id where l.account_id = $1`,
+    [accountId],
+  );
+  const eligible = new Set<string>();
+  for (const l of links) {
+    const access = await loadAccess(q, l.user_id);
+    const restricted = !access.some((a) => a.storeUuid === l.store_id && a.scope === "store");
+    if (effectivePermissions(storeRoles(access, l.store_id), restricted).includes("ads.reconcile.review")) eligible.add(l.user_id);
+  }
+  return eligible.size === 1 && eligible.has(userId);
 }
 
 async function pgAccounts(storeUuid: string): Promise<(ReconAccount & { id: string })[]> {
@@ -363,11 +392,13 @@ const pgStore: ReconStore = {
     const accounts = await pgAccounts(storeUuid);
     const list = await rows<DbRow>(getPool(), `${SELECT} where ${STORE_SCOPE} order by r.ends_on desc, r.created_at desc limit 30`, [storeUuid]);
     const idOf = new Map(accounts.map((a) => [a.account_ext, a.id]));
+    const sole = new Map<string, boolean>();
+    for (const a of accounts) sole.set(a.account_ext, await soleReviewer(getPool(), a.id, ctx.user.id));
     const out: ReconRowDto[] = [];
     for (const r of list) {
       const accId = idOf.get(r.account_ext);
       const current = r.status !== "mismatch" && accId && r.actual_hash ? appHash(await pgAppRows(getPool(), accId, r.from, r.to)) === r.actual_hash : true;
-      out.push(pgDto(ctx, r, current));
+      out.push(pgDto(ctx, r, current, sole.get(r.account_ext)));
     }
     const tz = accounts[0]?.timezone_name ?? "Asia/Jakarta";
     return {
@@ -375,6 +406,7 @@ const pgStore: ReconStore = {
       default_range: defaultReconRange(localDate(tz, now)),
       reconciliations: out,
       summary: await this.summary(ctx),
+      sole_reviewer: accounts.length > 0 && accounts.every((a) => sole.get(a.account_ext)),
     };
   },
   async summary(ctx) {
@@ -402,6 +434,7 @@ const pgStore: ReconStore = {
     const prep = prepareRecon(req, acc, app, localDate(acc.timezone_name, now));
     if (!prep.ok) return prep;
     const { cmp, kind, fileSha, expectedRows } = prep.value;
+    const sole = await soleReviewer(getPool(), acc.id, ctx.user.id);
     return withTx(async (tx) => {
       if (fileSha) {
         const dup = await maybeOne<{ id: string }>(
@@ -409,7 +442,7 @@ const pgStore: ReconStore = {
           "select id::text from ad_reconciliations where account_id = $1 and file_sha256 = $2 and starts_on = $3 and ends_on = $4 and status = 'pending_review'",
           [acc.id, fileSha, req.from, req.to],
         );
-        if (dup) return { ok: true as const, row: pgDto(ctx, (await maybeOne<DbRow>(tx, `${SELECT} where r.id = $1`, [dup.id]))!, true), replay: true };
+        if (dup) return { ok: true as const, row: pgDto(ctx, (await maybeOne<DbRow>(tx, `${SELECT} where r.id = $1`, [dup.id]))!, true, sole), replay: true };
       }
       const id = randomUUID();
       await tx.query(
@@ -424,7 +457,7 @@ const pgStore: ReconStore = {
       );
       await audit(tx, { action: "ad_reconciliation.create", entity: "ad_reconciliation", entityId: id, storeUuid, actorId: ctx.user.id, after: { account: acc.account_ext, from: req.from, to: req.to, discrepancies: cmp.discrepancyCount, kind } });
       await appendOutbox(tx, storeUuid, "source", null);
-      return { ok: true as const, row: pgDto(ctx, (await maybeOne<DbRow>(tx, `${SELECT} where r.id = $1`, [id]))!, true), replay: false };
+      return { ok: true as const, row: pgDto(ctx, (await maybeOne<DbRow>(tx, `${SELECT} where r.id = $1`, [id]))!, true, sole), replay: false };
     });
   },
   async review(ctx, id, req) {
@@ -440,13 +473,21 @@ const pgStore: ReconStore = {
       );
       if (!r) return fail(404, "NOT_FOUND", "Rekonsiliasi tidak ditemukan.");
       if (r.status !== "pending_review") return fail(409, "NOT_PENDING", `Rekonsiliasi sudah berstatus ${r.status}.`);
+      let selfReview = false;
       if (req.decision === "matched") {
-        if (r.created_by_id && r.created_by_id === ctx.user.id) return fail(409, "SAME_USER", "Pembuat tidak boleh menyatakan rekonsiliasinya sendiri cocok. Minta pengguna lain meninjau.");
+        selfReview = r.created_by_id === ctx.user.id;
+        if (selfReview && !(await soleReviewer(tx, r.account_id, ctx.user.id))) return fail(409, "SAME_USER", "Pembuat tidak boleh menyatakan rekonsiliasinya sendiri cocok. Minta pengguna lain meninjau.");
         if (r.discrepancy_count > 0) return fail(409, "HAS_DISCREPANCY", `Masih ada ${r.discrepancy_count} selisih. Selisih yang belum selesai memblokir status cocok.`);
         if (r.actual_hash && appHash(await pgAppRows(tx, r.account_id, r.from, r.to)) !== r.actual_hash) return fail(409, "DATA_CHANGED", "Angka aplikasi berubah sejak dibandingkan. Buat perbandingan baru.");
+        // Operator tunggal: kode MFA baru, diperiksa terakhir agar tidak terpakai pada permintaan yang tetap ditolak.
+        if (selfReview) {
+          if (!req.mfa_code) return fail(422, "MFA_CONFIRM_REQUIRED", "Anda meninjau perbandingan buatan sendiri. Masukkan kode authenticator untuk konfirmasi.");
+          const m = await confirmMfaCode(tx, ctx, req.mfa_code);
+          if (!m.ok) return m.retryAfter !== null ? fail(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan kode. Coba lagi nanti.") : fail(422, "INVALID_CODE", "Kode salah atau sudah dipakai. Tunggu kode berikutnya.");
+        }
       }
-      await tx.query("update ad_reconciliations set status = $2, reviewer_id = $3, reviewed_at = $4, evidence_ref = $5, review_note = $6 where id = $1", [id, req.decision, ctx.user.id, getClock().now(), req.evidence_ref.trim(), req.note?.trim() || null]);
-      await audit(tx, { action: `ad_reconciliation.${req.decision}`, entity: "ad_reconciliation", entityId: id, storeUuid, actorId: ctx.user.id, after: { status: req.decision, discrepancies: r.discrepancy_count, evidence: req.evidence_ref.trim() } });
+      await tx.query("update ad_reconciliations set status = $2, reviewer_id = $3, reviewed_at = $4, evidence_ref = $5, review_note = $6, self_review = $7 where id = $1", [id, req.decision, ctx.user.id, getClock().now(), req.evidence_ref.trim(), req.note?.trim() || null, selfReview]);
+      await audit(tx, { action: `ad_reconciliation.${req.decision}`, entity: "ad_reconciliation", entityId: id, storeUuid, actorId: ctx.user.id, after: { status: req.decision, discrepancies: r.discrepancy_count, evidence: req.evidence_ref.trim(), ...(selfReview ? { self_review: true } : {}) } });
       await appendOutbox(tx, storeUuid, "source", null);
       return { ok: true as const, row: pgDto(ctx, (await maybeOne<DbRow>(tx, `${SELECT} where r.id = $1`, [id]))!, true) };
     });

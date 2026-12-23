@@ -109,7 +109,8 @@ const noteFor = (cfg: AlertConfig, env: Env, ready: boolean): string => {
   return ready ? "Kanal aktif." : "Kanal luar terkunci (ALERTS_ENABLED dan CONNECTORS_ENABLED belum menyala, atau adaptor belum divalidasi). Alarm hanya tercatat di riwayat.";
 };
 
-export async function buildAlertsView(ctx: AuthContext): Promise<AlertsResponse> {
+/** `peek` (pita di semua halaman) tidak menulis: tanpa itu tiap buka halaman demo menambah riwayat alarm. */
+export async function buildAlertsView(ctx: AuthContext, { peek = false } = {}): Promise<AlertsResponse> {
   const env = getEnv();
   const db = hasDb(ctx);
   const settings = db ? pgSettings(getPool()) : memorySettings();
@@ -118,7 +119,9 @@ export async function buildAlertsView(ctx: AuthContext): Promise<AlertsResponse>
   // Demo tidak punya worker: evaluasi saat halaman dibuka agar skenario Meta tertunda langsung terlihat (dan pulih).
   const set = await loadAlertConfig(settings);
   let evaluated: Date | null = null;
-  if (!db) {
+  const peeked = peek && !db ? await demoCandidates(ctx) : null;
+  if (peeked) evaluated = now;
+  else if (!db) {
     await runCycle({ store, notifier: selectNotifier(set.value, env), cfg: set.value, candidates: await demoCandidates(ctx), now });
     evaluated = now;
   } else evaluated = (await lastBeat(getPool(), "alerts"))?.at ?? null;
@@ -133,7 +136,9 @@ export async function buildAlertsView(ctx: AuthContext): Promise<AlertsResponse>
     revision: set.revision,
     proposed: PROPOSED_ALERT_CONFIG,
     channel: { name: notifier.name, external: notifier.external, ready: notifier.ready(), note: noteFor(set.value, env, notifier.ready()) },
-    active: states
+    active: peeked
+      ? peeked.map((c) => ({ ...c, first_seen_at: now.toISOString(), last_seen_at: now.toISOString(), last_notified_at: null, notify_count: 0 }))
+      : states
       .filter((s) => s.state === "firing")
       .sort((a, b) => (a.severity === b.severity ? a.key.localeCompare(b.key) : a.severity === "critical" ? -1 : 1))
       .map((s) => ({ key: s.key, area: s.area, severity: s.severity, title: s.title, detail: s.detail, first_seen_at: s.firstSeenAt.toISOString(), last_seen_at: s.lastSeenAt.toISOString(), last_notified_at: iso(s.lastNotifiedAt), notify_count: s.notifyCount })),

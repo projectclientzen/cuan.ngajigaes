@@ -1,11 +1,13 @@
 import { demoUserById, simStoreFor, type DemoUser } from "@/demo/users";
 import { effectivePermissions, permissionsOf, sensitivePolicy, type Permission, type Role } from "@/domain/permissions";
 import type { ApiError } from "@/types/api";
-import { auditBestEffort } from "./audit";
+import { audit, auditBestEffort } from "./audit";
 import { buildStoreGrants, isRestricted, storeRoles, UNRESTRICTED, type StoreGrants } from "./auth-grants";
-import { mfaStatus } from "./auth-mfa";
-import { loadAccess, resolveSession, revokeSession, setSessionStore, type AuthOpts } from "./auth-session";
+import { mfaStatus, verifyMfa } from "./auth-mfa";
+import { MFA_POLICY, clearBucket, recordFailure, retryAfterSec } from "./auth-ratelimit";
+import { loadAccess, markMfaVerified, resolveSession, revokeSession, setSessionStore, type AuthOpts } from "./auth-session";
 import { getPool } from "./db/pool";
+import type { Queryable } from "./db/tx";
 import { getEnv } from "./env";
 import { rateLimited } from "./rate-limit";
 import { getSession } from "./session";
@@ -238,6 +240,30 @@ export async function requireFreshMfa(ctx: AuthContext, maxAgeSec: number, opts:
     ? `Aksi ini butuh verifikasi dua langkah${what}. Buka /masuk/mfa, masukkan kode, lalu ulangi.`
     : `Aksi ini butuh verifikasi dua langkah${what}. Daftarkan MFA di /masuk/mfa lebih dulu.`;
   return { ok: false, response: errorJson(403, code, msg, { "X-Auth-Step-Up": "mfa" }) };
+}
+
+export type MfaConfirm = { ok: true } | { ok: false; retryAfter: number | null };
+
+/**
+ * Bukti MFA baru untuk sesi ini (kode TOTP atau kode cadangan sekali pakai): menyegarkan mfa_verified_at.
+ * Kegagalan dibatasi lajunya per pengguna. Panggil di dalam transaksi; test/live saja.
+ */
+export async function confirmMfaCode(q: Queryable, ctx: AuthContext, code: string, now: Date = new Date()): Promise<MfaConfirm> {
+  const bucket = `mfa:${ctx.user.id}`;
+  const wait = await retryAfterSec(q, [bucket], now);
+  if (wait > 0) return { ok: false, retryAfter: wait };
+  const trimmed = code.trim();
+  const proof = /^\d{6}$/.test(trimmed) ? ({ kind: "totp", code: trimmed } as const) : ({ kind: "recovery", code: trimmed } as const);
+  const event = { entity: "session", entityId: ctx.sessionId, storeUuid: ctx.storeUuid, actorId: ctx.user.id };
+  if (!(await verifyMfa(q, getEnv().mfaKey, ctx.user.id, proof, now.getTime()))) {
+    await recordFailure(q, bucket, MFA_POLICY, now);
+    await audit(q, { ...event, action: "mfa.verify_failed", reason: "Kode tidak valid" });
+    return { ok: false, retryAfter: null };
+  }
+  await markMfaVerified(q, ctx.sessionId!, now);
+  await audit(q, { ...event, action: "mfa.verify", after: { method: proof.kind } });
+  await clearBucket(q, bucket);
+  return { ok: true };
 }
 
 export interface StoreInfo {

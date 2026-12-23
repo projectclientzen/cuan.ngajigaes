@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { LiveIndicator } from "@/features/live/LiveIndicator";
 import { LiveProvider } from "@/features/live/LiveProvider";
+import { AlarmBanner } from "./AlarmBanner";
 import { Wordmark } from "./Wordmark";
 import { NAV_GROUPS, navForPath } from "./nav";
 import { ProfileMenuExtras, type ProfileStore } from "./ProfileMenuExtras";
@@ -29,10 +30,12 @@ export interface ShellProps {
   activeStoreId?: string;
   /** Tautan verifikasi dua langkah (hanya test/live). */
   mfaLink?: boolean;
+  /** Tampilkan pita alarm kritis (peran yang boleh membaca pengaturan). */
+  alarms?: boolean;
   children: ReactNode;
 }
 
-export function AppShell({ user, simulation, pipelineCount, sources, stores = [], activeStoreId = "", mfaLink = false, children }: ShellProps) {
+export function AppShell({ user, simulation, pipelineCount, sources, stores = [], activeStoreId = "", mfaLink = false, alarms = false, children }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -180,6 +183,7 @@ export function AppShell({ user, simulation, pipelineCount, sources, stores = []
           </button>
         </header>
         <main id="main" className={styles.main} tabIndex={-1}>
+          {alarms && <AlarmBanner />}
           {children}
         </main>
       </div>

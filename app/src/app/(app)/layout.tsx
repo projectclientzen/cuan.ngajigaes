@@ -5,7 +5,7 @@ import { ToastProvider } from "@/components/ui";
 import { AppShell, type ShellSource } from "@/components/shell/AppShell";
 import { safeNext } from "@/domain/redirect";
 import { fmtTime } from "@/domain/format";
-import { currentContext } from "@/server/auth";
+import { ctxCan, currentContext } from "@/server/auth";
 import { getEnv } from "@/server/env";
 import { buildMe, getShellSources } from "@/server/me";
 
@@ -32,6 +32,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       stores={me.stores}
       activeStoreId={ctx.storeId}
       mfaLink={getEnv().mode !== "demo"}
+      alarms={ctxCan(ctx, "settings.read")}
     >
       <ToastProvider>{children}</ToastProvider>
     </AppShell>

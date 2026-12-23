@@ -81,7 +81,10 @@ export function ReconciliationPanel({ className }: { className?: string }) {
         }
       >
         <Notice>
-          Ketik angka 7 hari tutup dari Ads Manager (akun, zona waktu dan mata uang sama). Belanja harus sama persis dengan yang tersimpan di sini; selisih yang belum selesai menahan label laporan lengkap. Pembuat tidak bisa menyatakan cocok sendiri.
+          Ketik angka 7 hari tutup dari Ads Manager (akun, zona waktu dan mata uang sama). Belanja harus sama persis dengan yang tersimpan di sini; selisih yang belum selesai menahan label laporan lengkap.{" "}
+          {data.sole_reviewer
+            ? "Anda satu-satunya peninjau aktif: tinjauan atas buatan sendiri boleh, dengan kode authenticator, dan dicatat sebagai tinjau sendiri. Begitu ada pengguna keuangan kedua, pembuat tidak bisa menyatakan cocok sendiri."
+            : "Pembuat tidak bisa menyatakan cocok sendiri."}
         </Notice>
         {data.reconciliations.length === 0 ? (
           <p style={{ color: "var(--muted)", margin: 0, fontSize: 13 }}>Belum ada rekonsiliasi.</p>
@@ -115,7 +118,7 @@ function ReconRow({ r, canReview, onReview }: { r: ReconRowDto; canReview: boole
       <Row
         label={`${fmtDate(r.from)} s.d. ${fmtDate(r.to)}`}
         sub={`${r.account_name} · Ads Manager ${rp(Number(r.expected.spend))} · aplikasi ${rp(Number(r.actual.spend))} · ${r.discrepancy_count === 0 ? "tanpa selisih" : `${num(r.discrepancy_count)} selisih`} · dibuat ${r.created_by ?? "pengguna"} ${fmtTime(r.created_at)} WIB${
-          r.reviewed_by ? ` · ditinjau ${r.reviewed_by}` : ""
+          r.reviewed_by ? ` · ditinjau ${r.reviewed_by}${r.self_reviewed ? " (tinjau sendiri)" : ""}` : ""
         }${r.evidence_ref ? ` · bukti ${r.evidence_ref}` : ""}${r.status === "pending_review" && !r.current ? " · angka aplikasi berubah, buat ulang" : ""}`}
         value={
           <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -221,7 +224,9 @@ function CreateForm({ data, onClose, onDone }: { data: ReconListResponse; onClos
       <div>
         <Notice tone={result.discrepancy_count === 0 ? "info" : "amber"} live>
           {result.discrepancy_count === 0
-            ? "Angka cocok. Minta pengguna lain meninjau dengan bukti untuk menyatakan cocok."
+            ? result.self_review_allowed
+              ? "Angka cocok. Buka Tinjau, isi bukti dan kode authenticator untuk menyatakan cocok."
+              : "Angka cocok. Minta pengguna lain meninjau dengan bukti untuk menyatakan cocok."
             : `${num(result.discrepancy_count)} selisih ditemukan. Selisih yang belum selesai tidak bisa dinyatakan cocok; periksa baris selisih di daftar.`}
         </Notice>
         <div className={shared.sub} />
@@ -283,24 +288,27 @@ function CreateForm({ data, onClose, onDone }: { data: ReconListResponse; onClos
 }
 
 function ReviewForm({ row, onClose, onDone }: { row: ReconRowDto; onClose: () => void; onDone: () => void }) {
-  const [decision, setDecision] = useState<"matched" | "mismatch">(row.discrepancy_count === 0 && !row.created_by_me ? "matched" : "mismatch");
+  const [decision, setDecision] = useState<"matched" | "mismatch">(row.discrepancy_count === 0 && (!row.created_by_me || row.self_review_allowed) ? "matched" : "mismatch");
+  const [code, setCode] = useState("");
   const [evidence, setEvidence] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const matchedBlocked = row.discrepancy_count > 0 ? `Masih ada ${num(row.discrepancy_count)} selisih.` : row.created_by_me ? "Pembuat tidak boleh menyatakan cocok sendiri." : !row.current ? "Angka aplikasi berubah sejak dibandingkan." : null;
+  const matchedBlocked = row.discrepancy_count > 0 ? `Masih ada ${num(row.discrepancy_count)} selisih.` : row.created_by_me && !row.self_review_allowed ? "Pembuat tidak boleh menyatakan cocok sendiri." : !row.current ? "Angka aplikasi berubah sejak dibandingkan." : null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
     if (evidence.trim().length < 3) return setError("Isi referensi bukti (nama berkas atau nomor tiket, tanpa token atau sandi).");
+    const selfReview = decision === "matched" && row.self_review_allowed === true;
+    if (selfReview && code.trim().length < 6) return setError("Masukkan kode authenticator.");
     setBusy(true);
     setError(null);
     try {
       await apiFetch(`/api/v1/ads/reconciliations/${encodeURIComponent(row.id)}/review`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, evidence_ref: evidence.trim(), ...(note.trim() ? { note: note.trim() } : {}) }),
+        body: JSON.stringify({ decision, evidence_ref: evidence.trim(), ...(note.trim() ? { note: note.trim() } : {}), ...(selfReview ? { mfa_code: code.trim() } : {}) }),
       });
       onDone();
       onClose();
@@ -342,6 +350,13 @@ function ReviewForm({ row, onClose, onDone }: { row: ReconRowDto; onClose: () =>
         <span className={shared.lbl}>Catatan (opsional)</span>
         <textarea maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
+      {decision === "matched" && row.self_review_allowed ? (
+        <label className={shared.field}>
+          <span className={shared.lbl}>Kode authenticator</span>
+          <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={32} value={code} onChange={(e) => setCode(e.target.value)} aria-label="Kode authenticator" />
+          <span className={shared.hint}>Anda meninjau buatan sendiri karena tidak ada peninjau lain. Ini dicatat di audit sebagai tinjau sendiri.</span>
+        </label>
+      ) : null}
       <div className={shared.sub} />
       <Button variant="primary" type="submit" wide disabled={busy}>
         {busy ? "Menyimpan…" : "Simpan tinjauan"}
