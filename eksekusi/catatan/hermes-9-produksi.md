@@ -4,7 +4,7 @@ Untuk Hermes di VPS. Dasar: KEPUTUSAN-B1-B5.md 23 Des 2026 ("subdomain staging m
 
 Laporan di bagian "Hasil" berkas ini, push ke branch baru `hermes/produksi-1`, jangan merge. Jangan tulis nama host, IP, email, token, ID toko, ID akun iklan, sandi, kunci age atau data pelanggan ke repo. Nilai asli hanya di VPS dan di chat langsung dengan pemilik.
 
-Yang TIDAK dikerjakan di Hermes 9: menyalakan konektor (Scalev, Meta, WooWa), menyimpan rahasia webhook, Save webhook Scalev, backfill. Itu Hermes 10, setelah peran DB non-superuser (R-01, Agen AL) dan tinjauan keamanan akhir live selesai. Jadi setelah Hermes 9, pemilik bisa masuk ke produksi tetapi angka masih kosong. Itu yang diharapkan.
+Yang TIDAK dikerjakan di Hermes 9: menyalakan konektor (Scalev, Meta, WooWa), menyimpan rahasia webhook, Save webhook Scalev, backfill. Itu Hermes 10, setelah tinjauan keamanan akhir live selesai. Jadi setelah Hermes 9, pemilik bisa masuk ke produksi tetapi angka masih kosong. Itu yang diharapkan.
 
 ## T0 · Prasyarat
 
@@ -21,7 +21,8 @@ Yang TIDAK dikerjakan di Hermes 9: menyalakan konektor (Scalev, Meta, WooWa), me
 - Checkout terpisah `/srv/ngajigaes-produksi`; jangan sentuh `/srv/ngajigaes-staging`.
 - Build dengan `nice -n 10`, pantau beban host. `APP_MODE=live`, konektor mati, tanpa seed, tanpa `docker-compose.egress.yml`.
 - `META_PURCHASE_VALUE_VALIDATED=true` boleh (pemilik sudah mencocokkan dengan Ads Manager 23 Des).
-- Bukti: `migrate` Exited (0), app healthy, health `ok`, hanya app yang membuka port (127.0.0.1:3130), worker GAGAL menjangkau internet, rahasia produksi tidak ada yang SAMA dengan staging, `cek5` sebelum dan sesudah.
+- Sejak bdab4a3 produksi langsung memakai peran DB non-superuser (R-01, Agen AL): `gen-env-staging.sh production` mengisi 3 sandi peran, layanan `roles` jalan sebelum `migrate`. Bila produksi sudah terlanjur dinaikkan dengan commit sebelum bdab4a3, pakai bagian README-produksi "Pasang peran DB pada produksi yang SUDAH berjalan".
+- Bukti: `roles` dan `migrate` Exited (0), gerbang butir 12 (peran app dan worker `rolsuper=f`, koneksi aplikasi hanya dua peran itu), app healthy, health `ok`, hanya app yang membuka port (127.0.0.1:3130), worker GAGAL menjangkau internet, rahasia produksi tidak ada yang SAMA dengan staging, `cek5` sebelum dan sesudah.
 
 ## T2 · Akun pemilik (runbook bagian 4)
 
