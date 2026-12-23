@@ -91,3 +91,9 @@ Status yang dipakai: **Lulus lokal (simulasi)** (lulus pada data sintetis atau t
 | **Total ID** | **53** |
 
 Data nyata: H01, H03, H04, H06 lulus; H02 dan U25 bersyarat (ulang 19 Des). Simulasi khusus Meta: H05, H08, H09. Sebagian: H10 (rotasi token asli). Menunggu bukti eksternal: H07 (webhook Scalev), U24 (sinkron ulang setelah pemulihan CSV dengan akun nyata).
+
+## Produksi kosong (Agen AO, 23 Des 2026)
+
+`cd app && npm run db:up && npm run build && npm run test:e2e:live-kosong`
+
+Tes membuat database `ngajigaes_kosong` di cluster uji lokal dengan tiga peran, mengimpor berkas satu pemilik, lalu menjalankan web dan tiga worker dengan `APP_MODE=live`. Pemilik masuk lewat sandi sementara, ganti sandi dan daftar MFA; menyimpan target, koneksi Scalev dan satu biaya; lalu membuka semua halaman di desktop dan ponsel. Gagal bila ada galat server (log, API 400 ke atas, halaman galat) atau galat klien. Hanya peran pemilik, tanpa data order atau iklan.
