@@ -149,3 +149,23 @@ Jawaban pemilik: …
 MZ: VPS Contabo milik sendiri (yang dipakai Hermes) boleh langsung dipakai untuk staging. Pemasangan dijalankan Hermes di VPS mengikuti [PROMPT-HERMES-STAGING.md](PROMPT-HERMES-STAGING.md), terpisah dari database validasi Meta. Masih dibutuhkan dari MZ: subdomain staging, bucket backup di luar VPS (S3 kompatibel) dengan kunci akses khusus, dan kunci publik age (kunci pribadi dibuat dan disimpan MZ sendiri).
 
 > Catatan 23 Des 2026: B7 dan B9 kini sudah tersedia sebagai pengaturan di aplikasi (Agen AA, default = aturan lama dan saklar mati). Jawaban pemilik tinggal dipilih di Pengaturan setelah live; dokumen ini tetap mencatat pilihannya.
+
+---
+
+## Jawaban MZ 23 Des 2026 (dicatat orchestrator dari chat, tanpa data pribadi)
+
+| No | Jawaban MZ | Akibat untuk aplikasi |
+|---|---|---|
+| B2.1 | Pengguna hanya **MZ** (marketing, pengelola Scalev dan iklan) dengan peran pemilik. Pemilik bisnis (penampung dana) **tidak memakai aplikasi**; perannya menerima dana, membayar gaji, dan top up iklan atas permintaan MZ. Akun tim menyusul bila aplikasi dikembangkan | Satu akun aktif. Tidak ada akun untuk pemilik dana |
+| B2.2 | Keuangan (menandai order lunas, rekonsiliasi) dipegang MZ sendiri | Aturan empat mata rekonsiliasi Meta (`SAME_USER`) membuat rekonsiliasi tidak pernah bisa "cocok". Perlu mode operator tunggal: boleh meninjau sendiri bila hanya ada satu pengguna aktif berakses keuangan, wajib konfirmasi ulang MFA, tercatat di audit sebagai tinjauan sendiri (Agen AE) |
+| B2.3 | Tanpa pemilik cadangan; akses pribadi MZ | Risiko terkunci bila HP MFA hilang. Mitigasi: simpan kode pemulihan MFA di luar HP + perintah server darurat reset MFA yang hanya bisa dijalankan dari shell VPS, tercatat di audit (Agen AE) |
+| B2.4 | Tidak ada pembatasan per produk (satu pengguna) | Tidak ada |
+| B2.5 | Setuju authenticator (tersirat: akses pribadi dengan MFA) | Tetap |
+| B1.3 | Omzet = pembayaran lunas apa adanya (mis. Rp98.000 ditulis Rp98.000). Target bulanan dihitung dari **gross profit = omzet lunas − belanja iklan**. Gaji tidak dihitung (variabel, urusan pemilik dana). Perlu juga ROAS harian | Dasar target baru `gross_profit`; KPI ringkasan menampilkan gross profit dan ROAS (Agen AD) |
+| B1.3a | Gross profit dari "purchase value Meta dikurangi iklan", data dari API Meta | Orchestrator mengusulkan gross profit utama memakai **omzet lunas Scalev** (uang yang benar-benar masuk), sedangkan purchase value Meta ditampilkan terpisah sebagai "ROAS Meta (atribusi)" pembanding. Alasan: purchase value Meta berasal dari atribusi piksel dan bisa lebih besar atau lebih kecil dari pembayaran nyata [Medium confidence: perilaku umum atribusi Meta, belum dibandingkan dengan data akun ini]. Belanja iklan tetap dari API Meta |
+| B3.3 | Produk digital (HPP 0, dikonfirmasi di aplikasi) | Isi di halaman Produk |
+| B3.4 | Fee payment gateway dan Scalev diambil otomatis dari Scalev | API Scalev v3 order memuat kolom `payment_fee`, `scalev_fee`, `net_payment_revenue` (katalog OpenAPI, sha256 167bb06a…). Aplikasi belum membacanya; Agen AD menambahkan sebagai biaya variabel per order. Tidak masuk gross profit versi MZ, ditampilkan sebagai "setelah fee" |
+| B3.6 | Pencairan manual oleh MZ setiap saldo mencapai ±Rp800.000–1.000.000, ke rekening pemilik dana | Catatan saja; pencairan bukan omzet |
+| B3.7 | Biaya operasional (gaji) tidak dicatat di aplikasi | Laba operasional = gross profit − fee bila biaya operasional kosong |
+| B5.1 | Telegram, ke akun Telegram yang dipakai MZ sekarang | Notifier Telegram masih terkunci tanpa kode jaringan. Agen AE membangun adaptor nyata (token bot lewat `secret_ref`, chat ID di pengaturan), hanya aktif di live + ALERTS_ENABLED. Disarankan bot khusus alarm, bukan token bot Hermes |
+| B5.2 | Penerima: MZ saja | Satu chat ID |
