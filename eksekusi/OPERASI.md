@@ -120,15 +120,17 @@ Jadwal dan unggah (dilatih 19 Des 2026, `deploy/scripts/backup-offsite.sh`, `jad
 
 Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `EnvironmentFile` atau brankas dan **tidak ikut backup database**. Backup `EnvironmentFile` terpisah, terenkripsi, dan jangan menyimpannya bersama dump.
 
-## 5. Pemantauan worker dan sumber, alarm ke pemilik (teruji lokal; Telegram belum pernah dikirim ke penyedia nyata)
+## 5. Pemantauan worker dan sumber, alarm ke pemilik (teruji lokal; kanal luar terkunci)
 
 `npm run ops:check` membaca langsung dari PostgreSQL (hanya baca) dan keluar dengan kode 2 bila ada alarm. Sejak Fase A2 hasilnya juga dievaluasi otomatis oleh worker (job `outbox:ops.alerts`, tiap 5 menit) dan dikirim lewat kanal alarm; CLI `npm run ops:alerts` menjalankan satu putaran manual (`OPS_ALERTS_DRY=1` hanya merencanakan).
 
 **Alarm aktif.** Putaran alarm memakai hasil `ops:check` ditambah: detak proses (`ops_heartbeats`: worker utama, CRM, WooWa; basi > 3 mnt = worker macet), umur backup terbaru di `OPS_BACKUP_DIR` (usulan 26 jam), dan henti darurat WooWa. Satu masalah = satu kunci alarm: dikirim sekali, diulang paling cepat tiap jeda ulang (usulan 6 jam), dan tanda pulih dikirim ketika masalah hilang. Masalah yang hilang lalu muncul lagi dalam 15 menit (pantulan) ditekan. Riwayat dan alarm aktif tampil di Pengaturan, panel "Alarm ke pemilik" (pemilik saja).
 
-**Kanal.** Antarmuka `AlertNotifier`: perekam (bawaan; satu-satunya yang aktif di demo/test, hanya mencatat riwayat), Telegram (pilihan pemilik, B5.1, 23 Des 2026) dan email (tetap terkunci, tanpa kode jaringan). Telegram hanya aktif bila `APP_MODE=live`, `ALERTS_ENABLED=true`, `CONNECTORS_ENABLED=true` dan kanal Telegram disimpan di Pengaturan > Alarm. Token bot dan chat ID hanya berupa `secret_ref` (bawaan form `env:TELEGRAM_BOT_TOKEN`, `env:TELEGRAM_CHAT_ID`); nilainya ada di berkas env server dan harus terbaca oleh proses web **dan** worker. Tombol "Kirim uji" hanya muncul di live, maksimal 3 kali per 10 menit, butuh MFA segar. Alarm yang gagal kirim dicatat `failed` dan dicoba lagi tiap 15 menit. Cara membuat bot: [catatan Agen AE](catatan/agen-AE-operator-tunggal.md).
+**Kanal.** Antarmuka `AlertNotifier` dengan tiga adaptor: perekam (bawaan; satu-satunya yang aktif di demo/test, hanya mencatat riwayat), email dan Telegram. Email dan Telegram terkunci: tidak ada kode jaringan, hanya aktif bila `APP_MODE=live`, `ALERTS_ENABLED=true`, `CONNECTORS_ENABLED=true` dan kanal sudah dipilih pemilik lewat Pengaturan. Alamat penerima dan token hanya berupa `secret_ref` (`env:NAMA`), tidak pernah nilai mentah. **Keputusan pemilik (ralat B5.1, 23 Des 2026): tidak ada kanal alarm luar; pemilik memeriksa dashboard tiap hari lewat HP.** Kedua adaptor tetap terkunci.
 
-**Sebelum mengandalkan alarm di server:** di `deploy/docker-compose.staging.yml` worker hanya tersambung ke jaringan `backend` (`internal: true`), jadi tidak bisa mencapai `api.telegram.org`. Worker perlu jaringan keluar (`egress`) lebih dulu. "Kirim uji" berjalan dari proses web, sehingga **berhasilnya uji tidak membuktikan worker bisa mengirim**.
+**Pita alarm.** Bila ada alarm kritis terbuka, semua halaman menampilkan strip merah dengan tautan ke Pengaturan > Alarm (hanya peran yang boleh membaca pengaturan). Pita juga muncul bila pemeriksaan alarm berhenti lebih dari 3 kali jeda evaluasi (minimal 15 menit), tanda worker mati. Data diperbarui saat pindah halaman atau kembali ke aplikasi, tidak secara berkala, agar sesi tetap kedaluwarsa. **Alarm baru terlihat saat aplikasi dibuka**: tanpa membuka aplikasi tidak ada pemberitahuan ke HP.
+
+**Pasang di HP (PWA).** Butuh HTTPS. Android (Chrome): menu titik tiga > "Instal aplikasi" atau "Tambahkan ke layar utama". iPhone (Safari): tombol Bagikan > "Tambah ke Layar Utama". Service worker hanya menyimpan halaman offline dan satu ikon; data dan respons API tidak disimpan di HP.
 
 | Area | Yang diperiksa | Alarm bila (bawaan, dapat diubah lewat `OPS_*`) |
 |---|---|---|
@@ -138,7 +140,7 @@ Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `E
 | CRM | `flow_tokens` | timer lewat jatuh tempo > 10 mnt, token `failed`; peringatan bila ada `held` |
 | WooWa | `messages` `sending`/`unknown`/`queued`, `woowa_sender` | `sending` atau `unknown` > 30 mnt; peringatan bila henti darurat aktif atau ada `unknown` |
 
-Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "bukan sumber nyata" supaya status hijau tidak dibaca sebagai sumber nyata sehat. **Celah yang tersisa:** Telegram hanya teruji dengan fetch tiruan; email belum ada. Bila server atau worker mati total, tidak ada yang mengirim alarm: pasang pemantau luar terhadap `GET /api/v1/health`.
+Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "bukan sumber nyata" supaya status hijau tidak dibaca sebagai sumber nyata sehat. **Celah yang tersisa:** tidak ada pemberitahuan ke luar aplikasi (keputusan pemilik). Bila server mati total, aplikasi tidak bisa dibuka sama sekali: pasang pemantau luar terhadap `GET /api/v1/health`. PWA belum dicoba di HP fisik.
 
 **Status migrasi.** Bila kode lebih baru dari database, aplikasi tetap jalan lewat jalur mentah yang lambat (staging pernah berhari-hari di 0960). Cara melihatnya:
 
@@ -219,14 +221,13 @@ Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 mi
 - **`SESSION_SECRET`**: mengganti memutus semua sesi. **`MFA_ENCRYPTION_KEY`**: mengganti membuat semua pengguna mendaftar ulang MFA. **`IDENTITY_KEY`**: mengganti mengubah HMAC nomor; jangan diganti tanpa migrasi ulang hash.
 - **Reset MFA darurat** (HP authenticator hilang dan kode pemulihan habis): hanya dari shell server, tidak ada rute API. `npm run ops:mfa-reset -- --email <login>` (Compose: `$DC run --rm --no-deps worker npm run ops:mfa-reset -- --email <login>`). Minta ketik ulang login, menghapus pendaftaran MFA dan mencabut semua sesi pengguna itu, mencatat audit `mfa.emergency_reset`; ditolak di `APP_MODE=demo`. **Segera masuk dan daftarkan authenticator baru**: sampai itu, sandi saja cukup untuk masuk dan mendaftarkan MFA. Bila sandi mungkin bocor, ganti dulu (`npm run aktivasi:atur-sandi`).
 - **Kode pemulihan MFA**: simpan di luar HP authenticator (pengelola kata sandi di komputer, atau kertas di tempat terkunci). HP hilang tanpa kode itu berarti harus lewat shell server.
-- **Token bot Telegram bocor**: `/revoke` di BotFather, ganti `TELEGRAM_BOT_TOKEN` di env server, mulai ulang web dan worker, "Kirim uji".
 - **Dugaan kebocoran data atau pesan ganda/setelah opt-out**: tutup pengiriman, hentikan worker WooWa, simpan log, catat di `audit_log`, hubungi pemilik. PRD 19: kejadian itu menghentikan alur terkait dan memicu investigasi.
 
 ## 10. Yang belum ada atau belum diuji
 
 - Belum ada VPS, domain, sertifikat nyata atau penyimpanan penyedia nyata. Paket pasang (`deploy/`: Dockerfile, compose, nginx, Caddy, systemd, skrip backup/restore) sudah dilatih secara lokal di Docker (19 Des 2026, bukti di [bukti-ops/fase1-latihan](bukti-ops/fase1-latihan/README.md)): proksi dengan TLS self-signed, jadwal backup ke penyimpanan tiruan di luar VPS, restore darinya, uji beban 100.000 order dalam kontainer (p95 ringkasan 10 pengguna 2276 ms, nol galat; CPU database hampir 4 vCPU).
 - Harus diulang di VPS nyata: Let's Encrypt/ACME dan pembaruannya, penyimpanan penyedia (izin, bandwidth, waktu unduh), RTO sebenarnya, UFW dan perilaku iptables Docker, port diperiksa dari internet, kapasitas dan p95 di VPS, batas CPU/RAM kontainer. Unit systemd (`deploy/systemd/`) hanya lolos `systemd-analyze verify`, belum dijalankan.
-- Alarm Telegram belum pernah dikirim ke Telegram nyata (hanya fetch tiruan), worker di compose belum punya jalan keluar, dan email tetap terkunci (bagian 5). Perekam, deduplikasi, pulih, coba ulang dan riwayat teruji lokal.
+- Tidak ada kanal alarm luar (ralat B5.1): alarm hanya terlihat di aplikasi lewat pita dan Pengaturan > Alarm (bagian 5). Adaptor email dan Telegram tetap terkunci. Pemasangan PWA baru diperiksa di Chromium, belum di HP fisik.
 - Tidak ada uji kapasitas VPS. Uji beban lokal ada di [bukti-perf](bukti-perf/README.md) dan bukan janji kapasitas.
 - Masa simpan data pribadi (PRD 18) **belum diputuskan pemilik (B4)**. Kode sudah ada dan teruji lokal: pembersih harian 03.00 WIB (job `outbox:ops.retention`, `live-retention` ikut terdaftar), dry-run di Pengaturan, dan alur koreksi/hapus data pelanggan oleh pemilik (MFA segar, alasan wajib). Nilai usulan berlabel "menunggu keputusan pemilik" (lihat bagian 11). Belum ada: pengujian kebijakan hukum (UU PDP) oleh pihak berwenang, penghapusan data di backup lama (backup tetap memuat data sebelum dihapus sampai ikut kedaluwarsa) dan hapus massal lintas toko.
 - Arsip WAL/PITR tidak disiapkan; kehilangan data maksimum adalah interval backup.
