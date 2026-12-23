@@ -19,8 +19,7 @@ describe("berkas keputusan B1–B5", () => {
     expect(p.data?.contoh).toBe(true);
     expect(contoh).not.toMatch(/@|password|sandi:/);
     // Setiap butir formulir B1.x–B5.x punya tempat.
-    // Hanya bagian formulir: catatan "Jawaban MZ" di bawahnya mengulang nomor butir.
-    const formulir = [...berkas("../KEPUTUSAN-B1-B5.md").split("\n## Jawaban MZ")[0]!.matchAll(/^\| (B[1-5]\.\d) \|/gm)].map((m) => m[1]);
+    const formulir = [...berkas("../KEPUTUSAN-B1-B5.md").matchAll(/^\| (B[1-5]\.\d) \|/gm)].map((m) => m[1]);
     expect([...SEMUA_BUTIR].sort()).toEqual(formulir.sort());
   });
 

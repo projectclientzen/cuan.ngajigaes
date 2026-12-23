@@ -19,7 +19,7 @@ Branch `agen/gross-profit` (dari `9b5ef2c`). Definisi metrik: `eksekusi/OPERASI.
 - `gross_profit` ringkasan 45.731.000 → 39.278.000 (52.007.000 − 12.729.000) di `api-data`, `api-finance`, `keuangan-api`.
 - E2E ringkasan dan Meta tertunda: KPI "Laba operasional" → "Gross profit".
 - `scalev-rekonsiliasi`: snapshot sintetis diberi fee yang sama dengan fixture.
-- `aktivasi`: sudah gagal di `9b5ef2c` karena tabel "Jawaban MZ" ikut dibaca sebagai butir formulir; kini hanya bagian formulir.
+- `aktivasi.test.ts` tidak diubah: kegagalan di `9b5ef2c` sudah diperbaiki di basis (`75a2ccc`).
 
 ## Belum dilakukan / perlu validasi
 - Nama bidang `payment_fee` / `scalev_fee` diambil dari katalog OpenAPI yang dicatat di keputusan B3.4, belum dicek pada payload nyata. Belum diketahui apakah webhook memuatnya.
