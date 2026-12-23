@@ -3,6 +3,7 @@
 // sehingga uji dan demo memakai kode yang sama. Tidak ada jaringan, token atau akun Meta asli.
 import { Pool } from "pg";
 import demo from "../../src/demo/demo.json";
+import { demoMetaClaim } from "../../src/demo/meta-purchase";
 import { loadMetaConfig } from "../../src/server/meta/config";
 import { registerAdAccount } from "../../src/server/meta/accounts";
 import { attributeOrders, recordTouch } from "../../src/server/meta/attribution";
@@ -48,10 +49,12 @@ export async function seedMetaSimulation(url: string): Promise<SeedMetaSummary> 
 
     const rowsOut: MetaDailyRow[] = d.insights.map((i) => {
       const a = byId.get(i.ad)!;
+      const claim = demoMetaClaim(i.ad, i.spend);
       return {
         campaignExt: campExt(a), campaignName: a.campaign, adsetExt: setExt(a), adsetName: a.audience,
         adExt: SEED_META.adExt(a.id), adName: a.name, date: i.date, spend: String(i.spend),
         impressions: i.impressions, linkClicks: i.linkClicks, currency: "IDR",
+        purchases: claim.purchases, purchaseValue: String(claim.purchaseValue),
       };
     });
     src.putDaily(identity.accountExt, rowsOut);

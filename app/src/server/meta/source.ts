@@ -24,6 +24,9 @@ export interface MetaDailyRow {
   spend: string;
   impressions: number | null;
   linkClicks: number | null;
+  /** Pembelian menurut Meta (atribusi). Kosong/null = tidak diambil; klien live belum memintanya (menunggu validasi). */
+  purchases?: number | null;
+  purchaseValue?: string | null;
   currency: string;
 }
 

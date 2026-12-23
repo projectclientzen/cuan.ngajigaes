@@ -67,6 +67,8 @@ export function row(adExt: string, date: string, spend: string, over: Partial<Me
     impressions: over.impressions === undefined ? 1000 : over.impressions,
     linkClicks: over.linkClicks === undefined ? 20 : over.linkClicks,
     currency: over.currency ?? "IDR",
+    purchases: over.purchases,
+    purchaseValue: over.purchaseValue,
   };
 }
 

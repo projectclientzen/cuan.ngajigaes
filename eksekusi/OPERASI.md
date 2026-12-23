@@ -323,4 +323,20 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 
 **Target.** Dasar "Gross profit" dipilih di halaman Target (atau `B1.3: gross_profit` pada berkas keputusan). Realisasinya hanya terlihat peran dengan `finance.read`.
 
-**Belum ada:** ROAS Meta (atribusi). Sinkron insight tidak menyimpan purchase value.
+### Pengukuran 3 lapis (tanpa UTM)
+
+| Lapis | Layar | Angka | Sifat |
+|---|---|---|---|
+| 1. Uang nyata | Ringkasan | omzet lunas, belanja Meta, ROAS total (omzet ÷ belanja), gross profit | order lunas Scalev |
+| 2. Menurut Meta | Performa iklan | nilai pembelian, pembelian, ROAS Meta (nilai ÷ belanja), CPA Meta (belanja ÷ pembelian), estimasi profit Meta (nilai − belanja) | klaim atribusi Meta, bukan uang masuk |
+| 3. Di luar iklan | Di luar iklan | per hari WIB: omzet lunas − nilai pembelian menurut Meta | sisa omzet organik dan lainnya |
+
+Cara membaca lapis 3:
+- Sisa negatif berarti Meta mengklaim lebih dari uang masuk. Angkanya tidak dipotong ke nol.
+- Hari dengan data Meta tertunda tampil "Tertunda" tanpa angka. Total hanya menjumlah hari lengkap dan menyebut jumlah harinya.
+- Sisa bukan angka organik murni. Di dalamnya ada WhatsApp, penjualan berulang, iklan platform lain dan pembelian yang tidak terlacak Meta.
+- Meta bisa mencatat pembelian pada tanggal iklan dilihat atau diklik, bukan tanggal bayar (perlu verifikasi pada setelan akun). Baca total periode, bukan satu hari.
+
+**Periksa pixel Scalev (tugas pemilik).** Event `Purchase` pixel Scalev bisa terkirim saat checkout, sebelum order lunas. Kalau begitu, nilai pembelian menurut Meta lebih tinggi dari uang masuk, ROAS Meta tampak lebih bagus dan sisa lapis 3 mengecil atau negatif. Buka setelan pixel di Scalev dan pastikan kapan `Purchase` dikirim.
+
+**Status data lapis 2 dan 3.** Kolom `ad_insights.purchases` dan `purchase_value` kosong berarti belum diambil, bukan nol. Klien Meta live belum meminta nilai pembelian (`action_values`), menunggu validasi pada akun asli. Sampai itu selesai, produksi menampilkan "Belum tersedia". Demo dan seed memakai angka sintetis (`app/src/demo/meta-purchase.ts`). Impor CSV cadangan tidak membawa nilai pembelian.

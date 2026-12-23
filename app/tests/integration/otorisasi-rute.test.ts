@@ -33,6 +33,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "POST ads/imports/[id]/approve": [A("settings.write")],
   "GET ads/insights": [A("ads.read")],
   "GET ads/insights/[id]": [A("ads.read")],
+  "GET ads/outside": [A("ads.read")],
   "GET ads/reconciliations": [A("ads.read")],
   "POST ads/reconciliations": [A("ads.reconcile")],
   "POST ads/reconciliations/[id]/review": [A("ads.reconcile.review")],

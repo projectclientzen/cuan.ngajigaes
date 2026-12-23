@@ -70,6 +70,8 @@ export interface RawInsight {
   spend: number;
   impressions: number;
   linkClicks: number;
+  purchases?: number | null;
+  purchaseValue?: number | null;
 }
 export interface RawTask {
   id: number;

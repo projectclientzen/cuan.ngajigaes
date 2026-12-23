@@ -1,5 +1,5 @@
 import { fullReport } from "@/domain/rekonsiliasi";
-import { adApiId, adPeriodStats, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
+import { addKnown, adApiId, adPeriodStats, metaClaim, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
 import { paidDays } from "@/domain/order-index";
 import { clampToData, dailySeries, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
@@ -39,6 +39,7 @@ function toPrevious(s: AdPeriodStats): AdPreviousStats {
     attributed_revenue: money(s.revenue),
     cpa: moneyOrNull(s.cpa),
     roas: s.roas,
+    meta: metaClaim(s.spend, s.metaPurchases, s.metaValue),
   };
 }
 
@@ -126,6 +127,8 @@ function groupRows(ds: Dataset, range: DayRange, level: Exclude<AdLevel, "ad">, 
     let clicks = 0;
     let paid = 0;
     let revenue = 0;
+    let purchases: number | null = 0;
+    let value: number | null = 0;
     for (const i of g.members) {
       const st = adPeriodStats(ds.ads[i]!.id, ds.orders, ds.insights, range);
       spend += st.spend;
@@ -133,6 +136,8 @@ function groupRows(ds: Dataset, range: DayRange, level: Exclude<AdLevel, "ad">, 
       clicks += st.clicks;
       paid += st.paid;
       revenue += st.revenue;
+      purchases = addKnown(purchases, st.metaPurchases);
+      value = addKnown(value, st.metaValue);
     }
     const products = new Set(g.members.map((i) => ds.ads[i]!.product));
     const only = products.size === 1 ? ds.productById.get([...products][0]!) : undefined;
@@ -157,6 +162,7 @@ function groupRows(ds: Dataset, range: DayRange, level: Exclude<AdLevel, "ad">, 
       attributed_revenue: money(revenue),
       cpa: moneyOrNull(paid > 0 ? Math.round(spend / paid) : null),
       roas: spend > 0 ? revenue / spend : null,
+      meta: metaClaim(spend, purchases, value),
       evaluation: hold ? "held" : "insufficient",
       note: hold ? "Data Meta tertunda. Evaluasi ditahan sampai sinkronisasi selesai." : "Evaluasi dan saran hanya pada tingkat iklan.",
     };
@@ -186,7 +192,15 @@ export function attributionBreakdown(orders: readonly RawOrder[], range: DayRang
 
 function summaryOf(ds: Dataset, range: DayRange): AdsSummary {
   const t = adsTotals(ds.ads, ds.orders, ds.insights, range);
+  let purchases: number | null = 0;
+  let value: number | null = 0;
+  for (const ad of ds.ads) {
+    const st = adPeriodStats(ad.id, ds.orders, ds.insights, range);
+    purchases = addKnown(purchases, st.metaPurchases);
+    value = addKnown(value, st.metaValue);
+  }
   return {
+    meta: metaClaim(t.spend, purchases, value),
     spend: money(t.spend),
     paid_orders_attributed: t.attributedPaid,
     attributed_revenue: money(t.attributedRevenue),

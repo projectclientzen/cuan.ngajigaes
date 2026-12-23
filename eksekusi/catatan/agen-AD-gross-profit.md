@@ -23,6 +23,27 @@ Branch `agen/gross-profit` (dari `9b5ef2c`). Definisi metrik: `eksekusi/OPERASI.
 
 ## Belum dilakukan / perlu validasi
 - Nama bidang `payment_fee` / `scalev_fee` diambil dari katalog OpenAPI yang dicatat di keputusan B3.4, belum dicek pada payload nyata. Belum diketahui apakah webhook memuatnya.
-- ROAS Meta (atribusi): tidak ada purchase value pada data insight; sinkron tidak ditambah.
+- Klien Meta live tidak meminta `action_values`; nilai pembelian di produksi kosong sampai divalidasi.
+- Setelan event `Purchase` pixel Scalev (checkout atau lunas) belum diperiksa.
 - Order lama di VPS ditandai menunggu fee sampai backfill/rekonsiliasi.
 - MZ masih perlu memilih dasar "Gross profit" di halaman Target.
+
+## Tambahan: pengukuran 3 lapis tanpa UTM (keputusan pemilik 23 Des)
+
+Ingest UTM dan perubahan `attr-1` dibatalkan, tidak disentuh.
+
+- Migrasi `1111_meta_purchase.sql`: `purchases`, `purchase_value` pada `ad_insights` dan staging (boleh kosong).
+- Sinkron harian menyimpan keduanya bila sumber membawanya; sinkron tanpa nilai tidak menghapus nilai tersimpan; koreksi masuk `audit_log`.
+- Performa iklan: empat angka "menurut Meta" dan tabel rincian per tingkat; ekspor iklan menambah lima kolom.
+- Halaman `/di-luar-iklan`, API `GET /api/v1/ads/outside` (`ads.read`), ekspor jenis `outside`.
+- Fixture sintetis `app/src/demo/meta-purchase.ts` (demo dan seed), sengaja membuat 3 hari klaim berlebih.
+
+Keputusan desain:
+- Izin `ads.read` (pemilik, keuangan, marketing), sama dengan Performa iklan.
+- Satu hari tanpa nilai pada satu iklan membuat klaim hari itu "belum tersedia".
+- Hari tanpa baris insight dan tidak tertunda dihitung klaim nol (tidak ada tayangan).
+- Total lapis 3 hanya dari hari lengkap.
+
+Harapan tes yang berubah:
+- `api-data` ringkasan iklan: bidang baru `meta`.
+- `p1-iklan`: baris "Cerita Seorang Istri" dicari di tabel performa karena ada tabel kedua.

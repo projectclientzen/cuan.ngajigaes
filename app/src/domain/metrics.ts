@@ -54,6 +54,9 @@ export interface InsightFact {
   spend: number;
   impressions: number;
   linkClicks: number;
+  /** Menurut Meta (atribusi); kosong/null = belum diambil. */
+  purchases?: number | null;
+  purchaseValue?: number | null;
 }
 export interface FinanceParams {
   unitCost: number;

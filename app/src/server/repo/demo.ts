@@ -1,6 +1,7 @@
 import raw from "@/demo/demo.json";
 import { DEMO_NOW_ISO } from "@/domain/clock";
 import type { SourceKey, SourceStatus } from "@/types/api";
+import { demoMetaClaim } from "@/demo/meta-purchase";
 import { DEMO_STORE } from "@/demo/users";
 import { StoreNotFoundError, type RawAd, type RawContact, type RawFinanceParams, type RawInsight, type RawOrder, type RawProduct, type RawTask, type Repository } from "./types";
 
@@ -22,6 +23,8 @@ const d = raw as unknown as {
 const DAY = DEMO_NOW_ISO.slice(0, 10);
 const at = (hhmm: string) => `${DAY}T${hhmm.replace(".", ":")}:00+07:00`;
 
+const insights: RawInsight[] = d.insights.map((i) => ({ ...i, ...demoMetaClaim(i.ad, i.spend) }));
+
 export function createDemoRepository(): Repository {
   const sources: Record<SourceKey, SourceStatus> = {
     scalev: { status: "live", last_success_at: at(d.sources.Scalev ?? "23.59") },
@@ -38,7 +41,7 @@ export function createDemoRepository(): Repository {
     getAds: async (s) => only(s, () => d.ads),
     getOrders: async (s) => only(s, () => d.orders),
     getContacts: async (s) => only(s, () => d.contacts),
-    getInsights: async (s) => only(s, () => d.insights),
+    getInsights: async (s) => only(s, () => insights),
     getTasks: async (s) => only(s, () => d.tasks),
     getFinanceParams: async (s) => only(s, () => d.finance),
     getPipelineCount: async (s) => only(s, () => d.flows.length),

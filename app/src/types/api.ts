@@ -216,7 +216,45 @@ export interface OrderDetail extends Envelope {
 /** insufficient = data belum cukup (order lunas < 10 atau rentang bukan 1–15 Des penuh). */
 export type AdEvaluation = "ok" | "watch" | "fatigue" | "no_orders" | "held" | "insufficient";
 
+/** Klaim Meta (atribusi) untuk satu iklan atau kelompok. null = belum tersimpan, bukan nol. */
+export interface MetaClaim {
+  purchases: number | null;
+  purchase_value: Money | null;
+  /** Nilai pembelian menurut Meta ÷ belanja; null bila belanja 0. */
+  roas: number | null;
+  /** Belanja ÷ pembelian menurut Meta; null bila 0 pembelian. */
+  cpa: Money | null;
+  /** Estimasi: nilai pembelian menurut Meta − belanja. */
+  profit: Money | null;
+}
+
+export interface OutsideAdsDay {
+  date: IsoDate;
+  revenue: Money;
+  ad_purchase_value: Money | null;
+  /** Omzet lunas − klaim Meta; negatif bila Meta mengklaim lebih dari uang masuk. */
+  rest: Money | null;
+  over: boolean;
+  state: "complete" | "pending" | "unavailable";
+}
+
+export interface OutsideAdsTotals {
+  revenue: Money | null;
+  ad_purchase_value: Money | null;
+  rest: Money | null;
+  days_counted: number;
+  days_total: number;
+  days_over: number;
+}
+
+export interface OutsideAdsResponse extends Envelope {
+  days: OutsideAdsDay[];
+  previous_days: OutsideAdsDay[];
+  totals: OutsideAdsTotals;
+}
+
 export interface AdInsightRow {
+  meta: MetaClaim;
   /** "AD-001" */
   id: string;
   name: string;
@@ -248,6 +286,7 @@ export interface AdInsightRow {
 }
 
 export interface AdsSummary {
+  meta: MetaClaim;
   spend: Money;
   paid_orders_attributed: number;
   attributed_revenue: Money;
@@ -404,7 +443,7 @@ export interface AdsInsightsResponse extends Envelope {
 
 export type AdPreviousStats = Pick<
   AdInsightRow,
-  "spend" | "impressions" | "link_clicks" | "ctr" | "cpc" | "cpm" | "paid_orders" | "attributed_revenue" | "cpa" | "roas"
+  "spend" | "impressions" | "link_clicks" | "ctr" | "cpc" | "cpm" | "paid_orders" | "attributed_revenue" | "cpa" | "roas" | "meta"
 >;
 
 export interface AdDetailOrder {
@@ -523,7 +562,7 @@ export interface TargetResponse extends Envelope {
 // ---------- /exports ----------
 
 export interface ExportRequest {
-  kind: "orders" | "ads" | "overview" | "finance";
+  kind: "orders" | "ads" | "overview" | "finance" | "outside";
   filters?: Record<string, string | number | boolean | undefined>;
 }
 

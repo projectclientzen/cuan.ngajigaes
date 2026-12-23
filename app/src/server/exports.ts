@@ -8,13 +8,14 @@ import { buildAdsInsights } from "./ads";
 import { buildEnvelope, loadContext } from "./dataset";
 import { buildFinance } from "./finance/report";
 import { getFinanceSource } from "./finance/source";
+import { buildOutsideAds } from "./outside-ads";
 import { buildOverview } from "./overview";
 import { parseOrderQuery, selectOrders } from "./orders";
 import { parseBody, parsePeriod } from "./params";
 import type { Envelope } from "@/types/api";
 
 const bodySchema = z.object({
-  kind: z.enum(["orders", "ads", "overview", "finance"]),
+  kind: z.enum(["orders", "ads", "overview", "finance", "outside"]),
   /** Tidak dipakai (toko = toko sesi); bila diisi dan berbeda ditolak 403 dan dicatat. */
   store_id: z.string().optional(),
   filters: z.record(z.string(), z.unknown()).default({}),
@@ -45,7 +46,7 @@ export async function exportCsv(session: AuthContext, req: Request): Promise<Res
   const { kind, filters } = body.value;
   const wrongStore = await guardStoreInput(ctx, { store_id: body.value.store_id, ...filters }, "exports");
   if (wrongStore) return wrongStore;
-  const needed = { orders: "orders.read", ads: "ads.read", overview: "overview.read", finance: "finance.read" } as const;
+  const needed = { orders: "orders.read", ads: "ads.read", overview: "overview.read", finance: "finance.read", outside: "ads.read" } as const;
   if (!ctxCan(ctx, needed[kind])) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
 
   let from: string;
@@ -79,12 +80,27 @@ export async function exportCsv(session: AuthContext, req: Request): Promise<Res
     head = metaRows(res, scope);
     dataRows = res.rows.length;
     rows = [
-      ["ID iklan", "Iklan", "Kampanye", "Produk", "Belanja", "Impresi", "Klik tautan", "CTR (%)", "CPC", "CPM", "Frekuensi", "Order lunas", "Omzet teratribusi", "CPA", "ROAS", "Evaluasi"],
+      ["ID iklan", "Iklan", "Kampanye", "Produk", "Belanja", "Impresi", "Klik tautan", "CTR (%)", "CPC", "CPM", "Frekuensi", "Order lunas", "Omzet teratribusi", "CPA", "ROAS", "Evaluasi", "Pembelian (menurut Meta)", "Nilai pembelian (menurut Meta)", "ROAS Meta", "CPA Meta", "Estimasi profit Meta"],
       ...res.rows.map((r) => [
         r.id, r.name, r.campaign, r.product_name, Number(r.spend), r.impressions, r.link_clicks,
         r.ctr === null ? null : Number(r.ctr.toFixed(2)), num(r.cpc), num(r.cpm), r.frequency,
         r.paid_orders, Number(r.attributed_revenue), num(r.cpa), r.roas === null ? null : Number(r.roas.toFixed(2)), r.evaluation,
+        r.meta.purchases, num(r.meta.purchase_value), r.meta.roas === null ? null : Number(r.meta.roas.toFixed(2)), num(r.meta.cpa), num(r.meta.profit),
       ]),
+    ];
+  } else if (kind === "outside") {
+    const p = parsePeriod(filters);
+    if (!p.ok) return p.response;
+    const res = await buildOutsideAds(ctx, p.value);
+    ({ from, to } = p.value);
+    scope = `di luar iklan ${from} s.d. ${to}`;
+    head = metaRows(res, scope);
+    dataRows = res.days.length;
+    const state = { complete: "lengkap", pending: "Meta tertunda", unavailable: "nilai pembelian belum tersedia" } as const;
+    rows = [
+      ["Tanggal", "Omzet lunas", "Nilai pembelian (menurut Meta)", "Sisa omzet organik & lainnya", "Status", "Catatan"],
+      ...res.days.map((d) => [d.date, Number(d.revenue), num(d.ad_purchase_value), num(d.rest), state[d.state], d.over ? "Meta mengklaim lebih dari uang masuk" : null]),
+      [`Total ${res.totals.days_counted} dari ${res.totals.days_total} hari`, num(res.totals.revenue), num(res.totals.ad_purchase_value), num(res.totals.rest)],
     ];
   } else if (kind === "finance") {
     const p = parsePeriod(filters);

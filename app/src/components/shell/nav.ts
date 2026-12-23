@@ -1,6 +1,7 @@
 import {
   BookOpen,
   ChartNoAxesCombined,
+  ChartPie,
   Database,
   LayoutDashboard,
   Send,
@@ -34,6 +35,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { key: "produk", href: "/produk", label: "Produk & tes", icon: BookOpen },
       { key: "iklan", href: "/iklan", label: "Performa iklan", icon: ChartNoAxesCombined },
+      { key: "di-luar-iklan", href: "/di-luar-iklan", label: "Di luar iklan", icon: ChartPie },
     ],
   },
   {

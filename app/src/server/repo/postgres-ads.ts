@@ -103,9 +103,9 @@ export function createAdsReader(o: AdsReaderOptions) {
       const list = await adList(storeUuid);
       if (list.length === 0) return [];
       const idx = new Map(list.map((a, i) => [a.id, i]));
-      const r = await rows<{ ad_id: string; d: string; spend: string; impressions: string | null; link_clicks: string | null }>(
+      const r = await rows<{ ad_id: string; d: string; spend: string; impressions: string | null; link_clicks: string | null; purchases: string | null; purchase_value: string | null }>(
         o.db(),
-        `select i.ad_id::text, to_char(i.report_date, 'YYYY-MM-DD') as d, i.spend::text, i.impressions::text, i.link_clicks::text
+        `select i.ad_id::text, to_char(i.report_date, 'YYYY-MM-DD') as d, i.spend::text, i.impressions::text, i.link_clicks::text, i.purchases::text, i.purchase_value::text
            from ad_insights i where i.ad_id = any($1::uuid[]) order by i.report_date, i.ad_id`,
         [list.map((a) => a.id)],
       );
@@ -118,6 +118,8 @@ export function createAdsReader(o: AdsReaderOptions) {
           // null (tidak tersedia) dipetakan ke 0 hanya pada bentuk mentah P1; status kelengkapan ada di MetaSyncInfo.
           impressions: x.impressions === null ? 0 : toSafeInt(x.impressions),
           linkClicks: x.link_clicks === null ? 0 : toSafeInt(x.link_clicks),
+          purchases: x.purchases === null ? null : toSafeInt(x.purchases),
+          purchaseValue: x.purchase_value === null ? null : Number(x.purchase_value),
         }))
         .sort((a, b) => a.day - b.day || a.ad - b.ad);
     },

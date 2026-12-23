@@ -33,7 +33,8 @@ test.describe("F01/F02 Performa iklan", () => {
 
   test("klik baris membuka detail AD-004 dan keputusan tersimpan", async ({ page }) => {
     await page.goto("/iklan");
-    await page.getByRole("row", { name: /Cerita Seorang Istri/ }).click();
+    // Keputusan MZ 23 Des 2026: ada tabel kedua "Menurut Meta (atribusi)", jadi baris dicari di tabel performa.
+    await page.getByRole("region", { name: "Performa per iklan" }).getByRole("row", { name: /Cerita Seorang Istri/ }).click();
     await expect(page).toHaveURL(/\/iklan\/AD-004$/);
     await expect(page.getByRole("heading", { level: 1, name: "Cerita Seorang Istri" })).toBeVisible();
     await page.getByRole("button", { name: "Catat keputusan" }).click();
@@ -49,5 +50,16 @@ test.describe("F01/F02 Performa iklan", () => {
     await dialog.getByRole("textbox").fill("Tunggu data tiga hari lagi (uji otomatis)");
     await dialog.getByRole("button", { name: "Simpan keputusan" }).click();
     await expect(page.getByText("Keputusan tersimpan")).toBeVisible();
+  });
+
+  test("menurut Meta dan di luar iklan: klaim berlabel, hari berlebih ditandai", async ({ page }) => {
+    await page.goto("/iklan");
+    const meta = page.getByRole("region", { name: "Rincian menurut Meta (atribusi)" });
+    await expect(meta.getByRole("row")).toHaveCount(7);
+    await expect(page.getByRole("region", { name: "Menurut Meta (atribusi)", exact: true })).toContainText("Rp45.855.000");
+    await page.goto("/di-luar-iklan");
+    await expect(page.getByRole("heading", { level: 1, name: "Di luar iklan" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Ringkasan di luar iklan" })).toContainText("Rp6.152.000");
+    await expect(page.getByText(/Meta mengklaim lebih dari uang masuk pada/)).toBeVisible();
   });
 });
