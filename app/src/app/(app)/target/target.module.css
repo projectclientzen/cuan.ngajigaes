@@ -4,4 +4,3 @@
 @media(max-width:767px){.layout{display:flex;flex-direction:column;align-items:stretch}.goal{order:-1}}
 .pnl{margin-top:var(--gap)}
 .scroll{overflow-x:auto}
-.note{margin:0 16px 14px}

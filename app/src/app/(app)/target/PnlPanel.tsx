@@ -1,8 +1,9 @@
-import { DataTable, Notice, Panel, type Column } from "@/components/ui";
+import { DataTable, Panel, type Column } from "@/components/ui";
 import { fmtDate, pct, rp } from "@/domain/format";
 import type { TargetDetail, TargetPnl, TargetPnlDay } from "@/types/api";
 import styles from "./target.module.css";
 
+const BASIS = { paid_revenue: "omzet lunas", net_sales: "penjualan bersih", gross_profit: "gross profit" } as const;
 const cell = (v: string | null) => (v === null ? "tertunda" : rp(Number(v)));
 
 export function PnlPanel({ pnl, target }: { pnl: TargetPnl; target: TargetDetail }) {
@@ -26,7 +27,7 @@ export function PnlPanel({ pnl, target }: { pnl: TargetPnl; target: TargetDetail
     columns.push({ key: "gross", header: "Gross profit", cell: (d) => cell(d.gross_profit) });
     columns.push({
       key: "cum",
-      header: "Akumulasi vs target",
+      header: `Akumulasi ${BASIS[target.basis]} vs target`,
       width: "1.4fr",
       cell: (d) => (
         <>
@@ -43,11 +44,6 @@ export function PnlPanel({ pnl, target }: { pnl: TargetPnl; target: TargetDetail
   return (
     <div id="pnl" className={styles.pnl}>
       <Panel title="PnL harian">
-        {pnl.show_finance && goal > 0 && target.basis !== "gross_profit" ? (
-          <Notice className={styles.note}>
-            Target bulan ini berdasar {target.basis === "net_sales" ? "penjualan bersih" : "omzet lunas"}. Akumulasi di tabel adalah gross profit, dibandingkan dengan angka target yang sama.
-          </Notice>
-        ) : null}
         <div className={styles.scroll} role="region" aria-label="Tabel PnL harian" tabIndex={0}>
           <div style={{ minWidth: columns.length * 116 }}>
             <DataTable caption="PnL harian per tanggal WIB" columns={columns} rows={[...pnl.days].reverse()} getKey={(d) => d.date} />

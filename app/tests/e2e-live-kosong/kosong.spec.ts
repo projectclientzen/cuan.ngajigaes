@@ -149,6 +149,11 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
     await expect(hariIni.getByRole("cell").nth(1)).toHaveText("Rp150.000");
     await expect(hariIni.getByRole("cell").nth(2)).toHaveText("Rp50.000");
     await expect(hariIni.getByRole("cell").nth(3)).toHaveText("Rp100.000");
+    // Dasar target = omzet lunas: akumulasi memakai omzet (Rp150.000), bukan gross profit.
+    await expect(pnl.getByRole("columnheader", { name: "Akumulasi omzet lunas vs target" })).toHaveCount(1);
+    await expect(hariIni.getByRole("cell").nth(4)).toContainText("Rp150.000");
+    await expect(hariIni.getByRole("cell").nth(4)).toContainText("Kurang Rp24.850.000");
+    await expect(page.locator("main")).not.toContainText("Order per hari");
     await buka("/iklan", lebar);
     await expect(page.locator("main")).toContainText("Iklan Uji Live");
     await expect(page.locator("main")).not.toContainText(/Contoh memakai|sintetis|1–15 Des/);

@@ -46,7 +46,7 @@ export async function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoS
   }
   const orders = sum?.count ?? 0;
   const goal = plan?.goal ?? 0;
-  const c = computeTarget({ goal, actual, orders, daysInMonth: m.daysInMonth, daysClosed: m.daysClosed, weights: plan?.dayWeights ?? null });
+  const c = computeTarget({ goal, actual, daysInMonth: m.daysInMonth, daysClosed: m.daysClosed, weights: plan?.dayWeights ?? null });
   // Aktual belum diketahui: semua turunannya ikut kosong, bukan dihitung dari nol.
   const known = state !== "unavailable";
   const maybe = (n: number | null): string | null => (known && n !== null ? money(n) : null);
@@ -68,8 +68,6 @@ export async function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoS
     gap: maybe(c.gap),
     status: known ? c.status : null,
     projection: maybe(c.projection),
-    avg_order: maybe(c.avgOrder),
-    orders_per_day_needed: known ? c.ordersPerDayNeeded : null,
     configured: plan !== null,
     spend_limit: plan?.spendLimit == null ? null : money(plan.spendLimit),
     test_limit: plan?.testLimit == null ? null : money(plan.testLimit),
@@ -92,11 +90,12 @@ async function respond(ctx: AuthContext, monthId: string, init?: ResponseInit): 
   const { ds, st } = await loadContext(ctx);
   const m = monthWindow(monthId, getClock().now());
   const env = buildEnvelope(ctx, ds, st, { from: m.start, to: m.closed });
+  const target = await buildTargetDetail(ctx, ds, st, monthId);
   const body: TargetResponse = {
     ...env,
-    target: await buildTargetDetail(ctx, ds, st, monthId),
+    target,
     history: (await getPlanStore(ctx).history(ctx, monthId)).map(revisionView),
-    pnl: await buildTargetPnl(ctx, env, ds, st, m),
+    pnl: await buildTargetPnl(ctx, env, ds, st, m, target.basis),
   };
   return json(body, init);
 }

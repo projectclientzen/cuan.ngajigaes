@@ -123,10 +123,6 @@ export interface TargetDetail extends TargetSummary {
   status: "ahead" | "on_track" | "behind" | null;
   /** actual / hari selesai × hari dalam bulan; null bila belum ada hari selesai. */
   projection: Money | null;
-  /** null bila belum ada order lunas. */
-  avg_order: Money | null;
-  /** null bila rata-rata order ≤ 0 atau tak ada sisa hari. */
-  orders_per_day_needed: number | null;
   /** false bila bulan ini belum punya rencana: tampilkan "Atur target". */
   configured?: boolean;
   /** Pagu iklan bulanan dan pagu dana tes; null = belum diatur. */
@@ -593,7 +589,7 @@ export interface TargetPnlDay {
   revenue: Money | null;
   ad_spend: Money | null;
   gross_profit: Money | null;
-  /** Gross profit kumulatif sejak tanggal 1; null mulai dari hari pertama yang tertunda. */
+  /** Kumulatif sejak tanggal 1 menurut dasar target (gross profit, omzet lunas atau penjualan bersih); null mulai dari hari pertama yang tertunda. */
   cumulative: Money | null;
   /** Hari berjalan: angka masih bisa berubah. */
   today: boolean;

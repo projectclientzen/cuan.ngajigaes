@@ -51,9 +51,9 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
   const calc = useMemo(
     () =>
       valid && actual !== null
-        ? computeTarget({ goal: value, actual, orders: target.orders, daysInMonth: target.days_in_month, daysClosed: target.days_closed, weights: weightsOk ? bp : null })
+        ? computeTarget({ goal: value, actual, daysInMonth: target.days_in_month, daysClosed: target.days_closed, weights: weightsOk ? bp : null })
         : null,
-    [valid, value, actual, target.orders, target.days_in_month, target.days_closed, weightsOk, bp],
+    [valid, value, actual, target.days_in_month, target.days_closed, weightsOk, bp],
   );
 
   async function submit(e: FormEvent) {

@@ -5,8 +5,6 @@ export interface TargetInput {
   goal: number;
   /** Omzet lunas sampai hari selesai terakhir. */
   actual: number;
-  /** Jumlah order lunas pembentuk `actual`. */
-  orders: number;
   daysInMonth: number;
   /** Hari yang sudah ditutup (0..daysInMonth). */
   daysClosed: number;
@@ -27,8 +25,6 @@ export interface TargetCalc {
   gap: number;
   status: TargetStatus | null;
   projection: number | null;
-  avgOrder: number | null;
-  ordersPerDayNeeded: number | null;
   exceeded: boolean;
 }
 
@@ -54,9 +50,6 @@ export function computeTarget(i: TargetInput): TargetCalc {
       : gap > 0
         ? "ahead"
         : "behind";
-  const avg = i.orders > 0 ? i.actual / i.orders : 0;
-  const ordersPerDayNeeded =
-    !hasGoal || avg <= 0 ? null : remaining === 0 ? 0 : daysLeft === 0 ? null : Math.ceil(remaining / daysLeft / avg);
   return {
     goal: i.goal,
     actual: i.actual,
@@ -67,8 +60,6 @@ export function computeTarget(i: TargetInput): TargetCalc {
     gap,
     status,
     projection: daysClosed > 0 ? Math.round((i.actual / daysClosed) * i.daysInMonth) : null,
-    avgOrder: avg > 0 ? Math.round(avg) : null,
-    ordersPerDayNeeded,
     exceeded,
   };
 }

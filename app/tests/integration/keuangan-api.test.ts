@@ -299,7 +299,9 @@ describe("refund dalam laporan, target dan Ringkasan", () => {
     await mfa("owner");
     expect((await tgt()).target).toMatchObject({ actual: "52007000", basis: "paid_revenue" });
     expect((await put({ goal: 80_000_000, revision: 1, reason: "Dasar penjualan bersih", basis: "net_sales" })).status).toBe(200);
-    expect((await tgt()).target).toMatchObject({ actual: String(52_007_000 - refund), basis: "net_sales", revision: 2 });
+    const net = await tgt();
+    expect(net.target).toMatchObject({ actual: String(52_007_000 - refund), basis: "net_sales", revision: 2 });
+    expect(net.pnl!.days.at(-1)!.cumulative).toBe(net.target.actual); // akumulasi memakai metrik dasar target
     const o3 = await body<OverviewResponse>(await getOverview(get("/overview")));
     expect(o3.target!.actual).toBe(String(52_007_000 - refund));
     expect((await put({ goal: 80_000_000, revision: 2, reason: "Kembali ke omzet", basis: "paid_revenue" })).status).toBe(200);

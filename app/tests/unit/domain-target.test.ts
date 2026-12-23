@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeTarget, daysInMonth } from "@/domain/target";
 
-const dec = { actual: 52_007_000, orders: 523, daysInMonth: 31, daysClosed: 15 };
+const dec = { actual: 52_007_000, daysInMonth: 31, daysClosed: 15 };
 
 describe("computeTarget", () => {
   it("Rp80 juta: 65,0% dan kurang Rp27.993.000", () => {
@@ -12,16 +12,15 @@ describe("computeTarget", () => {
     expect(c.expectedToDate).toBe(Math.round((80_000_000 * 15) / 31));
     expect(c.status).toBe("ahead");
     expect(c.projection).toBe(Math.round((52_007_000 / 15) * 31));
-    expect(c.avgOrder).toBe(Math.round(52_007_000 / 523));
-    expect(c.ordersPerDayNeeded).toBe(Math.ceil(27_993_000 / 16 / (52_007_000 / 523)));
   });
   it("Rp60 juta: kurang Rp7.993.000, tanpa angka per hari", () => {
     const c = computeTarget({ ...dec, goal: 60_000_000 });
     expect(c.remaining).toBe(7_993_000);
     expect(c).not.toHaveProperty("dailyNeed");
+    expect(c).not.toHaveProperty("ordersPerDayNeeded");
   });
   it("kasus PRD: 90 jt, aktual 42 jt, hari 15/30", () => {
-    const c = computeTarget({ goal: 90_000_000, actual: 42_000_000, orders: 420, daysInMonth: 30, daysClosed: 15 });
+    const c = computeTarget({ goal: 90_000_000, actual: 42_000_000, daysInMonth: 30, daysClosed: 15 });
     expect(c.pct).toBeCloseTo(46.67, 2);
     expect(c.remaining).toBe(48_000_000);
     expect(c.projection).toBe(84_000_000);
@@ -34,22 +33,18 @@ describe("computeTarget", () => {
     expect(c.exceeded).toBe(true);
     expect(c.pct).toBeGreaterThan(100);
     expect(c.remaining).toBe(0);
-    expect(c.ordersPerDayNeeded).toBe(0);
   });
   it("hari terakhir: tanpa pembagian nol", () => {
-    const c = computeTarget({ goal: 80_000_000, actual: 70_000_000, orders: 700, daysInMonth: 31, daysClosed: 31 });
+    const c = computeTarget({ goal: 80_000_000, actual: 70_000_000, daysInMonth: 31, daysClosed: 31 });
     expect(c.daysLeft).toBe(0);
-    expect(c.ordersPerDayNeeded).toBeNull();
     expect(c.remaining).toBe(10_000_000);
     expect(c.projection).toBe(70_000_000);
     // terlampaui pada hari terakhir tetap 0
-    expect(computeTarget({ goal: 60_000_000, actual: 70_000_000, orders: 700, daysInMonth: 31, daysClosed: 31 }).remaining).toBe(0);
+    expect(computeTarget({ goal: 60_000_000, actual: 70_000_000, daysInMonth: 31, daysClosed: 31 }).remaining).toBe(0);
   });
   it("belum ada hari selesai: proyeksi kosong, tanpa NaN", () => {
-    const c = computeTarget({ goal: 30_000_000, actual: 0, orders: 0, daysInMonth: 30, daysClosed: 0 });
+    const c = computeTarget({ goal: 30_000_000, actual: 0, daysInMonth: 30, daysClosed: 0 });
     expect(c.projection).toBeNull();
-    expect(c.avgOrder).toBeNull();
-    expect(c.ordersPerDayNeeded).toBeNull();
     expect(c.remaining).toBe(30_000_000);
     expect(c.status).toBe("on_track");
   });
@@ -57,11 +52,10 @@ describe("computeTarget", () => {
     const c = computeTarget({ ...dec, goal: 0 });
     expect(c.pct).toBeNull();
     expect(c.status).toBeNull();
-    expect(c.ordersPerDayNeeded).toBeNull();
     expect(c.remaining).toBe(0);
   });
   it("selisih kecil (±2%) = on_track", () => {
-    const c = computeTarget({ goal: 90_000_000, actual: 45_500_000, orders: 455, daysInMonth: 30, daysClosed: 15 });
+    const c = computeTarget({ goal: 90_000_000, actual: 45_500_000, daysInMonth: 30, daysClosed: 15 });
     expect(c.status).toBe("on_track");
   });
   it("daysInMonth", () => {

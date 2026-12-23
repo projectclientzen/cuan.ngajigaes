@@ -373,11 +373,18 @@ describe("target berversi (demo)", () => {
 describe("GET /targets: PnL harian", () => {
   const targets = async () => body<TargetResponse>(await getTargets(get("/targets")));
 
-  it("per hari sampai hari berjalan; akumulasi = omzet lunas − belanja Meta", async () => {
+  it("per hari sampai hari berjalan; akumulasi mengikuti dasar target (bawaan omzet lunas)", async () => {
     const p = (await targets()).pnl!;
     expect(p).toMatchObject({ show_finance: true, show_spend: true });
     expect(p.days.map((d) => d.date)).toEqual(Array.from({ length: 15 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`));
-    expect(p.days.at(-1)).toMatchObject({ today: true, cumulative: "39278000" }); // 52.007.000 − 12.729.000
+    expect(p.days.at(-1)).toMatchObject({ today: true, cumulative: "52007000", gross_profit: expect.any(String) });
+  });
+
+  it("dasar gross profit: akumulasi = omzet lunas − belanja Meta", async () => {
+    await putTarget(send("PUT", "/targets/2026-12", { goal: 80_000_000, revision: 1, basis: "gross_profit" }), params("2026-12"));
+    const r = await targets();
+    expect(r.pnl!.days.at(-1)!.cumulative).toBe("39278000"); // 52.007.000 − 12.729.000
+    expect(r.pnl!.days.at(-1)!.cumulative).toBe(r.target.actual);
   });
 
   it("kolom mengikuti izin: marketing hanya belanja, pengamat tanpa tabel", async () => {
@@ -390,10 +397,10 @@ describe("GET /targets: PnL harian", () => {
     expect((await targets()).pnl).toBeNull();
   });
 
-  it("Meta tertunda: belanja, gross profit dan akumulasi tertunda (bukan nol), omzet tetap", async () => {
+  it("Meta tertunda: belanja, gross profit dan omzet dan akumulasi omzet tetap", async () => {
     await postStale(send("POST", "/demo/meta-stale", { stale: true }));
     const last = (await targets()).pnl!.days.at(-1)!;
-    expect(last).toMatchObject({ ad_spend: null, gross_profit: null, cumulative: null });
+    expect(last).toMatchObject({ ad_spend: null, gross_profit: null, cumulative: "52007000" });
     expect(last.revenue).not.toBeNull();
   });
 });

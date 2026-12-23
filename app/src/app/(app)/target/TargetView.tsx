@@ -4,7 +4,7 @@ import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, EmptyState, GoalCard, Panel, PanelSkeleton, Row } from "@/components/ui";
-import { fmtDateTime, num, rp } from "@/domain/format";
+import { fmtDateTime, rp } from "@/domain/format";
 import type { TargetResponse } from "@/types/api";
 import { useApi } from "@/features/api";
 import { qs } from "@/features/period";
@@ -77,11 +77,6 @@ export function TargetView() {
                 />
                 <Row label="Sisa target" value={money(t.remaining)} />
                 <Row label="Proyeksi akhir bulan" sub={`Berdasarkan rata-rata ${isGross ? "gross profit" : "omzet"} ${t.days_closed} hari`} value={t.projection === null ? "—" : rp(Number(t.projection))} />
-                <Row
-                  label="Order per hari yang diperlukan"
-                  sub={t.avg_order === null ? undefined : `Rata-rata per order ${rp(Number(t.avg_order))}`}
-                  value={t.orders_per_day_needed === null ? "—" : num(t.orders_per_day_needed)}
-                />
               </Panel>
               {t.spend_limit != null ? (
                 <Panel pad title="Pagu">

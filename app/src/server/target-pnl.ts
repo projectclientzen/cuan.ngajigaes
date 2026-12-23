@@ -1,9 +1,9 @@
-// PnL harian bulan target: per hari WIB omzet lunas, belanja Meta, gross profit dan akumulasinya. Sumbernya sama dengan
-// /finance (refund tidak mengurangi omzet lunas, lihat grossProfit). Hari tanpa data sumber = null (tertunda), bukan nol.
+// PnL harian bulan target: per hari WIB omzet lunas, belanja Meta, gross profit dan akumulasi menurut dasar target.
+// Sumbernya sama dengan /finance (refund hanya mengurangi penjualan bersih, pada tanggal konfirmasi). Hari tanpa data sumber = null (tertunda), bukan nol.
 import { classifyDay, wibDay } from "@/domain/data-status";
 import { grossProfit } from "@/domain/finance";
 import { money } from "@/domain/metrics";
-import type { Envelope, TargetPnl } from "@/types/api";
+import type { Envelope, TargetBasis, TargetPnl } from "@/types/api";
 import { ctxCan, type AuthContext } from "./auth";
 import type { Dataset } from "./dataset";
 import type { DemoState } from "./demo-state";
@@ -12,7 +12,7 @@ import { getFinanceSource } from "./finance/source";
 import type { MonthWindow } from "./month";
 import { metaDelay } from "./outside-ads";
 
-export async function buildTargetPnl(ctx: AuthContext, env: Envelope, ds: Dataset, st: DemoState, m: MonthWindow): Promise<TargetPnl | null> {
+export async function buildTargetPnl(ctx: AuthContext, env: Envelope, ds: Dataset, st: DemoState, m: MonthWindow, basis: TargetBasis): Promise<TargetPnl | null> {
   const show_finance = ctxCan(ctx, "finance.read");
   const show_spend = ctxCan(ctx, "ads.read");
   if (!show_finance && !show_spend) return null;
@@ -31,7 +31,8 @@ export async function buildTargetPnl(ctx: AuthContext, env: Envelope, ds: Datase
     // Hari berjalan yang sudah tersinkron tampil (berlabel "berjalan"); hari tanpa laporan ada di missingDays.
     const spend = classifyDay(d.date, { ...delay, todayPartial: false }).status === "partial" ? null : d.adSpend;
     const gross = revenue === null ? null : grossProfit(revenue, spend);
-    total = total === null || gross === null ? null : total + gross;
+    const value = basis === "gross_profit" ? gross : revenue === null ? null : basis === "net_sales" ? revenue - d.refundAmount : revenue;
+    total = total === null || value === null ? null : total + value;
     const rupiah = (show: boolean, v: number | null) => (show && v !== null ? money(v) : null);
     return {
       date: d.date,

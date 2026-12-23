@@ -4,32 +4,29 @@ import { computeTarget, dailyTargets, expectedByDay, splitTarget, WEIGHT_TOTAL, 
 const base = { daysInMonth: 30 };
 
 describe("computeTarget: kasus batas (P3)", () => {
-  it("U09/F03: Rp90 juta, aktual Rp42 juta, hari 15/30 → 46,67%, tertinggal Rp3 juta, 40 order per hari", () => {
-    const c = computeTarget({ ...base, goal: 90_000_000, actual: 42_000_000, orders: 525, daysClosed: 15 }); // rata-rata Rp80.000
+  it("U09/F03: Rp90 juta, aktual Rp42 juta, hari 15/30 → 46,67%, tertinggal Rp3 juta", () => {
+    const c = computeTarget({ ...base, goal: 90_000_000, actual: 42_000_000, daysClosed: 15 });
     expect(c.pct).toBeCloseTo(46.67, 2);
     expect(c.gap).toBe(-3_000_000);
     expect(c.status).toBe("behind");
     expect(c.remaining).toBe(48_000_000);
     expect(c.projection).toBe(84_000_000);
-    expect(c.ordersPerDayNeeded).toBe(40);
   });
 
-  it("tanpa data: aktual dan order nol → persen 0, kebutuhan order kosong (rata-rata tidak ada), tanpa NaN", () => {
-    const c = computeTarget({ ...base, goal: 90_000_000, actual: 0, orders: 0, daysClosed: 15 });
+  it("tanpa data: aktual nol → persen 0, tanpa NaN", () => {
+    const c = computeTarget({ ...base, goal: 90_000_000, actual: 0, daysClosed: 15 });
     expect(c.pct).toBe(0);
-    expect(c.avgOrder).toBeNull();
-    expect(c.ordersPerDayNeeded).toBeNull();
     expect(c.projection).toBe(0);
     expect(Number.isNaN(c.pct!)).toBe(false);
   });
 
-  it("target belum diatur: tidak ada persen, status atau kebutuhan order", () => {
-    const c = computeTarget({ ...base, goal: 0, actual: 5_000_000, orders: 50, daysClosed: 10 });
-    expect(c).toMatchObject({ pct: null, status: null, ordersPerDayNeeded: null, remaining: 0 });
+  it("target belum diatur: tidak ada persen, status", () => {
+    const c = computeTarget({ ...base, goal: 0, actual: 5_000_000, daysClosed: 10 });
+    expect(c).toMatchObject({ pct: null, status: null, remaining: 0 });
   });
 
   it("belum ada hari tutup: proyeksi kosong, laju target nol, seluruh hari tersisa", () => {
-    const c = computeTarget({ ...base, goal: 30_000_000, actual: 0, orders: 0, daysClosed: 0 });
+    const c = computeTarget({ ...base, goal: 30_000_000, actual: 0, daysClosed: 0 });
     expect(c.projection).toBeNull();
     expect(c.expectedToDate).toBe(0);
     expect(c.daysLeft).toBe(30);
@@ -37,24 +34,23 @@ describe("computeTarget: kasus batas (P3)", () => {
   });
 
   it("akhir bulan: sisa hari nol tidak membagi nol; sisa tetap tampil", () => {
-    const short = computeTarget({ ...base, goal: 90_000_000, actual: 80_000_000, orders: 1000, daysClosed: 30 });
+    const short = computeTarget({ ...base, goal: 90_000_000, actual: 80_000_000, daysClosed: 30 });
     expect(short.daysLeft).toBe(0);
-    expect(short.ordersPerDayNeeded).toBeNull();
     expect(short.remaining).toBe(10_000_000);
     expect(short.projection).toBe(80_000_000);
-    const met = computeTarget({ ...base, goal: 90_000_000, actual: 95_000_000, orders: 1000, daysClosed: 30 });
+    const met = computeTarget({ ...base, goal: 90_000_000, actual: 95_000_000, daysClosed: 30 });
     expect(met.remaining).toBe(0);
   });
 
   it("target terlampaui: persen asli (> 100), sisa nol", () => {
-    const c = computeTarget({ ...base, goal: 50_000_000, actual: 60_000_000, orders: 600, daysClosed: 20 });
+    const c = computeTarget({ ...base, goal: 50_000_000, actual: 60_000_000, daysClosed: 20 });
     expect(c.pct).toBeCloseTo(120, 5);
-    expect(c).toMatchObject({ remaining: 0, exceeded: true, ordersPerDayNeeded: 0 });
+    expect(c).toMatchObject({ remaining: 0, exceeded: true });
   });
 
   it("jumlah hari selesai di luar batas dipotong ke 0..hari dalam bulan", () => {
-    expect(computeTarget({ ...base, goal: 90, actual: 0, orders: 0, daysClosed: 99 }).daysLeft).toBe(0);
-    expect(computeTarget({ ...base, goal: 90, actual: 0, orders: 0, daysClosed: -5 }).daysLeft).toBe(30);
+    expect(computeTarget({ ...base, goal: 90, actual: 0, daysClosed: 99 }).daysLeft).toBe(0);
+    expect(computeTarget({ ...base, goal: 90, actual: 0, daysClosed: -5 }).daysLeft).toBe(30);
   });
 });
 
@@ -79,7 +75,7 @@ describe("bobot harian", () => {
     expect(expectedByDay(100_000_000, 3, 30, w)).toBe(100_000_000);
     // tanpa bobot = merata
     expect(expectedByDay(90_000_000, 15, 30, null)).toBe(45_000_000);
-    expect(computeTarget({ goal: 100_000_000, actual: 40_000_000, orders: 400, daysInMonth: 30, daysClosed: 2, weights: w }).gap).toBe(-10_000_000);
+    expect(computeTarget({ goal: 100_000_000, actual: 40_000_000, daysInMonth: 30, daysClosed: 2, weights: w }).gap).toBe(-10_000_000);
   });
 
   it("dailyTargets: jumlahnya tepat target; sisa pembulatan ke hari berbobot terbesar", () => {
