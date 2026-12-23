@@ -5,8 +5,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { alertConfigSchema, planAlerts, PROPOSED_ALERT_CONFIG, toCandidates, type AlertAction, type AlertCandidate, type AlertConfig } from "@/domain/alerts";
 import { audit } from "@/server/audit";
-import { countHit } from "@/server/auth-ratelimit";
-import { ctxCan, errorJson, json, tooManyRequests, type AuthContext } from "@/server/auth";
+import { ctxCan, errorJson, json, type AuthContext } from "@/server/auth";
 import { demoState } from "@/server/demo-state";
 import { getPool } from "@/server/db/pool";
 import { withTx } from "@/server/db/tx";
@@ -16,9 +15,8 @@ import { lastBeat, memorySettings, pgSettings, recordBeat, type OpsSettingsStore
 import { parseBody } from "@/server/params";
 import { safeErrorMessage } from "@/server/scalev/errors";
 import type { AlertsResponse } from "@/types/ops";
-import { alertsUnlocked, selectNotifier, type AlertNotifier } from "./notifier";
+import { selectNotifier, type AlertNotifier } from "./notifier";
 import { memoryAlertStore, pgAlertStore, type AlertEventRow, type AlertStore, type NewAlertEvent } from "./store";
-import { TelegramNotifier } from "./telegram";
 
 export const ALERT_SETTING_KEY = "alerts.config";
 const ALERT_LOCK = "ngajigaes:alerts";
@@ -56,9 +54,6 @@ export async function runCycle(d: { store: AlertStore; notifier: AlertNotifier; 
   const firing = rows.filter((r) => r.state === "firing").length + states.filter((s) => s.state === "firing" && !rows.some((r) => r.key === s.key)).length;
   if (d.dryRun) return { at: d.now, firing, actions: actions.map((a) => ({ kind: a.kind, key: a.key, severity: a.severity, delivery: "dry_run" as const })) };
   const events = await deliver(d.notifier, actions, d.now);
-  // Gagal kirim tidak dihitung sebagai sudah diberi tahu (notifyCount 0): dicoba lagi 15 menit kemudian.
-  const failed = new Set(events.filter((e) => e.delivery === "failed").map((e) => e.key));
-  for (const r of rows) if (r.state === "firing" && failed.has(r.key)) r.notifyCount = 0;
   await d.store.apply(rows, events);
   return { at: d.now, firing, actions: events.map((e) => ({ kind: e.kind, key: e.key, severity: e.severity, delivery: e.delivery })) };
 }
@@ -87,7 +82,6 @@ export async function runPgAlertCycle(pool: Pool = getPool(), opts: { now?: Date
     if (!lock.rows[0]!.ok) return null;
     const { value: cfg } = await loadAlertConfig(pgSettings(tx));
     const candidates = await pgCandidates(tx, cfg, now, env);
-    // shortcut: kirim di dalam transaksi berkunci (maks 10 dtk per alarm); pindahkan ke outbox bila alarm serentak jadi banyak.
     const res = await runCycle({ store: pgAlertStore(tx), notifier: opts.notifier ?? selectNotifier(cfg, env), cfg, candidates, now, dryRun: opts.dryRun });
     if (!opts.dryRun) await recordBeat(tx, "alerts", { firing: res.firing, actions: res.actions.length }, now);
     return res;
@@ -112,9 +106,7 @@ const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 const noteFor = (cfg: AlertConfig, env: Env, ready: boolean): string => {
   if (env.mode !== "live") return "Mode simulasi: alarm hanya dicatat di riwayat ini. Tidak ada email atau pesan yang dikirim.";
   if (cfg.channel === "recorder") return "Belum ada kanal luar. Alarm hanya tercatat di riwayat; pemilik perlu memutuskan kanal dan penerima.";
-  if (ready) return "Kanal aktif.";
-  if (cfg.channel === "telegram" && alertsUnlocked(env)) return "Telegram belum siap: periksa variabel token bot dan chat ID di server. Alarm tercatat di riwayat dan dicoba lagi tiap 15 menit.";
-  return "Kanal luar terkunci (ALERTS_ENABLED dan CONNECTORS_ENABLED belum menyala, atau kanal email). Alarm hanya tercatat di riwayat.";
+  return ready ? "Kanal aktif." : "Kanal luar terkunci (ALERTS_ENABLED dan CONNECTORS_ENABLED belum menyala, atau adaptor belum divalidasi). Alarm hanya tercatat di riwayat.";
 };
 
 export async function buildAlertsView(ctx: AuthContext): Promise<AlertsResponse> {
@@ -179,29 +171,4 @@ export async function evaluateNow(ctx: AuthContext): Promise<Response> {
     if (res === null) return errorJson(409, "BUSY", "Evaluasi lain sedang berjalan. Coba lagi sebentar.");
   }
   return json(await buildAlertsView(ctx));
-}
-
-const TEST_LIMIT = { max: 3, windowSec: 600 };
-type GateEnv = Pick<Env, "mode" | "alertsEnabled" | "connectorsEnabled">;
-
-/** "Kirim uji": satu pesan tetap ke Telegram, hanya live di balik gerbang yang sama dengan alarm, dibatasi laju. */
-export async function sendTestAlert(ctx: AuthContext, env: GateEnv = getEnv()): Promise<Response> {
-  if (!ctxCan(ctx, "settings.write")) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
-  if (!alertsUnlocked(env) || !hasDb(ctx)) return errorJson(409, "ALERTS_LOCKED", "Kirim uji hanya tersedia di live dengan ALERTS_ENABLED dan CONNECTORS_ENABLED menyala.");
-  const pool = getPool();
-  const { value: cfg } = await loadAlertConfig(pgSettings(pool));
-  if (cfg.channel !== "telegram") return errorJson(409, "NOT_TELEGRAM", "Pilih dan simpan kanal Telegram dulu.");
-  const bot = new TelegramNotifier(cfg);
-  if (!bot.ready()) return errorJson(409, "NOT_READY", "Token bot atau chat ID belum tersedia di server, atau bentuknya salah.");
-  const now = new Date();
-  const hit = await countHit(pool, "alerts:test", TEST_LIMIT.windowSec, now);
-  if (hit.attempts > TEST_LIMIT.max) return tooManyRequests(Math.max(1, Math.ceil((hit.windowStart.getTime() + TEST_LIMIT.windowSec * 1000 - now.getTime()) / 1000)), "Batas kirim uji tercapai.");
-  let failure: string | null = null;
-  try {
-    await bot.sendText("[NgajiGaes UJI] Pesan uji alarm. Tidak ada tindakan yang diperlukan.");
-  } catch (e) {
-    failure = safeErrorMessage(e).slice(0, 300);
-  }
-  await audit(pool, { action: "alerts.test", entity: "ops_settings", entityId: ALERT_SETTING_KEY, storeUuid: ctx.storeUuid, actorId: ctx.user.id, after: { delivered: failure === null } });
-  return failure === null ? json({ ok: true }) : errorJson(502, "SEND_FAILED", failure);
 }

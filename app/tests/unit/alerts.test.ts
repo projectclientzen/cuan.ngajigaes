@@ -15,9 +15,8 @@ import { POST as postEvaluate } from "@/app/api/v1/alerts/evaluate/route";
 import { POST as postStale } from "@/app/api/v1/demo/meta-stale/route";
 import { alertConfigSchema, alertText, planAlerts, PROPOSED_ALERT_CONFIG, toCandidates, type AlertCandidate, type AlertConfig, type AlertStateRow } from "@/domain/alerts";
 import { runCycle } from "@/server/alerts/service";
-import { alertsUnlocked, LockedEmailNotifier, RecordingNotifier, recordingNotifier, selectNotifier } from "@/server/alerts/notifier";
+import { alertsUnlocked, LockedEmailNotifier, LockedTelegramNotifier, RecordingNotifier, recordingNotifier, selectNotifier } from "@/server/alerts/notifier";
 import { memoryAlertStore, resetMemoryAlerts } from "@/server/alerts/store";
-import { TelegramNotifier } from "@/server/alerts/telegram";
 import { resetDemoState } from "@/server/demo-state";
 import { loadEnv } from "@/server/env";
 import { resetMemorySettings } from "@/server/ops/settings";
@@ -123,7 +122,7 @@ describe("konfigurasi alarm", () => {
   });
 });
 
-describe("kanal: perekam aktif, email terkunci, Telegram di balik gerbang; tanpa jaringan", () => {
+describe("kanal: perekam aktif, email dan Telegram terkunci, tanpa jaringan", () => {
   afterEach(() => vi.restoreAllMocks());
   const base = { SESSION_SECRET: "x".repeat(40) };
   const live = { SESSION_SECRET: LIVE_SESSION_SECRET, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY };
@@ -138,16 +137,16 @@ describe("kanal: perekam aktif, email terkunci, Telegram di balik gerbang; tanpa
       expect(selectNotifier({ channel: "email" }, { ...env, alertsEnabled: true, connectorsEnabled: true })).toBeInstanceOf(RecordingNotifier);
     }
   });
-  it("live: perekam kecuali ALERTS_ENABLED dan CONNECTORS_ENABLED keduanya menyala; email tetap terkunci, Telegram tidak siap tanpa rahasia", () => {
+  it("live: perekam kecuali ALERTS_ENABLED dan CONNECTORS_ENABLED keduanya menyala; itu pun hanya adaptor terkunci yang tidak siap", () => {
     expect(selectNotifier({ channel: "email" }, loadEnv(live))).toBeInstanceOf(RecordingNotifier);
     expect(selectNotifier({ channel: "email" }, loadEnv({ ...live, ALERTS_ENABLED: "true" }))).toBeInstanceOf(RecordingNotifier);
     const open = loadEnv({ ...live, ALERTS_ENABLED: "true", CONNECTORS_ENABLED: "true" });
     expect(selectNotifier({ channel: "email" }, open)).toBeInstanceOf(LockedEmailNotifier);
-    expect(selectNotifier({ channel: "telegram" }, open)).toBeInstanceOf(TelegramNotifier);
+    expect(selectNotifier({ channel: "telegram" }, open)).toBeInstanceOf(LockedTelegramNotifier);
     expect(selectNotifier({ channel: "recorder" }, open)).toBeInstanceOf(RecordingNotifier);
     expect(selectNotifier({ channel: "email" }, open).ready()).toBe(false);
   });
-  it("putaran penuh lewat kanal perekam, email terkunci dan Telegram tanpa rahasia tidak memanggil fetch, http, https, net maupun tls", async () => {
+  it("putaran penuh lewat kanal perekam dan kanal terkunci tidak memanggil fetch, http, https, net maupun tls", async () => {
     const spies = [
       vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("jaringan dilarang")),
       vi.spyOn(http, "request").mockImplementation(() => { throw new Error("jaringan dilarang"); }),
@@ -155,7 +154,7 @@ describe("kanal: perekam aktif, email terkunci, Telegram di balik gerbang; tanpa
       vi.spyOn(net, "connect").mockImplementation(() => { throw new Error("jaringan dilarang"); }),
       vi.spyOn(tls, "connect").mockImplementation(() => { throw new Error("jaringan dilarang"); }),
     ];
-    for (const n of [new RecordingNotifier(), new LockedEmailNotifier(), new TelegramNotifier({ token_ref: null, recipient_ref: null })]) {
+    for (const n of [new RecordingNotifier(), new LockedEmailNotifier(), new LockedTelegramNotifier()]) {
       resetMemoryAlerts();
       const store = memoryAlertStore();
       const res = await runCycle({ store, notifier: n, cfg: cfg(), candidates: [cand()], now: T0 });
@@ -166,9 +165,9 @@ describe("kanal: perekam aktif, email terkunci, Telegram di balik gerbang; tanpa
     }
     for (const s of spies) expect(s).not.toHaveBeenCalled();
   });
-  it("selain telegram.ts, kode alarm tidak memuat pemanggil jaringan dan tidak membaca rahasia", () => {
+  it("kode kanal tidak memuat pemanggil jaringan dan tidak membaca rahasia", () => {
     const dir = new URL("../../src/server/alerts/", import.meta.url);
-    for (const f of readdirSync(dir).filter((x) => x !== "telegram.ts")) {
+    for (const f of readdirSync(dir)) {
       const src = readFileSync(new URL(f, dir), "utf8");
       expect(src, f).not.toMatch(/\bfetch\s*\(/);
       expect(src, f).not.toMatch(/node:https?|node:net|node:tls|\baxios\b|\bundici\b|XMLHttpRequest|WebSocket|nodemailer|api\.telegram/);

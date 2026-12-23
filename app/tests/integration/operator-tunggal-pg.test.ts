@@ -1,5 +1,5 @@
 // Operator tunggal (mode test, DB sementara sendiri): tinjau sendiri rekonsiliasi Meta hanya bila tidak ada peninjau lain
-// dan dengan kode MFA baru; reset MFA darurat dari shell; tombol "Kirim uji" Telegram (fetch tiruan).
+// dan dengan kode MFA baru; reset MFA darurat dari shell.
 import { execFile } from "node:child_process";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -7,7 +7,6 @@ import { createDatabase, dropDatabase } from "../../scripts/lib/admin";
 import { migrate } from "../../scripts/lib/migrate";
 import { emergencyMfaReset } from "../../scripts/lib/mfa-reset";
 import { seedTestData, SEED_USERS } from "../../scripts/lib/seed";
-import { PROPOSED_ALERT_CONFIG } from "../../src/domain/alerts";
 import { confirmEnrollment, startEnrollment } from "../../src/server/auth-mfa";
 import { loginWithPassword } from "../../src/server/auth-login";
 import { withDatabase } from "../../src/server/db/url";
@@ -189,44 +188,5 @@ describe("reset MFA darurat", () => {
     expect(pipe.code).not.toBe(0);
     expect(pipe.out).toMatch(/terminal/);
     expect((await pool.query("select 1 from audit_log where action = 'mfa.emergency_reset'")).rowCount).toBe(1);
-  });
-});
-
-describe("Kirim uji Telegram", () => {
-  const live = { mode: "live" as const, alertsEnabled: true, connectorsEnabled: true };
-  const config = { ...PROPOSED_ALERT_CONFIG, channel: "telegram" as const, recipient_ref: "env:UJI_TG_CHAT", token_ref: "env:UJI_TG_TOKEN" };
-
-  it("di luar live rute menolak; di live mengirim, dibatasi laju dan diaudit tanpa token", async () => {
-    await loginOwner();
-    const { POST } = await import("../../src/app/api/v1/alerts/test/route");
-    const locked = await POST(send("POST", "/alerts/test", {}));
-    expect(locked.status).toBe(409);
-    expect(await code(locked)).toBe("ALERTS_LOCKED");
-
-    const { currentContext } = await import("../../src/server/auth");
-    const { sendTestAlert } = await import("../../src/server/alerts/service");
-    const ctx = (await currentContext())!;
-    expect(await code(await sendTestAlert(ctx, live))).toBe("NOT_TELEGRAM");
-
-    const saved = await (await import("../../src/app/api/v1/alerts/config/route")).PUT(send("PUT", "/alerts/config", { config }));
-    expect(saved.status).toBe(200);
-    expect(await code(await sendTestAlert(ctx, live))).toBe("NOT_READY");
-
-    const token = "123456789:AAHfiktif_token-uji-000000000000000";
-    vi.stubEnv("UJI_TG_TOKEN", token);
-    vi.stubEnv("UJI_TG_CHAT", "987654321");
-    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ ok: true })));
-    try {
-      const statuses: number[] = [];
-      for (let i = 0; i < 4; i++) statuses.push((await sendTestAlert(ctx, live)).status);
-      expect(statuses).toEqual([200, 200, 200, 429]);
-      expect(f).toHaveBeenCalledTimes(3);
-      const a = await pool.query<{ after_redacted: unknown }>("select after_redacted from audit_log where action = 'alerts.test'");
-      expect(a.rowCount).toBe(3);
-      expect(JSON.stringify(a.rows)).not.toContain(token);
-    } finally {
-      f.mockRestore();
-      vi.unstubAllEnvs();
-    }
   });
 });
