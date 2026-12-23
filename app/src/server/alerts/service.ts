@@ -54,6 +54,9 @@ export async function runCycle(d: { store: AlertStore; notifier: AlertNotifier; 
   const firing = rows.filter((r) => r.state === "firing").length + states.filter((s) => s.state === "firing" && !rows.some((r) => r.key === s.key)).length;
   if (d.dryRun) return { at: d.now, firing, actions: actions.map((a) => ({ kind: a.kind, key: a.key, severity: a.severity, delivery: "dry_run" as const })) };
   const events = await deliver(d.notifier, actions, d.now);
+  // Gagal kirim tidak dihitung sebagai sudah diberi tahu (notifyCount 0): dicoba lagi 15 menit kemudian.
+  const failed = new Set(events.filter((e) => e.delivery === "failed").map((e) => e.key));
+  for (const r of rows) if (r.state === "firing" && failed.has(r.key)) r.notifyCount = 0;
   await d.store.apply(rows, events);
   return { at: d.now, firing, actions: events.map((e) => ({ kind: e.kind, key: e.key, severity: e.severity, delivery: e.delivery })) };
 }
