@@ -65,7 +65,7 @@ describe("adaptor Telegram", () => {
 
 describe("alarm gagal kirim dicoba lagi", () => {
   const cand: AlertCandidate = { key: "meta:x", area: "meta", severity: "critical", title: "t", detail: "d" };
-  it("kegagalan tidak dihitung sebagai sudah diberi tahu; putaran berikutnya mengirim, lalu kembali diam", async () => {
+  it("kegagalan tidak dihitung sebagai sudah diberi tahu; dicoba lagi 15 menit kemudian, bukan tiap putaran atau menunggu jeda ulang", async () => {
     resetMemoryAlerts();
     const store = memoryAlertStore();
     let up = false;
@@ -73,10 +73,11 @@ describe("alarm gagal kirim dicoba lagi", () => {
     const notifier = new TelegramNotifier(REFS, ENV);
     const run = (min: number) => runCycle({ store, notifier, cfg: PROPOSED_ALERT_CONFIG, candidates: [cand], now: new Date(Date.UTC(2026, 11, 23, 3, min)) });
     expect((await run(0)).actions.map((a) => a.delivery)).toEqual(["failed"]);
-    expect((await store.loadStates())[0]).toMatchObject({ lastNotifiedAt: null, notifyCount: 0 });
+    expect((await store.loadStates())[0]).toMatchObject({ notifyCount: 0 });
     up = true;
-    expect((await run(5)).actions.map((a) => a.delivery)).toEqual(["sent"]);
+    expect((await run(5)).actions).toEqual([]);
+    expect((await run(15)).actions.map((a) => a.delivery)).toEqual(["sent"]);
     expect((await store.loadStates())[0]).toMatchObject({ notifyCount: 1 });
-    expect((await run(10)).actions).toEqual([]);
+    expect((await run(35)).actions).toEqual([]);
   });
 });

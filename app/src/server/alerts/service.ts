@@ -56,9 +56,9 @@ export async function runCycle(d: { store: AlertStore; notifier: AlertNotifier; 
   const firing = rows.filter((r) => r.state === "firing").length + states.filter((s) => s.state === "firing" && !rows.some((r) => r.key === s.key)).length;
   if (d.dryRun) return { at: d.now, firing, actions: actions.map((a) => ({ kind: a.kind, key: a.key, severity: a.severity, delivery: "dry_run" as const })) };
   const events = await deliver(d.notifier, actions, d.now);
-  // Gagal kirim tidak dihitung sebagai sudah diberi tahu: putaran berikutnya mencoba lagi, bukan menunggu jeda ulang.
+  // Gagal kirim tidak dihitung sebagai sudah diberi tahu (notifyCount 0): dicoba lagi 15 menit kemudian.
   const failed = new Set(events.filter((e) => e.delivery === "failed").map((e) => e.key));
-  for (const r of rows) if (r.state === "firing" && failed.has(r.key)) Object.assign(r, { lastNotifiedAt: null, notifyCount: r.notifyCount - 1 });
+  for (const r of rows) if (r.state === "firing" && failed.has(r.key)) r.notifyCount = 0;
   await d.store.apply(rows, events);
   return { at: d.now, firing, actions: events.map((e) => ({ kind: e.kind, key: e.key, severity: e.severity, delivery: e.delivery })) };
 }
@@ -113,7 +113,7 @@ const noteFor = (cfg: AlertConfig, env: Env, ready: boolean): string => {
   if (env.mode !== "live") return "Mode simulasi: alarm hanya dicatat di riwayat ini. Tidak ada email atau pesan yang dikirim.";
   if (cfg.channel === "recorder") return "Belum ada kanal luar. Alarm hanya tercatat di riwayat; pemilik perlu memutuskan kanal dan penerima.";
   if (ready) return "Kanal aktif.";
-  if (cfg.channel === "telegram" && alertsUnlocked(env)) return "Telegram belum siap: periksa variabel token bot dan chat ID di server. Alarm tercatat di riwayat dan dicoba lagi.";
+  if (cfg.channel === "telegram" && alertsUnlocked(env)) return "Telegram belum siap: periksa variabel token bot dan chat ID di server. Alarm tercatat di riwayat dan dicoba lagi tiap 15 menit.";
   return "Kanal luar terkunci (ALERTS_ENABLED dan CONNECTORS_ENABLED belum menyala, atau kanal email). Alarm hanya tercatat di riwayat.";
 };
 

@@ -157,6 +157,7 @@ export interface AlertAction {
 
 const rank = (s: AlertSeverity): number => (s === "critical" ? 2 : 1);
 const MIN = 60_000;
+const RETRY_FAILED_MINUTES = 15;
 
 /**
  * Satu putaran evaluasi. `candidates` = masalah yang ada sekarang, `states` = status tersimpan. Hasil: aksi untuk kanal
@@ -186,11 +187,13 @@ export function planAlerts(candidates: readonly AlertCandidate[], states: readon
       act("fire", flapping, c);
       rows.push({ ...base, state: "firing", firstSeenAt: flapping ? st.firstSeenAt : now, lastSeenAt: now, lastNotifiedAt: flapping ? st.lastNotifiedAt : now, notifyCount: flapping ? st.notifyCount : 1, resolvedAt: null });
     } else {
-      const since = st.lastNotifiedAt?.getTime() ?? 0; // null = belum pernah terkirim: coba lagi sekarang
+      const since = (st.lastNotifiedAt ?? st.firstSeenAt).getTime();
+      // notifyCount 0 = percobaan terakhir gagal kirim: coba lagi lebih cepat daripada jeda ulang.
+      const waitMin = st.notifyCount === 0 ? Math.min(RETRY_FAILED_MINUTES, cfg.repeat_minutes) : cfg.repeat_minutes;
       if (rank(c.severity) > rank(st.severity)) {
         act("fire", false, c);
         rows.push({ ...base, state: "firing", firstSeenAt: st.firstSeenAt, lastSeenAt: now, lastNotifiedAt: now, notifyCount: st.notifyCount + 1, resolvedAt: null });
-      } else if (now.getTime() - since >= cfg.repeat_minutes * MIN) {
+      } else if (now.getTime() - since >= waitMin * MIN) {
         act("repeat", false, c);
         rows.push({ ...base, state: "firing", firstSeenAt: st.firstSeenAt, lastSeenAt: now, lastNotifiedAt: now, notifyCount: st.notifyCount + 1, resolvedAt: null });
       } else {
