@@ -9,6 +9,7 @@ Branch `agen/operator-tunggal`, dari `main-g5fjx8` `9b5ef2c`. Migrasi `1120`.
 3. **Telegram dibatalkan** (ralat B5.1: pemilik jarang memakai Telegram dan memilih cek dashboard lewat HP). Kode yang sudah di-push dikembalikan; `LockedTelegramNotifier` tetap terkunci, tanpa host `api.telegram.org`.
 4. **PWA.** `src/app/manifest.ts`, `public/sw.js`, `public/offline.html`, `public/icons/` (dari `public/ngajigaes.svg`), `src/components/PwaRegister.tsx`. Service worker hanya aktif di build produksi.
 5. **Pita alarm.** `src/components/shell/AlarmBanner.tsx` di `AppShell`, teksnya di `src/domain/alarm-strip.ts` (tanpa `zod`, karena CSP melarang `eval`). Membaca `GET /api/v1/alerts?peek=1`, yang di demo tidak menulis riwayat. Tambahan di luar permintaan: pita juga memberi tahu bila pemeriksaan alarm berhenti (worker mati).
+6. **Coba ulang alarm** (dipertahankan atas permintaan orchestrator). Alarm yang gagal kirim tidak lagi dianggap sudah diberitahukan: dicoba lagi 15 menit kemudian. Saat ini hanya berpengaruh bila kanal terkunci dipilih di Pengaturan.
 
 ## Belum dikerjakan atau belum diuji
 
