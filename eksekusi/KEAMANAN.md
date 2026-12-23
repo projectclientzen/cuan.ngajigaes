@@ -23,7 +23,7 @@ Tingkat: Tinggi (bisa merusak bukti atau data tanpa izin), Sedang (butuh syarat 
 ## 2. Yang sudah baik (diperiksa, tidak diubah)
 
 - **Login dan MFA**: pembatas laju bertahap per akun (5 gagal, kunci 30 dtk menggandakan sampai 15 menit) dan per IP (20), login tak dikenal ikut dibatasi, kode MFA punya bucket sendiri; hash sandi scrypt, perbandingan waktu-konstan, hash tiruan agar waktu respons tidak membocorkan akun, id sesi dirotasi tiap login. Teruji di `auth-sesi.test.ts`.
-- **Reset sandi**: tidak ada alur reset sandi atau "lupa sandi" di aplikasi (tidak ada rute), jadi tidak ada permukaan yang perlu dibatasi. Reset MFA (`resetMfa`) hanya fungsi internal tanpa rute publik. Bila alur reset dibuat kelak, wajib memakai `recordFailure`/`retryAfterSec` yang sama dan jawaban generik.
+- **Reset sandi**: tidak ada alur reset sandi atau "lupa sandi" di aplikasi (tidak ada rute), jadi tidak ada permukaan yang perlu dibatasi. Reset MFA (`resetMfa`) tidak punya rute publik; satu-satunya jalan adalah `ops:mfa-reset` dari shell server (bagian 3g). Bila alur reset dibuat kelak, wajib memakai `recordFailure`/`retryAfterSec` yang sama dan jawaban generik.
 - **Webhook Scalev**: HMAC atas isi mentah, `timingSafeEqual`, batas isi 256 KB, event tak bertanda tangan masuk karantina, dedup lewat inbox unik. Skema tanda tangan nyata tetap menunggu validasi (Fase 0).
 - **Rute demo**: lima rute `/api/v1/demo/*` menjawab 404 di live; kontrol skenario butuh izin `demo.control`. Cookie demo (`userId`, `role`) tidak dipakai di mode non-demo: sesi test/live hanya dibaca dari `sid` di `auth_sessions`.
 - **Rahasia**: token lewat `secret_ref`, tidak di Git. `.env` diabaikan Git.
@@ -144,6 +144,16 @@ Diperiksa tanpa temuan: webhook dengan token sah tidak kena pembatas aplikasi; h
 | R-38 | Sama untuk produk: varian baru dari sinkron katalog menggeser `product-N`, sehingga akun yang dibatasi per produk melihat order produk lain. Terbukti dengan tes. | Sedang | **Diperbaiki**: penyaringan cakupan memakai UUID produk. |
 
 Sisa: `product-N` di URL, filter dan target tetap berbasis urutan. Tautan tersimpan bisa menunjuk produk lain sesudah katalog berubah (bukan kebocoran cakupan), dan selama satu permintaan nama produk pada baris order bisa bergeser.
+
+## 3g. Operator tunggal, reset MFA darurat dan alarm Telegram (Agen AE, `agen/operator-tunggal`)
+
+| Risiko | Mitigasi | Sisa |
+|---|---|---|
+| Satu orang membuat sekaligus menyatakan rekonsiliasi Meta cocok; salah ketik atau angka yang diatur tidak tertangkap orang kedua | Hanya bila tidak ada pengguna aktif lain yang berhak meninjau akun iklan itu; selisih nol dan data tidak berubah tetap wajib; kode MFA baru per tinjauan; kolom `self_review` dan audit; constraint empat mata tetap menolak tanpa tanda itu; pengguna keuangan kedua mengembalikan empat mata otomatis | Tidak ada pemeriksaan independen. Pemilik yang menonaktifkan pengguna keuangan lain bisa meninjau sendiri (terlihat di audit) |
+| Pembajak sesi meninjau sendiri | Kode TOTP sekali pakai di permintaan, pembatas laju MFA per pengguna | Pemegang sandi **dan** authenticator tetap bisa |
+| Satu akun tanpa pemilik cadangan terkunci | `ops:mfa-reset` dari shell: butuh TTY, ketik ulang login, cabut semua sesi, audit `mfa.emergency_reset` | Akses shell server = bisa mengambil alih akun. Lindungi SSH dengan kunci dan 2FA penyedia VPS. Antara reset dan daftar ulang, sandi saja cukup: daftar ulang segera |
+| Token bot atau chat ID bocor | Hanya di env server lewat `secret_ref`; bentuk diperiksa sehingga referensi ke rahasia lain tidak terkirim; galat tidak memuat URL; redirect ditolak; batas waktu 10 dtk; isi pesan hanya area, hitungan dan umur | Pemegang token bisa mengirim pesan palsu sebagai bot: `/revoke` |
+| Alarm tidak sampai | `failed` tampil di riwayat, coba lagi 15 menit, "Kirim uji" | Telegram atau worker mati tidak memberi tanda ke HP; butuh pemantau luar |
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
