@@ -36,7 +36,8 @@ test("Pengaturan: alarm Meta tertunda muncul sekali, riwayat tercatat, pulih men
   const alarm = page.getByTestId("panel-alarm");
   await expect(alarm).toBeVisible();
   await expect(alarm.getByTestId("alarm-kosong")).toBeVisible();
-  await expect(alarm.getByText("Usulan, menunggu keputusan pemilik")).toBeVisible();
+  await expect(alarm.getByText(/Kanal luar tidak dipakai\. Alarm kritis tampil sebagai pita merah/)).toBeVisible();
+  await expect(alarm.getByText(/menunggu keputusan pemilik/)).toHaveCount(0);
   await page.getByRole("button", { name: "Simulasikan Meta tertunda" }).click();
   await expect(page.getByRole("button", { name: "Pulihkan simulasi Meta" })).toBeVisible();
   await page.reload();

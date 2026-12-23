@@ -147,6 +147,7 @@ Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "
 | Tempat | Isi |
 |---|---|
 | `GET /api/v1/health` (tanpa login) | `{"status":"degraded","migrations":{"pending":N,"latest_applied":"0960","latest_available":"1091"}}`; `ok` bila `pending` 0. HTTP 503 dengan `migrations: null` bila database atau daftar migrasi tidak terbaca. Demo: `ok`, `migrations: null` |
+| Healthcheck kontainer web (`deploy/Dockerfile`) | memanggil rute ini: `degraded` karena migrasi tertunda tetap sehat (terlihat lewat alarm), 503 = tidak sehat |
 | Log saat start (web, worker, worker CRM, worker WooWa) | satu baris `PERINGATAN: N migrasi database tertunda` |
 | Alarm `umum:db.migrations_pending` (kritis) | di Pengaturan "Alarm ke pemilik" dan `ops:check`; ikut jeda ulang, pulih dan penerima alarm lain. Butuh worker utama jalan |
 | `npm run db:migrate -- --status` | daftar per berkas, `[ ]` = belum diterapkan |
@@ -260,7 +261,7 @@ Otomasi WhatsApp tidak resmi: nomor bisa diblokir. Pakai nomor khusus otomasi bi
 
 Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor internal berizin, `IDENTITY_KEY` terisi.
 
-1. **Jaringan (Hermes).** Izinkan keluar HTTPS dari VPS ke `notifapi.com`. Di compose, jaringan `backend` itu `internal: true`: tambahkan jaringan `egress` ke layanan `worker` DAN `worker-woowa` (keduanya menjalankan pekerjaan WooWa). Ini juga membuka jalur keluar untuk konektor lain di `worker`, jadi hanya setelah izin pemilik.
+1. **Jaringan (Hermes).** Izinkan keluar HTTPS dari VPS ke `notifapi.com`. Di compose, `worker` dan `worker-woowa` (keduanya menjalankan pekerjaan WooWa) sudah tersambung ke jaringan `egress`; tidak ada perubahan compose. Daftar host dan firewall keluar opsional: `deploy/README.md` "Jalur keluar worker". Menyalakan flag tetap butuh izin pemilik.
 2. **Env di server (Hermes), bukan Git:** `WOOWA_API_KEY` (menu My WhatsApp, Get Key), `WOOWA_WEBHOOK_TOKEN` (`openssl rand -hex 32`), `WOOWA_WEBHOOK_STORE` (kode toko pemilik nomor itu, `select code from stores`), `WOOWA_WEBHOOK_TOKEN_PREVIOUS` (kosong kecuali rotasi). Compose meneruskannya lewat `env_file` ke web dan worker; unit systemd harus memuatnya sendiri.
 3. **Log proksi (Hermes).** Token ada di path URL. Pakai templat di `deploy/nginx/` (`staging.conf.template` atau `host-staging.conf.example`): sudah memuat `location /api/webhooks/woowa/` dengan `access_log off`, `error_log ... crit` dan `limit_req`. Server yang konfigurasinya disalin sebelum perubahan itu harus diperbarui. `deploy/caddy/Caddyfile` dan `Caddyfile.berkas` juga sudah menyamarkan URI di log galat. Sesudah uji pertama, `grep -c <token> /var/log/nginx/*.log` harus 0.
 4. Migrasi (`npm run db:migrate`, termasuk 1030), mulai ulang web dan worker. Flag kirim masih `false`.

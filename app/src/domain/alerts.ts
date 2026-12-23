@@ -49,8 +49,8 @@ export const alertConfigSchema = z
 export type AlertConfig = z.infer<typeof alertConfigSchema>;
 
 /**
- * USULAN, menunggu keputusan pemilik (B5: kanal alarm dan penerimanya). Kanal bawaan adalah perekam: alarm masuk riwayat di
- * Pengaturan, tidak ada yang dikirim ke luar. Angka lain adalah usulan agen dari PRD 18, bukan keputusan.
+ * Kanal perekam = keputusan pemilik (ralat B5.1: tanpa kanal luar); alarm masuk riwayat di Pengaturan dan pita aplikasi.
+ * Angka lain masih usulan agen dari PRD 18, bukan keputusan.
  */
 export const PROPOSED_ALERT_CONFIG: AlertConfig = {
   channel: "recorder",

@@ -108,7 +108,7 @@ const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
 const noteFor = (cfg: AlertConfig, env: Env, ready: boolean): string => {
   if (env.mode !== "live") return "Mode simulasi: alarm hanya dicatat di riwayat ini. Tidak ada email atau pesan yang dikirim.";
-  if (cfg.channel === "recorder") return "Belum ada kanal luar. Alarm hanya tercatat di riwayat; pemilik perlu memutuskan kanal dan penerima.";
+  if (cfg.channel === "recorder") return "Kanal luar tidak dipakai. Alarm hanya tercatat di riwayat dan pita di aplikasi.";
   return ready ? "Kanal aktif." : "Kanal luar terkunci (ALERTS_ENABLED dan CONNECTORS_ENABLED belum menyala, atau adaptor belum divalidasi). Alarm hanya tercatat di riwayat.";
 };
 

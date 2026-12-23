@@ -4,7 +4,7 @@ import "@/features/zod-tanpa-jit";
 import { Activity } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Notice, Panel, PanelSkeleton, Row, StatusBadge, useToast, type BadgeTone } from "@/components/ui";
-import { AREA_LABEL, AWAITING_OWNER, CHANNEL_LABEL, SEVERITY_LABEL } from "@/domain/alerts";
+import { AREA_LABEL, CHANNEL_LABEL, SEVERITY_LABEL } from "@/domain/alerts";
 import { fmtDateTime } from "@/domain/format";
 import type { AlertEventDto, AlertsResponse } from "@/types/ops";
 import { ApiRequestError, apiFetch, useApi } from "@/features/api";
@@ -52,7 +52,6 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
   if (alerts.error) return <LoadError error={alerts.error} onRetry={alerts.reload} what="alarm" />;
   const d = alerts.data;
   if (!d) return <PanelSkeleton height={360} label="Memuat alarm" />;
-  const awaiting = d.decision === "proposed";
 
   return (
     <div id="alarm">
@@ -60,12 +59,7 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
         <Row
           label="Kanal"
           sub={d.channel.note}
-          value={
-            <>
-              <StatusBadge tone="gray">{CHANNEL_LABEL[d.config.channel]}</StatusBadge>
-              {awaiting ? <StatusBadge tone="amber" title="Kanal dan penerima belum diputuskan pemilik (B5)">{`Usulan, ${AWAITING_OWNER}`}</StatusBadge> : null}
-            </>
-          }
+          value={<StatusBadge tone="gray">{CHANNEL_LABEL[d.config.channel]}</StatusBadge>}
         />
         <Row label="Tingkat yang dikirim" sub="Tingkat lebih rendah tetap tampil di sini" value={d.config.min_severity === "critical" ? "Kritis saja" : "Peringatan dan kritis"} />
         <Row label="Jeda ulang" sub="Alarm yang sama tidak diulang sebelum jeda ini" value={minutesLabel(d.config.repeat_minutes)} />
@@ -111,7 +105,7 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
           </div>
         )}
 
-        {awaiting ? <Notice tone="amber">{`Kanal alarm dan penerimanya ${AWAITING_OWNER} (B5). Nilai di atas adalah usulan; sampai diputuskan, alarm hanya tercatat di riwayat ini.`}</Notice> : null}
+        <Notice>Kanal luar tidak dipakai. Alarm kritis tampil sebagai pita merah di semua halaman; riwayatnya ada di panel ini.</Notice>
         {failure ? (
           <Notice tone="red" live>
             {failure}
