@@ -630,6 +630,19 @@ describe("Agen V: Peta Produk, rentang dan sesi", () => {
     }
   });
 
+  it("pita alarm (?peek) tidak memperpanjang sesi dari tab yang ditinggal (R-45)", async () => {
+    await as("owner@ngajigaes.test");
+    const sid = sessions.get("owner@ngajigaes.test")!.sid;
+    const lama = new Date(Date.now() - 30 * 60_000);
+    const terakhir = async () => (await pool.query<{ last_seen_at: Date }>("select last_seen_at from auth_sessions where id = $1", [sid])).rows[0]!.last_seen_at;
+    await pool.query("update auth_sessions set last_seen_at = $2 where id = $1", [sid, lama]);
+    expect((await call("GET alerts", { query: "?peek=1" })).status).toBe(200);
+    expect(await terakhir()).toEqual(lama);
+    // Membuka daftar alarm tanpa peek adalah tindakan pengguna: sesi diperpanjang.
+    expect((await call("GET alerts")).status).toBe(200);
+    expect((await terakhir()).getTime()).toBeGreaterThan(lama.getTime());
+  });
+
   it("pemeriksaan ulang SSE tidak memperpanjang sesi menganggur", async () => {
     await as("owner@ngajigaes.test");
     const sid = sessions.get("owner@ngajigaes.test")!.sid;

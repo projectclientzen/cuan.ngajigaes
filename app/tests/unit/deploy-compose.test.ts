@@ -86,10 +86,24 @@ describe("deploy/docker-compose.production", () => {
     for (const n of Object.keys(egress.services)) expect(prod.services[n], n).toBeDefined();
   });
 
-  it("backup (punya jalan keluar) tidak memegang rahasia konektor", () => {
-    for (const k of ["SCALEV_API_KEY", "SCALEV_WEBHOOK_SIGNING_SECRET", "META_ACCESS_TOKEN", "WOOWA_API_KEY", "WOOWA_WEBHOOK_TOKEN", "WOOWA_WEBHOOK_TOKEN_PREVIOUS"]) {
-      expect(prod.services.backup!.environment![k], k).toBe("");
-    }
+  it("backup (punya jalan keluar) tidak memegang rahasia konektor maupun aplikasi (R-56, R-62)", () => {
+    const rahasia = ["SCALEV_API_KEY", "SCALEV_WEBHOOK_SIGNING_SECRET", "META_ACCESS_TOKEN", "WOOWA_API_KEY", "WOOWA_WEBHOOK_TOKEN", "WOOWA_WEBHOOK_TOKEN_PREVIOUS", "SESSION_SECRET", "MFA_ENCRYPTION_KEY", "IDENTITY_KEY"];
+    for (const c of [prod, base as unknown as Produksi]) for (const k of rahasia) expect(c.services.backup!.environment![k], k).toBe("");
+  });
+
+  it("batas egress (R-59): worker dan backup hanya internal, proksi satu-satunya jalan keluar, NAT edge mati", () => {
+    const teks = read("docker-compose.batas-egress.yml");
+    const batas = parse(teks.replace("!override ", ""), { merge: true }) as Produksi & { networks: { edge: { driver_opts: Record<string, string> } } };
+    // Tanpa !override daftar jaringan backup digabung dengan dasar, jadi egress-nya tidak hilang.
+    expect(teks).toMatch(/backup:\n(?: {4}.*\n)*? {4}networks: !override \[backend\]/);
+    const jaringan = (n: string) => batas.services[n]?.networks ?? prod.services[n]!.networks!;
+    expect(Object.keys(batas.services).filter((n) => jaringan(n).includes("egress"))).toEqual(["proksi-keluar"]);
+    expect(batas.networks.edge.driver_opts["com.docker.network.bridge.enable_ip_masquerade"]).toBe("false");
+    for (const n of ["app", "worker", "backup"]) expect(batas.services[n]!.environment, n).toMatchObject({ NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://proksi-keluar:3128" });
+    const proksi = batas.services["proksi-keluar"]!;
+    expect(proksi.environment!.EGRESS_HOSTS).toBe("api.scalev.com graph.facebook.com ${RCLONE_CONFIG_OFFSITE_ENDPOINT:-} ${EGRESS_HOSTS_TAMBAHAN:-}");
+    expect(proksi.env_file).toBeUndefined();
+    expect(proksi.ports).toBeUndefined();
   });
 
   it("layanan yang jalan terus dibatasi CPU dan RAM", () => {

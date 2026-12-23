@@ -17,7 +17,8 @@ function knob(name: string, fallback: number): number {
 }
 
 export async function GET(req: Request): Promise<Response> {
-  const a = await requirePermission("overview.read", req);
+  // EventSource menyambung ulang sendiri, jadi membuka aliran bukan aktivitas pengguna (R-45).
+  const a = await requirePermission("overview.read", req, { touch: false });
   if (!a.ok) return a.response;
   const ctx = a.ctx;
 

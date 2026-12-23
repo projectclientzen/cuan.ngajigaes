@@ -89,7 +89,8 @@ describe("koneksi Scalev", () => {
       expect(second.status).toBe(409);
       expect((await body(second)).error.code).toBe("WEBHOOK_CONNECTION_EXISTS");
       // Toko B boleh tanpa webhook (hanya tarik API); webhook tetap menuju toko pertama.
-      expect((await saveScalevConnection(ownerB, { ...form, store_id_scalev: "999", webhook_secret_ref: null })).status).toBe(200);
+      // Kunci akun Scalev toko B harus berbeda (R-58).
+      expect((await saveScalevConnection(ownerB, { ...form, store_id_scalev: "999", webhook_secret_ref: null, api_key_ref: "env:SCALEV_API_KEY_B" })).status).toBe(200);
       const { POST } = await import("../../src/app/api/webhooks/orderscalev/route");
       const call = () => POST(new Request("http://localhost/api/webhooks/orderscalev", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
       // Tidak ambigu: diteruskan ke penerima (503 karena rahasia belum ada di server).
@@ -110,6 +111,67 @@ describe("koneksi Scalev", () => {
       expect(r).toMatchObject({ status: 503, body: { code: "CONNECTION_DISABLED" } });
     } finally {
       await ctx.pool.query("update connections set enabled = true where id = $1", [ctx.demo.connectionId]);
+    }
+  });
+});
+
+describe("dua toko, satu akun Scalev (R-58)", () => {
+  it("live: koneksi toko kedua dengan kunci yang sama ditolak, lewat nama referensi maupun nilai", async () => {
+    const { saveScalevConnection } = await svc();
+    const tokoB = { ...form, store_id_scalev: "999", webhook_secret_ref: null };
+    mode.current = { mode: "live" };
+    process.env.SCALEV_API_KEY = process.env.SCALEV_API_KEY_B = "kunci-akun-sama";
+    try {
+      expect((await saveScalevConnection(owner, form)).status).toBe(200);
+      for (const api_key_ref of ["env:SCALEV_API_KEY", "env:SCALEV_API_KEY_B"]) {
+        const r = await saveScalevConnection(ownerB, { ...tokoB, api_key_ref });
+        expect(r.status, api_key_ref).toBe(409);
+        const { error } = await body(r);
+        expect(error.code).toBe("SHARED_API_KEY");
+        expect(error.message).toContain("dua kali");
+        expect(JSON.stringify(error)).not.toContain("kunci-akun-sama");
+      }
+      // Dimatikan boleh disimpan; kunci akun lain boleh aktif; toko pertama tetap bisa mengubah koneksinya.
+      expect((await saveScalevConnection(ownerB, { ...tokoB, enabled: false })).status).toBe(200);
+      process.env.SCALEV_API_KEY_B = "kunci-akun-lain";
+      expect((await saveScalevConnection(ownerB, { ...tokoB, api_key_ref: "env:SCALEV_API_KEY_B" })).status).toBe(200);
+      expect((await saveScalevConnection(owner, form)).status).toBe(200);
+    } finally {
+      mode.current = null;
+      delete process.env.SCALEV_API_KEY;
+      delete process.env.SCALEV_API_KEY_B;
+      await ctx.pool.query("delete from connections where mode = 'live' and provider = 'scalev'");
+    }
+  });
+
+  it("tarik ulang dan rekonsiliasi toko kedua gagal tanpa memanggil API; toko pertama tetap jalan", async () => {
+    const { requestOrderSync } = await svc();
+    const tambah = async (storeUuid: string, ext: string, umur: string) =>
+      (await ctx.pool.query<{ id: string }>(
+        "insert into connections (store_id, provider, external_account, mode, secret_ref, created_at) values ($1, 'scalev', $2, 'live', 'env:SCALEV_API_KEY', now() - $3::interval) returning id::text",
+        [storeUuid, ext, umur],
+      )).rows[0]!.id;
+    // Baris dari SQL manual atau env yang belakangan diisi sama: penjaga simpan tidak pernah melihatnya.
+    const pertama = await tambah(ctx.demo.storeUuid, "kembar-a", "2 days");
+    const kedua = await tambah(ctx.storeB.storeUuid, "kembar-b", "1 day");
+    const src = new FakeScalevSource().put(snap(uid("KEMBAR")));
+    try {
+      const r = await runScalevReconcile(ctx.pool, src, { connectionId: kedua, kind: "backfill" });
+      expect(r).toMatchObject({ status: "failed", created: 0 });
+      expect(r.errors[0]!.message).toContain("dua kali");
+      expect(src.calls).toEqual({ list: 0, get: 0 });
+
+      mode.current = { mode: "live", connectorsEnabled: true };
+      process.env.SCALEV_API_KEY = "kunci-akun-sama";
+      const minta = await requestOrderSync(ownerB, { from: "2026-12-01", to: "2026-12-12" }, new Date("2026-12-12T03:00:00Z"));
+      expect((await body(minta)).error.code).toBe("SHARED_API_KEY");
+
+      expect(await runScalevReconcile(ctx.pool, src, { connectionId: pertama, kind: "backfill" })).toMatchObject({ status: "succeeded", created: 1 });
+    } finally {
+      mode.current = null;
+      delete process.env.SCALEV_API_KEY;
+      await ctx.pool.query("delete from jobs where kind = 'orders.sync'");
+      await ctx.pool.query("update connections set enabled = false where id in ($1, $2)", [pertama, kedua]);
     }
   });
 });

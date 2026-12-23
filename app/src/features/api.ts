@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LiveKind } from "@/domain/live";
+import { HEADER_LATAR, type LiveKind } from "@/domain/live";
 import { useLiveRevalidate } from "./live/context";
 
 export type ApiErrorKind = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "validation" | "network" | "server";
@@ -99,10 +99,11 @@ export function useApi<T>(url: string | null, opts: ApiOptions = {}): ApiState<T
 
   useEffect(() => {
     if (url === null) return;
-    const silent = silentRef.current && slotRef.current.url === url && slotRef.current.data !== null;
+    const latar = silentRef.current && slotRef.current.url === url;
+    const silent = latar && slotRef.current.data !== null;
     silentRef.current = false;
     const ctl = new AbortController();
-    apiFetch<T>(url, { signal: ctl.signal })
+    apiFetch<T>(url, { signal: ctl.signal, ...(latar ? { headers: { [HEADER_LATAR]: "1" } } : {}) })
       .then((data) =>
         setSlot((prev) =>
           // Data identik: pertahankan objek lama agar tidak ada render ulang.

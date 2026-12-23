@@ -314,7 +314,7 @@ Selama konektor menyala, **setiap** `up` memakai `$EG`; `$DC up -d` memutus jala
 1. Hermes mengisi `env.production`: `SCALEV_API_KEY` (tipe Restricted, awalan `rk_`; bila `sk_`, BERHENTI), `SCALEV_WEBHOOK_SIGNING_SECRET` (minimal 16 karakter), `CONNECTORS_ENABLED=true`. `SCALEV_API_BASE_URL` tetap `https://api.scalev.com/v3`; host lain ditolak aplikasi. Lalu `$EG up -d`.
 2. Di dashboard Scalev, simpan webhook `https://<subdomain>/api/webhooks/orderscalev`. Event uji harus dibalas 200.
 3. Pemilik membuka **Pengaturan > Integrasi > Koneksi Scalev**: isi ID toko Scalev (satu ID), `env:SCALEV_WEBHOOK_SIGNING_SECRET`, `env:SCALEV_API_KEY`, centang aktif, simpan (diminta kode authenticator). Kedua baris "di server" harus **Ada**.
-4. **Satu koneksi Scalev aktif saja** di produksi (KEAMANAN R-58). Toko kedua menunggu bukti bahwa kunci API satu toko tidak mengembalikan order toko lain.
+4. **Satu koneksi Scalev aktif saja** di produksi (KEAMANAN R-58). Aplikasi menolak toko kedua dengan kunci yang sama. Toko kedua hanya boleh bila memakai **akun Scalev lain** dengan kuncinya sendiri: aplikasi tidak bisa mengenali dua kunci dari satu akun.
 5. Panel **Tarik ulang order Scalev**: biarkan 90 hari terakhir, tekan **Tarik ulang**, lalu "Muat ulang status" sampai "Selesai". Tarik ulang tidak membuat pesan pascapembelian. Sesudahnya rekonsiliasi berjalan sendiri pukul 02.30 WIB; selisih lebih dari 0 memunculkan alarm.
 6. **Bukti**: status tarik ulang "Selesai", gagal 0; omzet dan jumlah order 7 hari sama dengan laporan Scalev; satu order tes yang lunas tampil **≤ 10 detik**:
 
@@ -341,6 +341,35 @@ $EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,MET
 4. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED=true` sudah terisi dari contoh (pemilik mencocokkan dengan Ads Manager 23 Des). Cocokkan lagi satu rentang di produksi; bila beda, ubah ke `false` dan lapor.
 5. **Mundur**: `META_SYNC_ENABLED=false`, `$EG up -d`. Cabut token di Meta bila dicurigai bocor.
 
+### 8c. Batasi jalan keluar per host (R-59, disarankan; satu langkah, bisa dicabut)
+
+**Jangan pasang sebelum `rilis-produksi.sh` mengenal berkas ini.** Skrip itu sekarang memilih `docker-compose.egress.yml` saat konektor menyala, sehingga rilis berikutnya membuka lagi jalan keluar (atau gagal saat jaringan `edge` berbeda).
+
+`docker-compose.batas-egress.yml` **menggantikan** `docker-compose.egress.yml`. `worker` dan `backup` hanya di jaringan internal; `app` kehilangan NAT keluar. Ketiganya hanya bisa keluar lewat `proksi-keluar`, yang meneruskan HTTPS ke `api.scalev.com`, `graph.facebook.com` dan host `RCLONE_CONFIG_OFFSITE_ENDPOINT` di `env.ops.production`. Host lain (mis. `notifapi.com` di Fase 4): tulis `EGRESS_HOSTS_TAMBAHAN=...` di `env.ops.production`, lalu `up -d` lagi.
+
+Butuh `docker compose version` 2.24 ke atas dan `docker run --rm ngajigaes-worker:produksi node -v` 22.21 ke atas. Kurang dari itu: jangan pasang.
+
+```sh
+EG="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml -f docker-compose.batas-egress.yml --profile ops"
+$EG down && $EG up -d      # down sekali karena jaringan edge dibuat ulang. JANGAN pakai -v (menghapus data). Aplikasi mati kira-kira 1 menit.
+```
+
+Sesudah terpasang, `$EG` di atas yang dipakai untuk **setiap** `up` (termasuk rilis). `up` tanpa berkas ini membuka kembali jalan keluar.
+
+Periksa (butir 11 bagian 9 tidak berlaku lagi; pakai ini):
+
+```sh
+P='fetch(process.argv[1],{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),()=>console.log("GAGAL"))'
+for s in app worker backup; do echo "$s: $($EG exec -T $s node -e "$P" https://api.scalev.com/v3) $($EG exec -T $s node -e "$P" https://example.com) $($EG exec -T -e NODE_USE_ENV_PROXY=0 $s node -e "$P" https://1.1.1.1)"; done
+# Lulus: tiap baris "<kode HTTP> GAGAL GAGAL".
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROD_HOST/masuk   # 200: nginx host masih menjangkau app
+$EG logs --tail 20 proksi-keluar                                    # "tolak <host>:443" = ada yang mencoba keluar ke host lain
+```
+
+Cabut: `$EG down`, lalu `up -d` dengan susunan sebelumnya (`$DC` atau `docker-compose.egress.yml`).
+
+Yang **tidak** dibatasi: akses kontainer ke layanan di VPS itu sendiri dan situs lain di VPS. Periksa terpisah.
+
 ## 9. Gerbang keamanan live (daftar periksa final, KESIAPAN butir 11)
 
 Pemeriksaan rutin: `deploy/scripts/cek-produksi.sh` (health, butir 12 dan 17, umur backup). Tabel di bawah tetap dipakai penuh sebelum menyalakan konektor; skrip tidak menggantikannya.
@@ -362,7 +391,7 @@ Jalankan dari `/srv/ngajigaes-produksi/deploy` dengan `DC`, `DCO`, `EG`, `PSQL` 
 | 9 | Batas laju masuk di nginx | `for i in $(seq 30); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H 'Content-Type: application/json' -H "Origin: https://$PROD_HOST" -d '{}' https://$PROD_HOST/api/v1/session; done; echo` (isi kosong: tidak mengunci akun) | awalnya `422`, lalu muncul `429`. Semua `422` = server block lama: jalankan "Butir 9, pasang ulang" |
 | 10 | Webhook menolak yang tidak sah | `W=https://$PROD_HOST/api/webhooks/orderscalev; curl -s -o /dev/null -w '%{http_code} ' -H 'Content-Type: text/plain' -d x $W; head -c 600000 /dev/zero \| curl -s -o /dev/null -w '%{http_code} ' -H 'Content-Type: application/json' --data-binary @- $W; curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -H 'x-scalev-hmac-sha256: salah' -d '{}' $W` | `415 413`, lalu `503` (belum ada koneksi) |
 | 11 | Jalan keluar worker tertutup | `for s in worker worker-crm worker-woowa; do echo -n "$s "; $DC exec -T $s node -e "fetch('https://api.scalev.com',{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),()=>console.log('GAGAL'))"; done` | tiga `GAGAL` |
-| 12 | Backup tidak memegang rahasia konektor | `$DCO run --rm --no-deps --entrypoint sh backup -c 'printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY \| grep -c .'` | `0` |
+| 12 | Backup tidak memegang rahasia konektor dan aplikasi | `$DCO run --rm --no-deps --entrypoint sh backup -c 'printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY \| grep -c .'` | `0` |
 | 13 | Rahasia tidak di image | `for i in web worker ops; do docker run --rm --entrypoint sh ngajigaes-$i:produksi -c 'find / -xdev \( -name "env.production*" -o -name "env.staging*" -o -name "env.ops*" -o -name ".env*" \) 2>/dev/null; env'; done` | tidak ada berkas env tercetak; `env` tanpa nilai rahasia |
 | 14 | Backup terenkripsi, restore lulus (R2 menyusul, bagian 10) | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
 | 15 | Tanpa akun uji | query bagian 4 | `1\|0` |
@@ -394,7 +423,7 @@ $DC exec -T db psql -U ngajigaes -d ngajigaes_prod -At \
 |---|---|---|---|
 | 19 | Jalan keluar hanya worker yang perlu | perulangan butir 11 dengan `$EG exec` | `worker` dan `worker-woowa` membalas angka status; `worker-crm` `GAGAL` |
 | 20 | Tanda tangan salah ditolak | baris `curl` terakhir butir 10 | `401` `SIGNATURE_INVALID` |
-| 21 | Satu koneksi Scalev aktif, tanpa order ganda antar toko | `$PSQL -Atc "select count(*) from connections where provider='scalev' and mode='live' and enabled" -c "select count(*) from (select external_id from orders group by 1 having count(distinct store_id) > 1) x"` | `1` lalu `0` |
+| 21 | Satu koneksi Scalev aktif (dua hanya bila akun Scalev berbeda, R-58), tanpa order ganda antar toko | `$PSQL -Atc "select count(*) from connections where provider='scalev' and mode='live' and enabled" -c "select count(*) from (select external_id from orders group by 1 having count(distinct store_id) > 1) x"` | `1` lalu `0` |
 | 22 | Kirim ulang event tidak menggandakan | kirim ulang satu event dari dashboard Scalev | balasan `duplikat`; jumlah order dan omzet tetap |
 | 23 | Rahasia tidak di log, log proksi atau database | perulangan di bawah | tidak ada `BOCOR` |
 

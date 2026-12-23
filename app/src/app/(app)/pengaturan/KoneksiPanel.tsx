@@ -114,7 +114,8 @@ function ScalevPanel({ data, canWrite, reload }: Props) {
         </label>
         <label className={styles.field} htmlFor={`${id}-k`}>
           Nama referensi kunci API
-          <input id={`${id}-k`} value={apiKey} disabled={!canWrite} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" spellCheck={false} />
+          <input id={`${id}-k`} value={apiKey} disabled={!canWrite} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" spellCheck={false} aria-describedby={`${id}-kh`} />
+          <span className={styles.hint} id={`${id}-kh`}>Satu akun Scalev hanya untuk satu toko: kunci yang sama ditolak di toko kedua.</span>
         </label>
         <div className={styles.checks}>
           <label><input type="checkbox" checked={enabled} disabled={!canWrite} onChange={(e) => setEnabled(e.target.checked)} /> Koneksi Scalev aktif</label>

@@ -1,0 +1,40 @@
+# R-59: jalan keluar dibatasi per nama host. PENGGANTI docker-compose.egress.yml (jangan dipakai bersamaan).
+#   docker compose --env-file env.production --env-file env.ops.production \
+#     -f docker-compose.production.yml -f docker-compose.batas-egress.yml --profile ops up -d
+# worker dan backup hanya di jaringan internal; satu-satunya jalan keluar mereka layanan `proksi-keluar`.
+# `app` tetap di `edge` (port terbit), tetapi NAT keluar jaringan itu dimatikan. Butuh Docker Compose >= 2.24
+# (`!override`) dan Node >= 22.21 di image (NODE_USE_ENV_PROXY). Pasang, periksa, cabut: README-produksi bagian 8c.
+
+x-lewat-proksi: &lewat-proksi
+  NODE_USE_ENV_PROXY: "1"
+  HTTPS_PROXY: http://proksi-keluar:3128
+  NO_PROXY: localhost,127.0.0.1
+
+services:
+  proksi-keluar:
+    image: ngajigaes-worker:${NG_TAG:-produksi}
+    command: ["node", "/srv/proksi-keluar.mjs"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    environment:
+      EGRESS_HOSTS: api.scalev.com graph.facebook.com ${RCLONE_CONFIG_OFFSITE_ENDPOINT:-} ${EGRESS_HOSTS_TAMBAHAN:-}
+    volumes: ["./scripts/proksi-keluar.mjs:/srv/proksi-keluar.mjs:ro"]
+    networks: [backend, egress]
+    cpus: "0.25"
+    mem_limit: 128m
+
+  app:
+    environment: *lewat-proksi
+  worker:
+    environment: *lewat-proksi
+  backup:
+    environment: *lewat-proksi
+    networks: !override [backend]
+
+networks:
+  edge:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

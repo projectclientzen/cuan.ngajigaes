@@ -29,7 +29,7 @@ x-tanpa-sandi-db: &tanpa-sandi-db
   NG_APP_DB_PASSWORD: ""
   NG_WORKER_DB_PASSWORD: ""
 
-# Backup punya jalan keluar (R2) tetapi tidak memanggil penyedia mana pun: rahasia konektor dikosongkan di sana.
+# Backup punya jalan keluar (R2) tetapi tidak memanggil penyedia mana pun: rahasia konektor dan aplikasi dikosongkan di sana.
 x-tanpa-rahasia-konektor: &tanpa-rahasia-konektor
   SCALEV_API_KEY: ""
   SCALEV_WEBHOOK_SIGNING_SECRET: ""
@@ -37,6 +37,12 @@ x-tanpa-rahasia-konektor: &tanpa-rahasia-konektor
   WOOWA_API_KEY: ""
   WOOWA_WEBHOOK_TOKEN: ""
   WOOWA_WEBHOOK_TOKEN_PREVIOUS: ""
+
+# Skrip backup, restore dan verifikasi tidak membaca rahasia aplikasi (R-62).
+x-tanpa-rahasia-aplikasi: &tanpa-rahasia-aplikasi
+  SESSION_SECRET: ""
+  MFA_ENCRYPTION_KEY: ""
+  IDENTITY_KEY: ""
 
 x-worker: &worker
   <<: [*hardening, *app-env]
@@ -150,7 +156,7 @@ services:
     profiles: [ops]
     env_file: ["./env.production", "./env.ops.production"]
     environment:
-      <<: [*live, *tanpa-sandi-db, *tanpa-rahasia-konektor]
+      <<: [*live, *tanpa-sandi-db, *tanpa-rahasia-konektor, *tanpa-rahasia-aplikasi]
       DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
     command: ["/srv/deploy-scripts/jadwal-backup.sh"]
     volumes: ["backup:/backup"]
