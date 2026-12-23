@@ -12,7 +12,7 @@ import { buildOutsideAds } from "./outside-ads";
 import { buildOverview } from "./overview";
 import { parseOrderQuery, selectOrders } from "./orders";
 import { parseBody, parsePeriod } from "./params";
-import type { Envelope } from "@/types/api";
+import type { Envelope, PurchaseValueStatus } from "@/types/api";
 
 const bodySchema = z.object({
   kind: z.enum(["orders", "ads", "overview", "finance", "outside"]),
@@ -23,6 +23,8 @@ const bodySchema = z.object({
 
 // Baris meta harus tetap satu sel: buang pemisah, kutip dan baris baru agar teks pengguna (q) tidak jadi sel rumus.
 const clean = (s: string) => s.replace(/[\r\n;"\t]+/g, " ");
+
+const unvalidatedNote = (status: PurchaseValueStatus): string[] => (status === "unvalidated" ? ["# Nilai pembelian Meta: belum tervalidasi di akun asli"] : []);
 
 function metaRows(env: Envelope, scope: string): string[] {
   const meta = env.sources.meta;
@@ -77,7 +79,7 @@ export async function exportCsv(session: AuthContext, req: Request): Promise<Res
     const res = await buildAdsInsights(ctx, p.value);
     ({ from, to } = p.value);
     scope = `iklan ${from} s.d. ${to}`;
-    head = metaRows(res, scope);
+    head = [...metaRows(res, scope), ...unvalidatedNote(res.purchase_value_status)];
     dataRows = res.rows.length;
     rows = [
       ["ID iklan", "Iklan", "Kampanye", "Produk", "Belanja", "Impresi", "Klik tautan", "CTR (%)", "CPC", "CPM", "Frekuensi", "Order lunas", "Omzet teratribusi", "CPA", "ROAS", "Evaluasi", "Pembelian (menurut Meta)", "Nilai pembelian (menurut Meta)", "ROAS Meta", "CPA Meta", "Estimasi profit Meta"],
@@ -94,7 +96,7 @@ export async function exportCsv(session: AuthContext, req: Request): Promise<Res
     const res = await buildOutsideAds(ctx, p.value);
     ({ from, to } = p.value);
     scope = `di luar iklan ${from} s.d. ${to}`;
-    head = metaRows(res, scope);
+    head = [...metaRows(res, scope), ...unvalidatedNote(res.purchase_value_status)];
     dataRows = res.days.length;
     const state = { complete: "lengkap", pending: "Meta tertunda", unavailable: "nilai pembelian belum tersedia" } as const;
     rows = [

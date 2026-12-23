@@ -23,7 +23,7 @@ export interface HttpMetaOptions {
 }
 
 const BASE = "https://graph.facebook.com";
-const DAILY_FIELDS = "account_id,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,date_start,date_stop,spend,impressions,inline_link_clicks";
+const DAILY_FIELDS = "account_id,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,date_start,date_stop,spend,impressions,inline_link_clicks,actions,action_values";
 
 const numOrNull = (v: unknown): number | null => (v === undefined || v === null || v === "" ? null : Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : null);
 
@@ -38,6 +38,36 @@ export const freqOrNull = (v: unknown): string | null => {
   if (!Number.isFinite(n) || n < 0) return null;
   return n.toFixed(4);
 };
+
+/**
+ * Jenis aksi yang dihitung sebagai pembelian, menurut urutan. Satu baris memakai SATU jenis (yang pertama ada di
+ * `actions` atau `action_values`) untuk jumlah dan nilainya; jenis lain tidak pernah dijumlahkan (saling tumpang tindih).
+ * Pixel web didahulukan karena sumber order dashboard adalah halaman Scalev; `purchase` (semua kanal) hanya cadangan.
+ */
+export const PURCHASE_ACTION_TYPES = ["offsite_conversion.fb_pixel_purchase", "purchase"] as const;
+
+/**
+ * MENUNGGU VALIDASI. Meta menghilangkan aksi yang nol, jadi tidak ada jenis pembelian = 0. Bentuk yang tidak dikenali
+ * = null (belum diketahui), bukan galat: nilai pembelian tidak boleh menggagalkan sinkron belanja.
+ */
+export function purchaseOf(actions: unknown, actionValues: unknown): { purchases: number | null; purchaseValue: string | null } {
+  const unknown = { purchases: null, purchaseValue: null };
+  const list = (v: unknown): { action_type?: unknown; value?: unknown }[] | null =>
+    v === undefined || v === null ? [] : Array.isArray(v) && v.every((x) => typeof x === "object" && x !== null) ? v : null;
+  const counts = list(actions);
+  const values = list(actionValues);
+  if (!counts || !values) return unknown;
+  const type = PURCHASE_ACTION_TYPES.find((t) => [...counts, ...values].some((x) => x.action_type === t));
+  if (!type) return { purchases: 0, purchaseValue: "0" };
+  const num = (l: typeof counts): number | null => {
+    const v = l.find((x) => x.action_type === type)?.value;
+    const n = typeof v === "number" || (typeof v === "string" && /^\d+(\.\d+)?$/.test(v)) ? Number(v) : NaN;
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const count = num(counts);
+  const value = num(values);
+  return { purchases: count !== null && Number.isSafeInteger(count) ? count : null, purchaseValue: value === null ? null : value.toFixed(4) };
+}
 
 export class HttpMetaReadClient implements MetaReadClient {
   private readonly f: typeof fetch;
@@ -106,6 +136,7 @@ export class HttpMetaReadClient implements MetaReadClient {
       spend: String(x.spend ?? ""),
       impressions: numOrNull(x.impressions),
       linkClicks: numOrNull(x.inline_link_clicks),
+      ...purchaseOf(x.actions, x.action_values),
       currency: "", // diisi pemanggil dari identitas akun yang sudah divalidasi
     }));
     const paging = b.paging as { cursors?: { after?: string }; next?: string } | undefined;

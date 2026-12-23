@@ -14,6 +14,7 @@ const schema = z.object({
   WOOWA_SEND_ENABLED: flag,
   CONNECTORS_ENABLED: flag,
   ALERTS_ENABLED: flag,
+  META_PURCHASE_VALUE_VALIDATED: flag,
   RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: z.string().optional(),
 });
 
@@ -33,6 +34,8 @@ export interface Env {
   connectorsEnabled: boolean;
   /** Pengiriman alarm ke kanal luar (email, Telegram). Selalu false di demo/test; live tetap butuh CONNECTORS_ENABLED dan kanal yang sudah diputuskan pemilik. */
   alertsEnabled: boolean;
+  /** true setelah pemilik/Hermes mencocokkan nilai pembelian Meta live dengan Ads Manager. Bawaan mati. */
+  metaPurchaseValueValidated: boolean;
   /** Batas usia (jam sejak paid_at) agar order hasil rekonsiliasi masih mendapat job pascapembelian. Bawaan 24. */
   reconcilePostpurchaseMaxAgeHours: number;
 }
@@ -114,6 +117,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     woowaSendEnabled: simulation ? false : e.WOOWA_SEND_ENABLED,
     connectorsEnabled: simulation ? false : e.CONNECTORS_ENABLED,
     alertsEnabled: simulation ? false : e.ALERTS_ENABLED,
+    metaPurchaseValueValidated: e.META_PURCHASE_VALUE_VALIDATED,
     reconcilePostpurchaseMaxAgeHours: maxAge,
   };
 }

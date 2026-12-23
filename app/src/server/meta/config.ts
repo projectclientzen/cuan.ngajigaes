@@ -1,6 +1,7 @@
 // Konfigurasi sinkron Meta dari env (Brief Hermes bagian 3). Nilai bawaan aman: sinkron mati, tanpa token.
 // Token TIDAK dibaca di sini; hanya referensi rahasia pada connections.secret_ref (lihat server/secrets.ts).
 import { META_DEFAULTS } from "@/domain/meta";
+import type { PurchaseValueStatus } from "@/types/api";
 
 export interface MetaConfig {
   graphVersion: string;
@@ -30,4 +31,9 @@ export function loadMetaConfig(source: Record<string, string | undefined> = proc
     maxPages: 500,
     pageSize: 500,
   };
+}
+
+/** Status nilai pembelian "menurut Meta" (lapis 2 dan 3). Live tetap belum tervalidasi sampai flag dinyalakan. */
+export function purchaseValueStatus(env: { simulation: boolean; metaPurchaseValueValidated: boolean }): PurchaseValueStatus {
+  return env.simulation ? "simulation" : env.metaPurchaseValueValidated ? "validated" : "unvalidated";
 }
