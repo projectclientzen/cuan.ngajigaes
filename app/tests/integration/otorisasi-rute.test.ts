@@ -83,6 +83,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "POST finance/expenses/[id]/void": [A("finance.write")],
   "GET finance/funds": [A("finance.read")],
   "POST finance/payouts/[id]/reconcile": [A("finance.write")],
+  "GET health": [A("publik")], // status dan nomor migrasi saja: diuji di migrasi-tertunda.test.ts
   "GET integrations": [A("overview.read")],
   "GET me": [A("sesi")],
   "GET orders": [A("orders.read")],

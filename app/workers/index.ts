@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { getEnv } from "../src/server/env";
 import { closePool, getPool } from "../src/server/db/pool";
+import { warnPendingMigrations } from "../src/server/db/migration-status";
 import { claim, complete, fail, requeueStale } from "../src/server/db/jobs";
 import { safeErrorMessage } from "../src/server/scalev/errors";
 import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry";
@@ -61,6 +62,7 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   let lastSchedule = 0;
   let lastOps = 0;
   const stopBeat = startHeartbeat("worker");
+  await warnPendingMigrations("worker", getPool());
   await ensureRetentionScheduled().catch((e) => console.error("[worker] jadwal retensi live gagal:", safeErrorMessage(e)));
   const loop = (async () => {
     while (!stop) {

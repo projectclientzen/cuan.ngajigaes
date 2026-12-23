@@ -3,6 +3,8 @@ import { baseSecurityHeaders } from "./src/server/security-headers";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // db/migrations dibaca saat runtime (status migrasi), jadi harus ikut keluaran standalone.
+  outputFileTracingIncludes: { "/api/v1/health": ["./db/migrations/*.sql"] },
   // Header statis untuk semua rute. CSP (bernonce) dan HSTS bergantung permintaan/mode jadi dipasang di src/proxy.ts saat runtime.
   async headers() {
     return [{ source: "/:path*", headers: baseSecurityHeaders() }];
