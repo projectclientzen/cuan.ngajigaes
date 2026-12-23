@@ -1,10 +1,10 @@
 import { demoClock, systemClock, type Clock } from "@/domain/clock";
 import type { MetaHealth } from "@/domain/meta";
-import { toWibIso } from "@/domain/metrics";
+import { defaultPeriod, toWibIso } from "@/domain/metrics";
 import type { EffectiveFilters, Envelope, SourceKey, SourceStatus } from "@/types/api";
 import type { AuthContext } from "./auth";
 import { scopeDataset } from "./auth-scope";
-import { demoState, revisionLabel, type DemoState } from "./demo-state";
+import { demoState, liveState, revisionLabel, type DemoState } from "./demo-state";
 import { getEnv } from "./env";
 import { getRepository } from "./repo";
 import type { ContactKey, RawAd, RawContact, RawFinanceParams, RawInsight, RawOrder, RawProduct, RawTask } from "./repo/types";
@@ -36,7 +36,7 @@ export async function loadDataset(storeId: string): Promise<Dataset> {
     r.getTasks(storeId),
     r.getFinanceParams(storeId),
     r.getSourcesBase(storeId),
-    r.getMetaStatus(storeId, { from: DEFAULT_FILTERS.from, to: DEFAULT_FILTERS.to, level: "ad" }),
+    r.getMetaStatus(storeId, { ...defaultPeriod(), level: "ad" }),
   ]);
   return {
     products,
@@ -65,8 +65,6 @@ export function sourcesWithScenario(base: Record<SourceKey, SourceStatus>, metaS
   return s;
 }
 
-export const DEFAULT_FILTERS = { from: "2026-12-01", to: "2026-12-15" } as const;
-
 export function buildEnvelope(ctx: AuthContext, ds: Dataset, st: DemoState, filters: EffectiveFilters): Envelope {
   return {
     revision: revisionLabel(st),
@@ -81,7 +79,7 @@ export function buildEnvelope(ctx: AuthContext, ds: Dataset, st: DemoState, filt
 
 /** Muat dataset (sesuai cakupan akses konteks) dan state toko sekaligus. */
 export async function loadContext(ctx: AuthContext): Promise<{ ds: Dataset; st: DemoState }> {
-  const [ds, st] = await Promise.all([loadDataset(ctx.storeId), demoState(ctx.storeId)]);
+  const [ds, st] = await Promise.all([loadDataset(ctx.storeId), getEnv().mode === "live" ? liveState() : demoState(ctx.storeId)]);
   // Cakupan produk/PIC dipotong di sini supaya metrik, daftar, total dan ekspor memakai himpunan baris yang sama.
   return { ds: scopeDataset(ctx, ds), st };
 }

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { adApiId, parseAdId } from "@/domain/ads";
-import { toWibIso, isIsoDate } from "@/domain/metrics";
+import { toWibIso, isIsoDate, defaultPeriod } from "@/domain/metrics";
 import type { DecisionResponse } from "@/types/api";
 import { errorJson, json, type AuthContext } from "./auth";
-import { buildEnvelope, DEFAULT_FILTERS, getClock, loadContext } from "./dataset";
+import { buildEnvelope, getClock, loadContext } from "./dataset";
 import { hashPayload } from "./demo-state";
 import { metaHold } from "./meta-hold";
 import { parseBody, unprocessable } from "./params";
@@ -52,7 +52,7 @@ export async function postDecision(ctx: AuthContext, req: Request): Promise<Resp
   const peek = await store.findIdem(ctx, { key, hash });
   if (peek?.kind === "conflict") return errorJson(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key sudah dipakai dengan isi yang berbeda.");
   if (peek?.kind === "replay") {
-    const res: DecisionResponse = { ...buildEnvelope(ctx, ds, st, DEFAULT_FILTERS), decision: peek.record };
+    const res: DecisionResponse = { ...buildEnvelope(ctx, ds, st, defaultPeriod()), decision: peek.record };
     return json(res, { status: 201, headers: { "Idempotent-Replay": "true" } });
   }
 
@@ -92,6 +92,6 @@ export async function postDecision(ctx: AuthContext, req: Request): Promise<Resp
     { key, hash },
   );
   if (out.kind === "conflict") return errorJson(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key sudah dipakai dengan isi yang berbeda.");
-  const res: DecisionResponse = { ...buildEnvelope(ctx, ds, st, DEFAULT_FILTERS), decision: out.record };
+  const res: DecisionResponse = { ...buildEnvelope(ctx, ds, st, defaultPeriod()), decision: out.record };
   return json(res, { status: 201, headers: out.kind === "replay" ? { "Idempotent-Replay": "true" } : undefined });
 }

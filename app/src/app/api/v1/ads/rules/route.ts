@@ -1,7 +1,8 @@
+import { defaultPeriod } from "@/domain/metrics";
 import { z } from "zod";
 import { errorJson, json, requirePermission } from "@/server/auth";
 import { parseBody, unprocessable } from "@/server/params";
-import { buildEnvelope, DEFAULT_FILTERS, loadContext } from "@/server/dataset";
+import { buildEnvelope, loadContext } from "@/server/dataset";
 import { loadSaranRule, ruleInfo, saveSaranRule } from "@/server/saran";
 import { auditBestEffort } from "@/server/audit";
 
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   if (!a.ok) return a.response;
   const { ds, st } = await loadContext(a.ctx);
   const rule = await loadSaranRule(a.ctx);
-  return json({ ...buildEnvelope(a.ctx, ds, st, DEFAULT_FILTERS), rule: ruleInfo(rule), params: rule.params });
+  return json({ ...buildEnvelope(a.ctx, ds, st, defaultPeriod()), rule: ruleInfo(rule), params: rule.params });
 }
 
 const schema = z.object({

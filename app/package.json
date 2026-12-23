@@ -40,7 +40,8 @@
     "aktivasi:cek": "tsx scripts/aktivasi/cli.ts cek",
     "aktivasi:impor": "tsx scripts/aktivasi/cli.ts impor",
     "aktivasi:atur-sandi": "tsx scripts/aktivasi/cli.ts atur-sandi",
-    "katalog:scalev": "tsx scripts/katalog-scalev.ts"
+    "katalog:scalev": "tsx scripts/katalog-scalev.ts",
+    "test:e2e:live-kosong": "playwright test -c playwright.live-kosong.config.ts"
   },
   "dependencies": {
     "iron-session": "^9.1.1",

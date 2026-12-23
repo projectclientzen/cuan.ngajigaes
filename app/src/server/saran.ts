@@ -2,7 +2,7 @@
 // mengumpulkan masukan (periode matang, ekonomi per order, pagu, kesehatan Meta, PIC, keputusan terdahulu)
 // dan membentuk respons API. Tidak ada tulis ke platform iklan.
 import { adApiId, adPeriodStats, type AdPeriodStats } from "@/domain/ads";
-import { dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange } from "@/domain/metrics";
+import { dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange, defaultPeriod } from "@/domain/metrics";
 import { netProductEconomy } from "@/domain/produk-ekonomi";
 import { paidDays } from "@/domain/order-index";
 import {
@@ -23,7 +23,7 @@ import {
 import type { AdSuggestion, SuggestionAction, SuggestionPeriod, SuggestionRuleInfo, SuggestionsResponse } from "@/types/saran";
 import { ctxCan, type AuthContext } from "./auth";
 import { ambiguousAdIds } from "./ads";
-import { buildEnvelope, DEFAULT_FILTERS, getClock, loadContext, type Dataset } from "./dataset";
+import { buildEnvelope, getClock, loadContext, type Dataset } from "./dataset";
 import type { DemoState } from "./demo-state";
 import { getPool } from "./db/pool";
 import { maybeOne } from "./db/tx";
@@ -366,7 +366,7 @@ export async function buildSuggestions(ctx: AuthContext): Promise<SuggestionsRes
     .map((x) => x.suggestion)
     .sort((a, b) => a.priority - b.priority || Number(b.current?.spend ?? 0) - Number(a.current?.spend ?? 0) || a.ad_id.localeCompare(b.ad_id));
   return {
-    ...buildEnvelope(ctx, ds, st, DEFAULT_FILTERS),
+    ...buildEnvelope(ctx, ds, st, defaultPeriod()),
     rule: ruleInfo(run.rule),
     suggestions: ctxCan(ctx, "ads.read") ? suggestions : [],
     counts,

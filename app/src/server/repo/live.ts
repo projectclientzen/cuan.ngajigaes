@@ -1,8 +1,7 @@
+import { createPostgresRepository } from "./postgres";
 import type { Repository } from "./types";
 
-// Konektor live belum dibangun/divalidasi. Gagal keras agar tidak jatuh diam-diam ke data demo.
-// Saat siap: `createPostgresRepository({ fixtures: false })` (src/server/repo/postgres.ts) sudah menolak
-// data yang tabel aslinya belum ada (iklan, tugas, target) dengan NotAvailableError.
+// Produksi: PostgreSQL saja, tanpa fixture. Sebelum konektor menyala, daftar kosong dan status "menunggu validasi".
 export function createLiveRepository(): Repository {
-  throw new Error("Konektor live belum dikonfigurasi.");
+  return createPostgresRepository({ fixtures: false, live: true });
 }

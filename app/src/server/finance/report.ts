@@ -8,7 +8,7 @@ import {
   type Statement,
 } from "@/domain/finance";
 import { rp } from "@/domain/format";
-import { clampToData, dayToDate, dateToDay, DATA_DAYS, money, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
+import { clampToData, dayToDate, dateToDay, money, dataWindow, defaultPeriod, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import type {
   DataState,
   FinanceExpense,
@@ -44,9 +44,10 @@ export function adSpendStateOf(ds: Dataset, st: DemoState): AdSpendState {
 export function withAdSpend(days: readonly DayAgg[], ds: Dataset, state: AdSpendState): DayAgg[] {
   const perDay = new Map<number, number>();
   for (const i of ds.insights) perDay.set(i.day, (perDay.get(i.day) ?? 0) + i.spend);
+  const w = dataWindow();
   return days.map((d) => {
     const day = dateToDay(d.date);
-    const inWindow = day >= 0 && day < DATA_DAYS;
+    const inWindow = day >= w.from && day <= w.to;
     return { ...d, adSpend: state === "unavailable" || !inWindow ? null : (perDay.get(day) ?? 0) };
   });
 }
@@ -217,7 +218,7 @@ export async function buildCosts(ctx: AuthContext): Promise<FinanceCostsResponse
   const { ds, st } = await loadContext(ctx);
   const r = await getFinanceSource().costs(ctx);
   return {
-    ...buildEnvelope(ctx, ds, st, { from: "2026-12-01", to: "2026-12-15" }),
+    ...buildEnvelope(ctx, ds, st, defaultPeriod()),
     rows: r.rows.map((c) => ({
       product_id: c.product_id,
       sku: c.sku,

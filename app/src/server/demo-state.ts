@@ -66,6 +66,22 @@ export function demoState(storeId: string = simStoreFor(getEnv().mode).id): Prom
   return p;
 }
 
+/**
+ * Mode live tidak punya state simulasi: nilai netral untuk amplop respons. Dibekukan agar tulisan yang salah arah gagal keras
+ * (target, keputusan dan rekonsiliasi live disimpan di PostgreSQL).
+ */
+export function liveState(): DemoState {
+  const beku = <T>(v: T[]): T[] => Object.freeze(v) as T[];
+  return Object.freeze({
+    counter: 1,
+    metaStale: false,
+    target: Object.freeze({ goal: 0, revision: 0, history: beku<TargetHistoryEntry>([]) }),
+    decisions: beku<DecisionRecord>([]),
+    reconciliations: beku<DemoRecon>([]),
+    idempotency: new Map(),
+  });
+}
+
 /** Untuk tes. */
 export function resetDemoState(): void {
   g.__ngDemoState = undefined;

@@ -1,9 +1,6 @@
 import { z } from "zod";
-import { resolvePeriod, type ResolvedPeriod } from "@/domain/metrics";
+import { defaultPeriod, resolvePeriod, type ResolvedPeriod } from "@/domain/metrics";
 import { errorJson } from "./auth";
-
-export const DEFAULT_FROM = "2026-12-01";
-export const DEFAULT_TO = "2026-12-15";
 
 export const unprocessable = (message: string, code = "VALIDATION"): Response => errorJson(422, code, message);
 
@@ -20,12 +17,12 @@ export function queryObject(sp: URLSearchParams): Record<string, string> {
 export type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
 
 const periodSchema = z.object({
-  from: z.string().default(DEFAULT_FROM),
-  to: z.string().default(DEFAULT_TO),
+  from: z.string().default(() => defaultPeriod().from),
+  to: z.string().default(() => defaultPeriod().to),
   compare: z.enum(["previous", "none"]).default("previous"),
 });
 
-/** Validasi from/to/compare; default 1–15 Des 2026, compare=previous. */
+/** Validasi from/to/compare; default defaultPeriod(), compare=previous. */
 export function parsePeriod(input: Record<string, unknown>): Parsed<ResolvedPeriod> {
   const r = periodSchema.safeParse(input);
   if (!r.success) return { ok: false, response: unprocessable(zodMessage(r.error)) };

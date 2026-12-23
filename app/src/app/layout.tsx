@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { liveToday } from "@/domain/metrics";
 import { PwaRegister } from "@/components/PwaRegister";
 import "./globals.css";
 
@@ -18,7 +19,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="id">
+    <html lang="id" data-live-today={liveToday() ?? undefined}>
       <body>
         {children}
         <PwaRegister />

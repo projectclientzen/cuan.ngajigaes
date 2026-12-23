@@ -1,5 +1,5 @@
 import { demoClock } from "@/domain/clock";
-import { dateToDay, toWibIso } from "@/domain/metrics";
+import { dateToDay, defaultPeriod, toWibIso } from "@/domain/metrics";
 import { freezeOrders } from "@/domain/order-index";
 import { loadMetaConfig } from "@/server/meta/config";
 import { getPool } from "@/server/db/pool";
@@ -23,6 +23,8 @@ import {
 export interface PostgresRepoOptions {
   /** Baca sim_fixtures (iklan, insight, tugas, parameter keuangan, target) yang tabel aslinya baru ada di P3-P5. false di live. */
   fixtures: boolean;
+  /** Produksi: iklan dari tabel sinkron Meta (jam sistem), tugas dan pipeline dari tabel asli; yang belum ada = kosong. */
+  live?: boolean;
   /** Pool atau klien; default pool proses. Diberikan lambat agar tes dapat menyuntikkan koneksi sendiri. */
   db?: () => Queryable;
   /** Jam untuk menilai keterlambatan Meta. Bawaan: jam demo tetap bila fixtures (simulasi), jam sistem bila tidak. */
@@ -45,9 +47,9 @@ const SOURCE_STATES: readonly SourceState[] = ["live", "connected", "stale", "er
 export function createPostgresRepository(opts: PostgresRepoOptions): Repository {
   const db = (): Queryable => (opts.db ? opts.db() : getPool());
   const storeCache = new Map<string, string>();
-  // Data iklan nyata dari tabel P4 (hasil sinkron Meta sintetis) hanya pada mode simulasi/test; live menunggu validasi Hermes.
-  const adsDb = opts.fixtures
-    ? createAdsReader({ db, now: opts.now ?? (() => demoClock.now()), staleAfterMinutes: loadMetaConfig().staleAfterMinutes })
+  // Tabel iklan P4: hasil sinkron Meta sintetis (test) atau akun nyata (live).
+  const adsDb = opts.fixtures || opts.live
+    ? createAdsReader({ db, now: opts.now ?? (opts.live ? () => new Date() : () => demoClock.now()), staleAfterMinutes: loadMetaConfig().staleAfterMinutes })
     : null;
 
   async function sid(code: string): Promise<string> {
@@ -230,12 +232,32 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     getInsights: async (s) => (adsDb ? adsDb.insights(await sid(s)) : fixture<RawInsight[]>(s, "insights")),
     getMetaStatus: async (s, range) => (adsDb ? adsDb.status(await sid(s), range) : null),
     getPeriodMetrics: async (s, level, from, to) => (adsDb ? adsDb.period(await sid(s), level, from, to) : null),
-    getTasks: async (s) => fixture<RawTask[]>(s, "tasks"),
-    getFinanceParams: async (s) => fixture<RawFinanceParams>(s, "finance_params"),
+    getTasks: async (s) => {
+      if (!opts.live) return fixture<RawTask[]>(s, "tasks");
+      const list = await rows<{ title: string; order: string | null; owner: string | null }>(
+        db(),
+        `select t.title, o.external_id as "order", u.display_name as owner
+           from tasks t
+           left join deals d on d.id = t.deal_id
+           left join orders o on o.id = d.result_order_id
+           left join users u on u.id = t.assignee_id
+          where t.store_id = $1 and t.status = 'open'
+          order by t.created_at, t.id`,
+        [await sid(s)],
+      );
+      return list.map<RawTask>((t, i) => ({ id: i + 1, title: t.title, order: t.order ?? "", owner: t.owner ?? "" }));
+    },
+    // Live: biaya nyata dihitung laporan keuangan (HPP berversi, fee order); ringkasan mentah tidak menambah perkiraan.
+    getFinanceParams: async (s) => {
+      if (!opts.live) return fixture<RawFinanceParams>(s, "finance_params");
+      await sid(s);
+      return { unitCost: 0, feeRate: 0, overheadDaily: 0 };
+    },
     // Jumlah alur nyata (P5) bila ada; sebelum alur dibuat, jatuh ke angka fixture P1.
     getPipelineCount: async (s) => {
       const r = await maybeOne<{ n: string }>(db(), "select count(*)::text as n from pipelines p join stores st on st.id = p.store_id where st.code = $1 and p.status <> 'archived'", [s]);
       const n = Number(r?.n ?? 0);
+      if (opts.live) return (await sid(s), n);
       return n > 0 ? n : fixture<number>(s, "pipeline_count");
     },
     getGoalBase: async (s) => fixture<number>(s, "goal_base"),
@@ -265,7 +287,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
         };
       }
       // Meta: status turunan dari sinkron nyata (terlambat 60 menit, akses gagal, parsial) bila toko punya akun iklan.
-      const meta = adsDb ? await adsDb.status(storeId, { from: "2026-12-01", to: "2026-12-15", level: "ad" }) : null;
+      const meta = adsDb ? await adsDb.status(storeId, { ...defaultPeriod(), level: "ad" }) : null;
       if (meta) {
         out.meta = { status: meta.health.state, last_success_at: meta.health.lastCompleteAt ? toWibIso(meta.health.lastCompleteAt) : null };
       }

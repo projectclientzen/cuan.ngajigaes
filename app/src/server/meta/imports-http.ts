@@ -1,3 +1,4 @@
+import { defaultPeriod } from "@/domain/metrics";
 // API internal impor CSV cadangan (Meta). Hanya mode test/live (butuh PostgreSQL). Dua langkah dengan persetujuan pemilik.
 import { z } from "zod";
 import type { AdCsvImportsResponse } from "@/types/api";
@@ -79,7 +80,7 @@ export async function listImports(ctx: AuthContext): Promise<Response> {
   ]);
   const wib = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 19) + "+07:00";
   const body: AdCsvImportsResponse = {
-    ...buildEnvelope(ctx, ds, st, { from: "2026-12-01", to: "2026-12-15" }),
+    ...buildEnvelope(ctx, ds, st, defaultPeriod()),
     accounts,
     imports: imports.map((x) => ({
       id: x.id,

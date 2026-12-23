@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DateFilter } from "@/components/ui";
-import { PRESETS, qs, readPeriod } from "./period";
+import { presets, qs, readPeriod } from "./period";
 
 /** Filter periode yang menulis from/to ke URL dan mereset halaman. */
 export function PeriodFilter() {
@@ -12,7 +12,7 @@ export function PeriodFilter() {
   const value = readPeriod(sp);
   return (
     <DateFilter
-      options={PRESETS}
+      options={presets()}
       value={value}
       onChange={(o) => {
         const next: Record<string, string> = {};

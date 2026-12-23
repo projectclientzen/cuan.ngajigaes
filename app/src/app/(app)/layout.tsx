@@ -1,7 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { ToastProvider } from "@/components/ui";
+import { Notice, ToastProvider } from "@/components/ui";
+import Link from "next/link";
 import { AppShell, type ShellSource } from "@/components/shell/AppShell";
 import { safeNext } from "@/domain/redirect";
 import { fmtTime } from "@/domain/format";
@@ -36,6 +37,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       mfaLink={getEnv().mode !== "demo"}
       alarms={ctxCan(ctx, "settings.read")}
     >
+      {!me.simulation && !src.scalev.last_success_at ? (
+        <div style={{ marginBottom: 16 }}>
+          <Notice>
+            Belum ada data. Hubungkan Scalev di <Link href="/pengaturan">Pengaturan &gt; Integrasi</Link>.
+          </Notice>
+        </div>
+      ) : null}
       <ToastProvider>{children}</ToastProvider>
     </AppShell>
   );

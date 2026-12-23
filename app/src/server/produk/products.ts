@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clampToData, dateToDay, dayToDate, money, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
+import { clampToData, dateToDay, dayToDate, money, type DayRange, type ResolvedPeriod, defaultPeriod } from "@/domain/metrics";
 import type { Metric, Money } from "@/types/api";
 import {
   allowedSalesTargets,
@@ -258,13 +258,13 @@ export async function getUnmapped(ctx: AuthContext): Promise<Response> {
   if (isRestricted(ctx)) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
   const rows = await p.store.listUnmapped(p.ref);
   const body: UnmappedResponse = {
-    ...buildEnvelope(ctx, p.ds, p.st, { from: "2026-12-01", to: "2026-12-15" }),
+    ...buildEnvelope(ctx, p.ds, p.st, defaultPeriod()),
     rows: rows.map((r) => ({ variant_id: r.variant, lines: r.lines, orders: r.orders, quantity: r.quantity, value: money(r.value), first_seen: r.first, last_seen: r.last })),
     summary: {
       variants: rows.length,
       lines: rows.reduce((s, r) => s + r.lines, 0),
       value: money(rows.reduce((s, r) => s + r.value, 0)),
-      paid_revenue: money(unmappedPaidRevenue(p, { from: dateToDay("2026-12-01"), to: dateToDay("2026-12-15") })),
+      paid_revenue: money(unmappedPaidRevenue(p, { from: dateToDay(defaultPeriod().from), to: dateToDay(defaultPeriod().to) })),
     },
     note: rows.length === 0 ? "Semua baris item memiliki produk. Daftar kosong hanya berarti tidak ada SKU yang menunggu pemetaan." : null,
   };

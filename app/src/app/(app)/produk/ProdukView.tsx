@@ -13,6 +13,7 @@ import { useApi } from "@/features/api";
 import { mutate } from "@/features/crm/mutate";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
+import { defaultPeriod } from "@/domain/metrics";
 import { MetricValue } from "@/features/produk/metric";
 import { ProdukExportButton } from "@/features/produk/ProdukExportButton";
 import { LoadError, MetaBanner } from "@/features/ui";
@@ -29,7 +30,7 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
   const sp = useSearchParams();
   const { from, to } = readPeriod(sp);
   const tab = tabOf(sp.get("tab"));
-  const custom = from !== "2026-12-01" || to !== "2026-12-15";
+  const custom = from !== defaultPeriod().from || to !== defaultPeriod().to;
   const kinds = ["product", "order", "payment", "ad", "source"] as const;
   const { data, error, reload } = useApi<ProductListResponse>(`/api/v1/products${qs({ from, to, tab })}`, { revalidateOn: kinds });
   const canExperiments = permissions.includes("experiments.read");

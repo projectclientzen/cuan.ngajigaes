@@ -6,7 +6,7 @@ import { DataTable, EvaluationBadge, SuggestionBadge, Notice, Panel, PanelSkelet
 import { fmtTime, mult, num, pct, rp } from "@/domain/format";
 import type { AdInsightRow, AdLevel, AdsInsightsResponse } from "@/types/api";
 import { useApi } from "@/features/api";
-import { DEFAULT_FROM, DEFAULT_TO } from "@/features/constants";
+import { defaultPeriod } from "@/domain/metrics";
 import { CsvImportPanel } from "@/features/ads/CsvImport";
 import { DailySpend } from "@/features/ads/DailySpend";
 import { ReconciliationPanel, ReconStatusRows } from "@/features/ads/Reconciliation";
@@ -77,12 +77,13 @@ export function IklanView() {
   const rawLevel = sp.get("level");
   const level: AdLevel = rawLevel === "account" || rawLevel === "campaign" || rawLevel === "adset" ? rawLevel : "ad";
   const { data, error, reload } = useApi<AdsInsightsResponse>(`/api/v1/ads/insights${qs({ from, to, level: level === "ad" ? null : level })}`, { revalidateOn: ["ad", "decision", "source", "order", "payment"] });
-  const custom = from !== DEFAULT_FROM || to !== DEFAULT_TO;
+  const def = defaultPeriod();
+  const custom = from !== def.from || to !== def.to;
   const meta = data?.sources.meta;
   const stale = meta?.status === "stale" || meta?.status === "error";
   const sync = data?.sync ?? null;
   const att = data?.attribution ?? null;
-  const tabHref = (l: AdLevel) => `/iklan${qs({ from: from !== DEFAULT_FROM || to !== DEFAULT_TO ? from : null, to: from !== DEFAULT_FROM || to !== DEFAULT_TO ? to : null, level: l === "ad" ? null : l })}`;
+  const tabHref = (l: AdLevel) => `/iklan${qs({ from: custom ? from : null, to: custom ? to : null, level: l === "ad" ? null : l })}`;
 
   return (
     <>

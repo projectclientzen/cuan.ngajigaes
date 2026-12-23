@@ -7,8 +7,7 @@ import {
   productBreakdown,
   summarize,
   type ResolvedPeriod,
-  type Summary,
-} from "@/domain/metrics";
+  type Summary, defaultPeriod } from "@/domain/metrics";
 import type {
   DataState,
   IntegrationsResponse,
@@ -21,7 +20,7 @@ import type {
 import { roas } from "@/domain/finance";
 import { computeSuggestions } from "./saran";
 import { ctxCan, type AuthContext } from "./auth";
-import { buildEnvelope, DEFAULT_FILTERS, loadContext, type Dataset } from "./dataset";
+import { buildEnvelope, loadContext, type Dataset } from "./dataset";
 import { metaHold } from "./meta-hold";
 import type { DemoState } from "./demo-state";
 import { fmtTime } from "@/domain/format";
@@ -151,19 +150,20 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
 
 export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsResponse> {
   const { ds, st } = await loadContext(ctx);
-  const env = buildEnvelope(ctx, ds, st, DEFAULT_FILTERS);
+  const env = buildEnvelope(ctx, ds, st, defaultPeriod());
   const s = env.sources;
   const meta = s.meta;
+  const sim = env.simulation;
   return {
     ...env,
     integrations: [
-      { key: "scalev", name: "Scalev", status: s.scalev.status, last_success_at: s.scalev.last_success_at, simulated: true, message: "Adaptor simulasi untuk order dan pembayaran. Tidak ada permintaan ke akun asli." },
+      { key: "scalev", name: "Scalev", status: s.scalev.status, last_success_at: s.scalev.last_success_at, simulated: sim, message: sim ? "Adaptor simulasi untuk order dan pembayaran. Tidak ada permintaan ke akun asli." : "Order dan pembayaran dari Scalev." },
       {
         key: "meta",
         name: "Meta Ads",
         status: meta.status,
         last_success_at: meta.last_success_at,
-        simulated: true,
+        simulated: sim,
         message:
           meta.status === "stale"
             ? meta.last_success_at
@@ -171,9 +171,11 @@ export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsR
               : "Sinkron Meta belum lengkap. Saran iklan ditahan dan laba bersifat sementara."
             : meta.status === "error"
               ? "Akses Meta gagal atau dicabut. Saran iklan ditahan dan laba bersifat sementara. Validasi ulang akses di server."
-              : "Adaptor simulasi baca saja. Belum divalidasi ke akun Meta asli.",
+              : sim
+                ? "Adaptor simulasi baca saja. Belum divalidasi ke akun Meta asli."
+                : "Baca saja dari Meta Ads.",
       },
-      { key: "woowa", name: "WooWa Eco", status: s.woowa.status, last_success_at: s.woowa.last_success_at, simulated: true, message: "Adaptor simulasi. Pengiriman pesan nonaktif." },
+      { key: "woowa", name: "WooWa Eco", status: s.woowa.status, last_success_at: s.woowa.last_success_at, simulated: sim, message: sim ? "Adaptor simulasi. Pengiriman pesan nonaktif." : "Pesan dan balasan WhatsApp." },
     ],
   };
 }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { parseAdId } from "@/domain/ads";
-import { dayToDate, isIsoDate, money } from "@/domain/metrics";
+import { dayToDate, isIsoDate, money, defaultPeriod } from "@/domain/metrics";
 import {
   DEFAULT_MIN_EVIDENCE,
   checkExperimentFields,
@@ -38,7 +38,6 @@ import { loadProduk, metaReason, nameMap, ownerNames, type ProdukContext } from 
 import type { Saved } from "./store";
 
 const HIDDEN: Metric<Money> = { value: null, state: "unavailable", reason: "FORBIDDEN_FIELD" };
-const FILTERS = { from: "2026-12-01", to: "2026-12-15" } as const;
 
 const visibleExp = (p: ProdukContext, e: ExperimentRecord) => p.visible.has(e.productIndex);
 
@@ -97,7 +96,7 @@ export async function getExperiments(ctx: AuthContext, url: URL): Promise<Respon
   const rows = mine.filter((e) => (!status || e.status === status.data) && (product === null || e.productIndex === product)).map((e) => summary(p, e, names));
   const funds = fundsFor(p);
   const body: ExperimentListResponse = {
-    ...buildEnvelope(ctx, p.ds, p.st, FILTERS),
+    ...buildEnvelope(ctx, p.ds, p.st, defaultPeriod()),
     rows,
     counts,
     funds: funds ? { ...funds } : null,
@@ -211,7 +210,7 @@ async function detail(p: ProdukContext, e: ExperimentRecord): Promise<Experiment
   const inUse = new Map<string, string>();
   for (const x of others) for (const m of x.materials) if (m.adRef) inUse.set(m.adRef, x.code);
   const body: ExperimentDetailResponse = {
-    ...buildEnvelope(ctx, p.ds, p.st, FILTERS),
+    ...buildEnvelope(ctx, p.ds, p.st, defaultPeriod()),
     experiment: {
       id: e.code,
       title: e.title,
