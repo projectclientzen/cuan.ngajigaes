@@ -1,0 +1,127 @@
+# Produksi NgajiGaes: APP_MODE=live, data asli. Berdiri sendiri (BUKAN override staging): proyek, volume, database dan
+# jaringan terpisah, tanpa data uji, tanpa proksi compose (port 80/443 milik nginx host, lihat nginx/host-production.conf.example).
+# Saat pertama naik semua konektor, kirim WhatsApp dan alarm luar MATI (env.production). Urutan lengkap: README-produksi.md.
+#
+#   docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml --profile ops up -d
+# Sebelum env.ops.production terisi: tanpa `--env-file env.ops.production` dan tanpa `--profile ops`.
+# Jalan keluar worker hanya saat menyalakan konektor: tambah `-f docker-compose.egress.yml`.
+
+name: ngajigaes-produksi
+
+x-hardening: &hardening
+  init: true
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+x-app-env: &app-env
+  env_file: ["./env.production"]
+
+# APP_MODE dikunci di sini agar tidak bisa turun ke test/demo lewat berkas env.
+x-live: &live
+  APP_MODE: live
+
+x-worker: &worker
+  <<: [*hardening, *app-env]
+  image: ngajigaes-worker:${NG_TAG:-produksi}
+  build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+  environment: *live
+  networks: [backend]
+  cpus: "0.5"
+  mem_limit: 512m
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+  volumes:
+    # Hanya baca: worker utama memeriksa umur backup untuk alarm.
+    - backup:/var/backups/ngajigaes:ro
+
+services:
+  db:
+    <<: *hardening
+    image: postgres:16-alpine
+    cap_drop: []            # entrypoint postgres perlu chown/gosu saat inisialisasi
+    security_opt: []
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ngajigaes}
+      POSTGRES_DB: ${POSTGRES_DB:-ngajigaes_prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di env.production}
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=768MB", "-c", "effective_cache_size=2GB", "-c", "work_mem=8MB",
+      "-c", "maintenance_work_mem=128MB", "-c", "log_min_duration_statement=2000", "-c", "log_timezone=UTC"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [backend]
+    shm_size: 256mb
+    cpus: "3"
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Sekali jalan setiap `up`: migrasi berurutan. Gagal = web dan worker tidak mulai.
+  migrate:
+    <<: *app-env
+    image: ngajigaes-worker:${NG_TAG:-produksi}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+    init: true
+    restart: "no"
+    command: ["npm", "run", "db:migrate"]
+    environment: *live
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    <<: [*hardening, *app-env]
+    image: ngajigaes-web:${NG_TAG:-produksi}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: web }
+    environment: *live
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes: ["nextcache:/srv/app/.next/cache"]
+    networks: [edge, backend]
+    # Hanya loopback; nginx host meneruskan ke sini. 3130 agar bisa berdampingan sementara dengan staging (3120).
+    ports: ["127.0.0.1:3130:3100"]
+    cpus: "1.5"
+    mem_limit: 1g
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *worker
+    command: ["npm", "run", "worker"]
+    environment:
+      <<: *live
+      OPS_BACKUP_DIR: /var/backups/ngajigaes
+  worker-crm:
+    <<: *worker
+    command: ["npm", "run", "worker:crm"]
+  worker-woowa:
+    <<: *worker
+    command: ["npm", "run", "worker:woowa"]
+
+  # Backup harian terenkripsi (salinan lokal dulu, R2 menyusul). Kredensial penyimpanan hanya ada di layanan ini.
+  backup:
+    <<: *hardening
+    image: ngajigaes-ops:${NG_TAG:-produksi}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: ops }
+    profiles: [ops]
+    env_file: ["./env.production", "./env.ops.production"]
+    environment: *live
+    command: ["/srv/deploy-scripts/jadwal-backup.sh"]
+    volumes: ["backup:/backup"]
+    networks: [backend, egress]
+    cpus: "0.5"
+    mem_limit: 512m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+networks:
+  edge: {}
+  backend: { internal: true }
+  egress: {}
+
+volumes:
+  pgdata: {}
+  nextcache: {}
+  backup: {}

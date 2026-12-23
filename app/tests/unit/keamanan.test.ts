@@ -6,7 +6,7 @@ import { RESERVED_LOGIN_RE } from "@/server/auth-login";
 import { loadEnv, weakSecretReason } from "@/server/env";
 import { API_CSP, baseSecurityHeaders, buildCsp, crossOriginReason, hstsEnabled, makeNonce, PERMISSIONS_POLICY } from "@/server/security-headers";
 import { sessionOptions } from "@/server/session";
-import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
+import { LIVE_IDENTITY_KEY, LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 describe("CSP halaman", () => {
   const csp = buildCsp({ nonce: "NONCE123" });
@@ -110,7 +110,7 @@ describe("cookie sesi", () => {
 });
 
 describe("rahasia mode live", () => {
-  const live = { APP_MODE: "live", DATABASE_URL: "postgres://x", SESSION_SECRET: LIVE_SESSION_SECRET, MFA_ENCRYPTION_KEY: LIVE_MFA_KEY };
+  const live = { APP_MODE: "live", DATABASE_URL: "postgres://x", SESSION_SECRET: LIVE_SESSION_SECRET, MFA_ENCRYPTION_KEY: LIVE_MFA_KEY, IDENTITY_KEY: LIVE_IDENTITY_KEY };
   it("menerima rahasia acak", () => {
     expect(loadEnv(live).mode).toBe("live");
     expect(weakSecretReason(LIVE_SESSION_SECRET)).toBeNull();

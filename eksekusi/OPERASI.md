@@ -18,6 +18,8 @@ Dokumen ini untuk orang yang memasang aplikasi di VPS. Hanya bagian yang bertand
 
 Aturan keras: data produksi tidak pernah dipulihkan ke staging tanpa anonimisasi; token produksi tidak pernah ada di staging; `APP_MODE=live` menolak jalan tanpa konfigurasi wajib dan tidak pernah jatuh ke demo (diuji di `tests/unit/env.test.ts`). Akun demo tidak dipakai di produksi.
 
+Urutan pasang produksi di VPS: [deploy/README-produksi.md](../deploy/README-produksi.md).
+
 ## 2. Proses yang berjalan
 
 | Proses | Perintah | Catatan |

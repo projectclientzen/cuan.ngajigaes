@@ -2,6 +2,7 @@
 // Nilai isian tidak pernah diulang di pesan galat, supaya data sensitif yang salah tempel tidak masuk log.
 import { parseDocument } from "yaml";
 import { z } from "zod";
+import { STORE_ID_RE } from "../../src/server/scalev/read-client";
 import { alertConfigSchema, PROPOSED_ALERT_CONFIG } from "../../src/domain/alerts";
 import { PROPOSED_RETENTION, RETENTION_KINDS, RETENTION_SPECS, type RetentionDays } from "../../src/domain/retention";
 
@@ -9,7 +10,10 @@ export const PERAN = { pemilik: "owner", marketing: "marketing", cs: "cs", keuan
 export type Peran = keyof typeof PERAN;
 
 const kode = z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/, "kode toko: huruf kecil, angka dan tanda hubung");
-const login = z.string().regex(/^[a-z0-9][a-z0-9._-]{2,39}$/, "login: 3–40 karakter huruf kecil, angka, titik atau hubung (bukan email atau nomor HP)");
+const login = z
+  .string()
+  .max(120)
+  .regex(/^(?:[a-z0-9][a-z0-9._-]{2,39}|[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)+)$/, "login: 3–40 karakter huruf kecil, angka, titik atau hubung, atau alamat email huruf kecil (bukan nomor HP)");
 const sku = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/, "SKU: 2–40 karakter huruf, angka, titik atau hubung");
 const rupiah = (min = 0) => z.number("isi angka rupiah tanpa titik atau Rp").int("harus bilangan bulat").min(min, `minimal ${min}`).max(999_999_999_999, "terlalu besar");
 const teks = z.string().trim().min(3, "tulis minimal 3 karakter").max(500, "maksimal 500 karakter");
@@ -24,7 +28,7 @@ const retensi = Object.fromEntries(
 );
 
 export const BUTIR = {
-  "B1.1": z.array(z.strictObject({ kode, nama: z.string().trim().min(1).max(80), id_scalev: z.string().min(1).max(64).optional() })).min(1),
+  "B1.1": z.array(z.strictObject({ kode, nama: z.string().trim().min(1).max(80), id_scalev: z.string("tulis dalam tanda kutip").max(64).regex(STORE_ID_RE, "ID toko Scalev asli: angka atau store_xxx").optional() })).min(1),
   "B1.2": perToko(rupiah(100_000)),
   "B1.3": z.enum(["omzet_paid", "penjualan_bersih", "gross_profit"], "pilih omzet_paid, penjualan_bersih atau gross_profit"),
   "B1.4": perToko(rupiah()),
@@ -103,17 +107,20 @@ const POLA_TERLARANG: [RegExp, string][] = [
 /** ID penyedia berupa deret angka panjang; bukan nomor HP. */
 const KUNCI_ID = new Set(["id_scalev", "varian_scalev"]);
 
-function pindai(v: unknown, jalur: string, galat: string[], diId = false): void {
+/** Login boleh berupa email (akun produksi); di tempat lain email tetap ditolak. */
+const KUNCI_LOGIN = new Set(["login", "pemilik_utama", "B2.2", "B2.3", "B5.2"]);
+
+function pindai(v: unknown, jalur: string, galat: string[], diId = false, diLogin = false): void {
   if (typeof v === "string") {
     for (const [re, apa] of POLA_TERLARANG) {
-      if (diId && apa === "nomor HP") continue;
+      if ((diId && apa === "nomor HP") || (diLogin && apa === "alamat email")) continue;
       if (re.test(v)) galat.push(`${jalur}: berisi ${apa}. Berkas keputusan tidak boleh memuat data pribadi atau rahasia; pakai secret_ref (env:NAMA) atau inisial.`);
     }
-  } else if (Array.isArray(v)) v.forEach((x, i) => pindai(x, `${jalur}[${i + 1}]`, galat, diId));
+  } else if (Array.isArray(v)) v.forEach((x, i) => pindai(x, `${jalur}[${i + 1}]`, galat, diId, diLogin));
   else if (v && typeof v === "object") {
     for (const [k, x] of Object.entries(v)) {
       if (KUNCI_TERLARANG.test(k)) galat.push(`${jalur}.${k}: kolom ini tidak boleh ada di berkas keputusan (sandi, token dan kontak tidak disimpan di berkas).`);
-      pindai(x, `${jalur}.${k}`, galat, diId || KUNCI_ID.has(k));
+      pindai(x, `${jalur}.${k}`, galat, diId || KUNCI_ID.has(k), KUNCI_LOGIN.has(k));
     }
   }
 }
@@ -198,8 +205,10 @@ function silang(k: Keputusan): string[] {
   const pegangUang = (o: Orang) => semuaPeran(o).some((p) => p === "pemilik" || p === "keuangan");
   const uang = cari(k["B2.2"]);
   if (!uang || !pegangUang(uang)) g.push("B2.2: harus login di B2.1 yang berperan keuangan atau pemilik.");
-  if (orang.filter(pegangUang).length < 2) g.push("B2.2: rekonsiliasi Meta butuh dua orang berbeda (empat mata). Minimal dua pengguna berperan keuangan atau pemilik di B2.1.");
-  if (!cari(k["B2.3"]) || k["B2.3"] === k.pemilik_utama) g.push("B2.3: cadangan harus login di B2.1 yang berbeda dari pemilik_utama.");
+  // Operator tunggal (keputusan 23 Des): tepat satu pengguna boleh tanpa orang kedua dan tanpa cadangan.
+  const tunggal = orang.length === 1;
+  if (!tunggal && orang.filter(pegangUang).length < 2) g.push("B2.2: rekonsiliasi Meta butuh dua orang berbeda (empat mata). Minimal dua pengguna berperan keuangan atau pemilik di B2.1.");
+  if (!(tunggal && k["B2.3"] === "tidak_ada") && (!cari(k["B2.3"]) || k["B2.3"] === k.pemilik_utama)) g.push("B2.3: cadangan harus login di B2.1 yang berbeda dari pemilik_utama.");
   if (k["B2.4"] !== "tidak_ada") {
     for (const p of k["B2.4"]) {
       const o = cari(p.login);
