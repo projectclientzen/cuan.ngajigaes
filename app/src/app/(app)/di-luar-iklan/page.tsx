@@ -19,7 +19,7 @@ export default async function Page() {
   }
   return (
     <Suspense>
-      <DiLuarIklanView />
+      <DiLuarIklanView canCheckPixel={permissions.includes("settings.write")} />
     </Suspense>
   );
 }

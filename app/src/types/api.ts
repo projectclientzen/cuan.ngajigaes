@@ -247,7 +247,35 @@ export interface OutsideAdsTotals {
   days_over: number;
 }
 
+/** Status nilai pembelian menurut Meta: live belum tervalidasi sampai META_PURCHASE_VALUE_VALIDATED. */
+export type PurchaseValueStatus = "simulation" | "unvalidated" | "validated";
+
+/**
+ * Audit pixel Scalev 30 hari: jumlah order menurut status bayar × `is_purchase_fb`. Hanya agregat.
+ * Arti `is_purchase_fb` belum dijelaskan dokumen Scalev (dugaan: order mengirim event Purchase).
+ */
+export interface PixelAudit {
+  checked_at: IsoDateTime;
+  from: IsoDateTime;
+  to: IsoDateTime;
+  paid_purchase: number;
+  paid_no_purchase: number;
+  unpaid_purchase: number;
+  unpaid_no_purchase: number;
+  /** Order yang status bayar, is_purchase_fb atau waktunya tidak terbaca; tidak ikut persentase. */
+  unknown: number;
+  /** Jumlah gross_revenue order belum lunas ber-is_purchase_fb; null bila ada yang tidak terbaca. */
+  unpaid_purchase_value: Money | null;
+  /** unpaid_purchase ÷ (paid_purchase + unpaid_purchase) × 100; null bila tidak ada order ber-is_purchase_fb. */
+  unpaid_share_pct: number | null;
+  /** Batas halaman tercapai: angka tidak mencakup semua order. */
+  truncated: boolean;
+  simulated: boolean;
+}
+
 export interface OutsideAdsResponse extends Envelope {
+  purchase_value_status: PurchaseValueStatus;
+  pixel_audit: PixelAudit | null;
   days: OutsideAdsDay[];
   previous_days: OutsideAdsDay[];
   totals: OutsideAdsTotals;
@@ -425,6 +453,7 @@ export interface AdsDailyPoint {
 }
 
 export interface AdsInsightsResponse extends Envelope {
+  purchase_value_status: PurchaseValueStatus;
   level: AdLevel;
   summary: AdsSummary;
   rows: AdInsightRow[];

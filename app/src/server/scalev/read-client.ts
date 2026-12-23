@@ -123,8 +123,8 @@ export class HttpScalevReadClient implements ScalevReadClient {
     this.f = o.fetchImpl ?? fetch;
   }
 
-  /** `tries` > 1 mengulang hanya untuk 429 dan 5xx (hormati Retry-After, maks 5 detik per jeda). */
-  private async get(path: string, params: Record<string, string | number | undefined> = {}, tries = 1): Promise<unknown> {
+  /** `tries` > 1 mengulang hanya untuk 429 dan 5xx (hormati Retry-After, maks `maxWaitMs` per jeda). */
+  private async get(path: string, params: Record<string, string | number | undefined> = {}, tries = 1, maxWaitMs = 5000): Promise<unknown> {
     const u = new URL(path, this.o.baseUrl.endsWith("/") ? this.o.baseUrl : this.o.baseUrl + "/");
     for (const [k, v] of Object.entries(params)) if (v !== undefined) u.searchParams.set(k, String(v));
     for (let n = 1; ; n++) {
@@ -137,7 +137,7 @@ export class HttpScalevReadClient implements ScalevReadClient {
       }
       const after = r.headers.get("retry-after");
       const wait = after !== null && /^\d+$/.test(after) ? Number(after) * 1000 : 500 * 2 ** (n - 1);
-      await new Promise((done) => setTimeout(done, Math.min(wait, 5000)));
+      await new Promise((done) => setTimeout(done, Math.min(wait, maxWaitMs)));
     }
   }
 
@@ -151,6 +151,14 @@ export class HttpScalevReadClient implements ScalevReadClient {
   /** Detail produk berikut varian (scope product:read). */
   getProduct(externalId: string): Promise<unknown> {
     return this.get(`products/${encodeURIComponent(externalId)}`, {}, 4);
+  }
+
+  /**
+   * Kolom untuk audit pixel (scope order:list). Tanpa ID order dan data pelanggan. MENUNGGU VALIDASI: parameter
+   * `columns` berasal dari katalog OpenAPI, belum dicoba pada akun nyata.
+   */
+  listPixelRows(cursor: string | null): Promise<unknown> {
+    return this.get("orders", { page_size: 25, next_cursor: cursor ?? undefined, columns: "payment_status,is_purchase_fb,draft_time,gross_revenue" }, 4, 30_000);
   }
 
   async listOrders(q: ListOrdersQuery) {

@@ -10,8 +10,9 @@ import { useApi } from "@/features/api";
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
-import { LoadError, MetaBanner } from "@/features/ui";
+import { LoadError, MetaBanner, UNVALIDATED_NOTE } from "@/features/ui";
 import styles from "../iklan/iklan.module.css";
+import { PixelAuditPanel } from "./PixelAuditPanel";
 
 const OVER = "Meta mengklaim lebih dari uang masuk";
 const MISSING = { pending: "Tertunda", unavailable: "Belum tersedia" } as const;
@@ -36,7 +37,7 @@ const columns: Column<OutsideAdsDay>[] = [
   { key: "rest", header: "Sisa", width: "1fr", widths: { 767: "44%" }, cell: (d) => <b>{cell(d, d.rest)}</b> },
 ];
 
-export function DiLuarIklanView() {
+export function DiLuarIklanView({ canCheckPixel }: { canCheckPixel: boolean }) {
   const sp = useSearchParams();
   const { from, to } = readPeriod(sp);
   const { data, error, reload } = useApi<OutsideAdsResponse>(`/api/v1/ads/outside${qs({ from, to })}`, { revalidateOn: ["ad", "source", "order", "payment"] });
@@ -77,6 +78,7 @@ export function DiLuarIklanView() {
               { label: "Hari klaim berlebih", value: num(t.days_over), note: OVER },
             ]}
           />
+          {data.purchase_value_status === "unvalidated" ? <Notice tone="amber" className={styles.panel}>{UNVALIDATED_NOTE}</Notice> : null}
           {over.length > 0 ? <Notice tone="amber" className={styles.panel}>{`⚠️ ${OVER} pada ${compactDates(over)}. Sisa ditampilkan negatif, tidak dipotong ke nol.`}</Notice> : null}
           <Panel title="Tren sisa omzet harian" pad className={styles.panel} aria-label="Tren sisa omzet harian">
             <TrendChart
@@ -94,6 +96,7 @@ export function DiLuarIklanView() {
           <Panel title="Per hari" className={styles.panel}>
             <DataTable caption="Sisa omzet per hari" tall columns={columns} rows={[...data.days].reverse()} getKey={(d) => d.date} />
           </Panel>
+          <PixelAuditPanel audit={data.pixel_audit} canCheck={canCheckPixel} onChecked={reload} className={styles.panel} />
           <Notice>
             Sisa bukan angka organik murni: di dalamnya ada WhatsApp, penjualan berulang, iklan platform lain dan pembelian yang tidak terlacak Meta. Meta juga bisa mencatat
             pembelian pada tanggal iklan dilihat, bukan tanggal bayar, jadi baca total periode, bukan satu hari.

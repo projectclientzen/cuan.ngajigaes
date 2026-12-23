@@ -5,8 +5,11 @@ import { outsideDay, outsideTotals } from "@/domain/outside-ads";
 import type { OutsideAdsDay, OutsideAdsResponse } from "@/types/api";
 import type { AuthContext } from "./auth";
 import { buildEnvelope, loadContext } from "./dataset";
+import { getEnv } from "./env";
 import { adSpendStateOf } from "./finance/report";
+import { purchaseValueStatus } from "./meta/config";
 import { getRepository } from "./repo";
+import { bacaAuditPixel } from "./scalev/pixel-audit";
 
 export async function buildOutsideAds(ctx: AuthContext, p: ResolvedPeriod): Promise<OutsideAdsResponse> {
   const { ds, st } = await loadContext(ctx);
@@ -35,5 +38,12 @@ export async function buildOutsideAds(ctx: AuthContext, p: ResolvedPeriod): Prom
       outsideDay(date, summary.revenue, claim.has(day) ? claim.get(day)! : 0, never || classifyDay(date, delay).status === "partial"),
     );
   const days = daysIn(p.range);
-  return { ...env, days, previous_days: prev ? daysIn(prev) : [], totals: outsideTotals(days) };
+  return {
+    ...env,
+    purchase_value_status: purchaseValueStatus(getEnv()),
+    pixel_audit: await bacaAuditPixel(ctx),
+    days,
+    previous_days: prev ? daysIn(prev) : [],
+    totals: outsideTotals(days),
+  };
 }
