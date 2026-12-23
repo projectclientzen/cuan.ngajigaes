@@ -31,7 +31,7 @@ Yang TIDAK dikerjakan di Hermes 9: menyalakan konektor (Scalev, Meta, WooWa), me
 ## T3 · Backup lokal + latihan restore + serah kunci (runbook bagian 5 dan 6)
 
 - Selesaikan dalam satu sesi (kunci di `/dev/shm`).
-- Bukti: `verifikasi tujuan OK`, berkas diawali `age-encryption.org/v1`, `ops:check` baris backup ok, restore `VERIFIKASI LULUS`, waktu pulih.
+- Bukti (tujuan lokal): log "PERINGATAN: OFFSITE_REMOTE kosong" lalu "selesai" (itu normal, bukan gagal; "verifikasi tujuan OK" baru muncul di T4 R2), berkas `.dump.age` di `/backup` diawali `age-encryption.org/v1`, `ops:check` baris backup ok, restore `VERIFIKASI LULUS`, waktu pulih.
 - Kunci `AGE-SECRET-KEY-1...` dikirim ke pemilik SEKALI. Minta pemilik menyimpannya di dua tempat di luar VPS dan membalas 6 karakter terakhir. `shred -u` hanya setelah cocok.
 - Kirim juga `SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY` produksi sekali untuk disimpan pemilik (runbook bagian 2).
 
