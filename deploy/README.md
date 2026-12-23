@@ -1,6 +1,6 @@
 # Paket pemasangan staging NgajiGaes (Fase 1)
 
-Untuk pemasang VPS. Menyiapkan **staging** (`APP_MODE=test`, data sintetis, semua konektor, kirim WhatsApp dan alarm luar **mati**). Bukan produksi. Dokumen induk: [OPERASI.md](../eksekusi/OPERASI.md), [RENCANA-AKTIVASI.md](../eksekusi/RENCANA-AKTIVASI.md) Fase 1.
+Untuk pemasang VPS. Menyiapkan **staging** (`APP_MODE=test`, data sintetis, semua konektor, kirim WhatsApp dan alarm luar **mati**). Bukan produksi (produksi: [README-produksi.md](README-produksi.md)). Dokumen induk: [OPERASI.md](../eksekusi/OPERASI.md), [RENCANA-AKTIVASI.md](../eksekusi/RENCANA-AKTIVASI.md) Fase 1.
 
 Status: paket ini **sudah dilatih secara lokal** (satu mesin, Docker, TLS self-signed, penyimpanan luar VPS tiruan). Bukti: [eksekusi/bukti-ops/fase1-latihan/](../eksekusi/bukti-ops/fase1-latihan/README.md). Yang **belum** teruji: VPS nyata, domain dan sertifikat nyata (Let's Encrypt/ACME), penyimpanan backup di penyedia nyata, jalur systemd tanpa Docker, kapasitas VPS. Bagian bertanda **[wajib diuji di VPS]** harus diulang di sana.
 

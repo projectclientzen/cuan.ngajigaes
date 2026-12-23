@@ -1,0 +1,307 @@
+# Produksi NgajiGaes: urutan untuk Hermes
+
+Dasar: [KEPUTUSAN-B1-B5.md](../eksekusi/KEPUTUSAN-B1-B5.md) "subdomain staging menjadi produksi" (23 Des 2026). Pemilik tidak memakai terminal; semua perintah dijalankan Hermes di VPS. Latar umum (kapasitas, proksi, rotasi): [README.md](README.md).
+
+Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal dengan penyimpanan S3 tiruan. **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata.
+
+## Aturan
+
+- Tidak ada nama host, IP, email, token atau ID akun di repo, laporan atau branch. Nilai asli hanya di berkas di VPS.
+- Jangan `docker compose down -v`, jangan `docker system prune`, jangan sentuh server block atau stack situs lain.
+- Cek 5 situs produksi **sebelum dan sesudah** setiap `up` besar dan setiap `nginx reload`:
+
+```sh
+SITUS="situs1 situs2 situs3 situs4 situs5"     # isi di shell VPS, jangan ditulis ke repo
+cek5() { for u in $SITUS; do curl -s -o /dev/null -w '%{http_code} ' --max-time 15 "https://$u"; done; echo; }
+cek5
+```
+
+**BERHENTI** dan lapor bila: salah satu situs berubah; `nginx -t` gagal; migrasi gagal; `app` tidak healthy; restore tidak berakhir `VERIFIKASI LULUS`; perintah apa pun meminta mengirim pesan, mengubah iklan atau menulis ke Scalev.
+
+## 0. Yang harus diminta ke pemilik lebih dulu
+
+| Yang dibutuhkan | Untuk |
+|---|---|
+| Alamat email untuk login | bagian 4 |
+| Toko: nama, kode, ID toko Scalev | bagian 4 (B1.1) |
+| Target omzet, pagu iklan, dana tes per bulan | bagian 4 (B1.2, B1.4, B1.5) |
+| Produk aktif: SKU, nama, harga, ID varian Scalev | bagian 4 (B3.1). ID varian bisa dibaca dari dashboard Scalev |
+| Bucket R2 dan token "Object Read & Write" **satu bucket** | bagian 5 |
+
+Tanpa B1.2, B1.4, B1.5 dan B3.1 akun pemilik tidak bisa dibuat. Jangan mengarang angka.
+
+## 1. Ambil kode (checkout terpisah dari staging)
+
+```sh
+git clone <url-repo> /srv/ngajigaes-produksi && cd /srv/ngajigaes-produksi
+git checkout <hash rilis yang disetujui>     # catat hash
+cd deploy
+cek5
+```
+
+## 2. Env produksi
+
+```sh
+./scripts/gen-env-staging.sh production      # env.production (rahasia acak, 0600) dan env.ops.production
+DC="docker compose --env-file env.production -f docker-compose.production.yml"
+DCO="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml --profile ops"
+# rahasia harus berbeda dari staging; tidak boleh ada keluaran "SAMA"
+for k in POSTGRES_PASSWORD SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY; do
+  [ "$(grep "^$k=" env.production)" = "$(grep "^$k=" /srv/ngajigaes-staging/deploy/env.staging)" ] && echo "SAMA $k"; done
+```
+
+Minta pemilik menyimpan `SESSION_SECRET`, `MFA_ENCRYPTION_KEY` dan `IDENTITY_KEY` di pengelola kata sandi: rahasia ini tidak ikut backup database. Tanpa `IDENTITY_KEY` dan `MFA_ENCRYPTION_KEY` yang sama, hasil restore tidak utuh. Kirim sekali, seperti kunci backup di bagian 5.
+
+## 3. Naikkan stack (konektor mati)
+
+Staging boleh tetap hidup: produksi memakai `127.0.0.1:3130`, staging `3120`.
+
+```sh
+cd /srv/ngajigaes-produksi
+nice -n 10 docker build -f deploy/Dockerfile --target web    -t ngajigaes-web:produksi .
+nice -n 10 docker build -f deploy/Dockerfile --target worker -t ngajigaes-worker:produksi .
+nice -n 10 docker build -f deploy/Dockerfile --target ops    -t ngajigaes-ops:produksi .
+cd deploy
+$DC up -d
+$DC ps -a                                            # db healthy, migrate Exited (0), app healthy
+curl -s http://127.0.0.1:3130/api/v1/health          # "status":"ok"
+docker ps --format '{{.Names}} {{.Ports}}' | grep ngajigaes-produksi   # hanya app: 127.0.0.1:3130->3100
+$DC exec -T worker node -e "fetch('https://api.scalev.com').then(r=>console.log(r.status),e=>console.log('GAGAL',e.cause?.code))"   # harus GAGAL
+cek5
+```
+
+Bila `app` atau worker berhenti dengan pesan "Mode live butuh ..." atau "... terlalu lemah", periksa `env.production`. Itu disengaja.
+
+Env tidak sah (rahasia kosong, pendek, atau masih contoh): `app` keluar lalu restart berulang. `$DC logs app | tail` menyebut nama variabelnya.
+
+## 4. Akun pemilik (satu-satunya pengguna)
+
+Berkas keputusan berisi email asli, jadi disimpan di luar repo.
+
+```sh
+install -d -m 0700 /root/ngajigaes-aktivasi
+F=/root/ngajigaes-aktivasi/keputusan.yaml
+install -m 0600 ../eksekusi/keputusan/keputusan.satu-owner.contoh.yaml "$F"
+# Isi $F: ganti SEMUA nilai (contoh), ganti pemilik@ganti.example dengan email asli (huruf kecil), set contoh: false.
+chown 1000:1000 "$F"                                  # kontainer berjalan sebagai uid 1000
+AK="$DC run --rm --no-deps -v $F:/tmp/keputusan.yaml:ro worker npm run"
+$AK aktivasi:cek   -- --berkas /tmp/keputusan.yaml      # harus "Lengkap dan sah."
+$AK aktivasi:impor -- --berkas /tmp/keputusan.yaml      # dry-run: minta pemilik menyetujui daftar perubahan
+$AK aktivasi:impor -- --berkas /tmp/keputusan.yaml --terapkan
+```
+
+Impor menolak `contoh: true` dan login berdomain `.test`/`.example` di live. Periksa tidak ada akun uji (harus `1|0`):
+
+```sh
+$DC exec -T db psql -U ngajigaes -d ngajigaes_prod -Atc "select count(*), count(*) filter (where login ~* '(\.|@)(test|example|invalid|localhost)\$') from users"
+```
+
+Sandi **jangan** diterbitkan dulu: lakukan di bagian 7, setelah alamat produksi aktif (berlaku 24 jam).
+
+## 5. Backup terenkripsi ke R2 (wajib sebelum data asli)
+
+Isi `env.ops.production`: `OFFSITE_REMOTE=offsite:<bucket>/produksi`, endpoint `https://<id-akun>.r2.cloudflarestorage.com`, kunci akses R2.
+
+Kunci age dibuat di RAM (`/dev/shm`), tidak pernah menyentuh disk. Selesaikan bagian 5 dan 6 dalam satu sesi: reboot menghapus kunci, dan backup yang dienkripsi dengan kunci yang hilang tidak bisa dibuka.
+
+```sh
+K=/dev/shm/ng-kunci; install -d -m 0700 $K
+docker run --rm --entrypoint age-keygen ngajigaes-ops:produksi > $K/pribadi.txt     # mencetak "Public key: age1..."
+chmod 0400 $K/pribadi.txt && chown -R 1000:1000 $K
+# Uji kunci SEBELUM dipakai: harus mencetak "uji"
+echo uji | docker run --rm -i -v $K/pribadi.txt:/k:ro --entrypoint sh ngajigaes-ops:produksi -c 'age -r "$(grep -o "age1[0-9a-z]*" /k | head -1)" | age -d -i /k'
+sed -i "s#^AGE_RECIPIENT=.*#AGE_RECIPIENT=$(grep -o 'age1[0-9a-z]*' $K/pribadi.txt | head -1)#" env.ops.production
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # harus "verifikasi tujuan OK"
+$DCO up -d backup                                    # harian 19:00 UTC = 02:00 WIB
+$DCO run --rm --no-deps --entrypoint rclone backup lsf offsite:<bucket>/produksi    # ada .dump.age, .sha256, .snapshot.json
+$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone cat "$OFFSITE_REMOTE/$(rclone lsf "$OFFSITE_REMOTE" --include "*.dump.age" | tail -1)" | head -c 21; echo'   # age-encryption.org/v1
+$DC exec -T worker npm run ops:check                 # baris backup: ok
+```
+
+**Alarm umur backup**: worker memeriksa volume backup; lebih tua dari 26 jam (`OPS_BACKUP_MAX_AGE_HOURS`) memunculkan pita merah di aplikasi. Tidak ada kanal alarm luar (keputusan pemilik), jadi pemilik melihatnya saat membuka aplikasi.
+
+## 6. Latihan restore dari R2 (wajib lulus), lalu serahkan dan hapus kunci
+
+```sh
+PGPW=$(grep '^POSTGRES_PASSWORD=' env.production | cut -d= -f2)
+$DCO run --rm --no-deps -v $K/pribadi.txt:/kunci/pribadi.txt:ro -e AGE_IDENTITY_FILE=/kunci/pribadi.txt \
+  -e TARGET_URL="postgres://ngajigaes:$PGPW@db:5432/ngajigaes_restore_uji" \
+  --entrypoint /srv/deploy-scripts/restore-offsite.sh backup latest        # harus "VERIFIKASI LULUS"
+$DC exec -T db dropdb -U ngajigaes ngajigaes_restore_uji                    # hapus DB uji
+```
+
+Catat waktu pulih (tanpa data) di laporan. Lalu:
+
+1. Kirim baris `AGE-SECRET-KEY-1...` dari `$K/pribadi.txt` ke pemilik **sekali** lewat chat. Minta disimpan di **dua tempat** di luar VPS (pengelola kata sandi dan satu lagi), lalu pesan chat dihapus.
+2. Minta pemilik membalas **6 karakter terakhir** dari yang disimpan. Cocokkan dengan `grep AGE-SECRET $K/pribadi.txt | tail -c 7`.
+3. Hanya setelah cocok: `shred -u $K/pribadi.txt && rmdir $K`.
+
+Jangan menulis kunci pribadi ke laporan, berkas di disk, atau log. Latihan restore bulanan butuh kunci dari pemilik lagi: taruh di `$K`, jalankan bagian 6, `shred -u`.
+
+## 7. Pindahkan subdomain dari staging ke produksi
+
+Syarat: bagian 3 sampai 6 lulus. Sertifikat yang sudah ada untuk subdomain itu dipakai lagi.
+
+```sh
+cd /srv/ngajigaes-produksi/deploy
+TS=$(date +%Y%m%d%H%M); tar czf /root/arsip-hapus/nginx-sebelum-produksi-$TS.tgz /etc/nginx
+cek5
+ls -l /etc/nginx/sites-enabled/ | grep ngajigaes      # harus: ngajigaes-staging
+export PROD_HOST=<subdomain pemilik>                  # di shell VPS saja
+envsubst '${PROD_HOST}' < nginx/host-production.conf.example > /etc/nginx/sites-available/ngajigaes-produksi
+rm /etc/nginx/sites-enabled/ngajigaes-staging         # hanya symlink
+ln -s /etc/nginx/sites-available/ngajigaes-produksi /etc/nginx/sites-enabled/
+nginx -t && systemctl reload nginx                    # nginx -t gagal = jalankan "Mundur", JANGAN reload paksa
+cek5
+curl -s https://$PROD_HOST/api/v1/health              # "status":"ok"
+curl -sI https://$PROD_HOST/masuk                     # 200, HSTS satu kali
+curl -sN --max-time 20 -o /dev/null -w '%{http_code}\n' https://$PROD_HOST/api/v1/events   # 401 cepat
+```
+
+**Mundur** (staging harus masih jalan):
+
+```sh
+rm /etc/nginx/sites-enabled/ngajigaes-produksi
+ln -s /etc/nginx/sites-available/ngajigaes-staging /etc/nginx/sites-enabled/
+nginx -t && systemctl reload nginx && cek5
+```
+
+Lalu periksa cookie sesi dengan sandi sementara pertama (dipakai Hermes, tidak dikirim ke pemilik):
+
+```sh
+L=<email pemilik>
+$DC exec -T worker npm run aktivasi:atur-sandi -- --login "$L" --sementara          # salin sandinya
+read -rs PW
+curl -s -D - -o /dev/null -H "Origin: https://$PROD_HOST" -H 'Content-Type: application/json' \
+  --data "{\"login\":\"$L\",\"password\":\"$PW\"}" https://$PROD_HOST/api/v1/session | grep -i set-cookie
+# harus: __Host-ng_session=...; Secure; HttpOnly; SameSite=lax. Jangan salin nilai cookie ke laporan.
+unset PW
+# Terbitkan ulang: sesi uji tercabut, sandi lama mati. Sandi INI yang dikirim ke pemilik.
+$DC exec -T worker npm run aktivasi:atur-sandi -- --login "$L" --sementara
+```
+
+Kirim sandi sementara kedua ke pemilik **sekali**, bersama login dan alamat `/masuk`. Pemilik mengganti sandi, mendaftarkan authenticator, dan menyimpan kode pemulihan MFA di luar HP. PWA di HP memakai alamat yang sama; bila masih menampilkan data lama, tutup dan buka lagi.
+
+Setelah pemilik berhasil masuk, matikan staging (volume tetap ada):
+
+```sh
+cd /srv/ngajigaes-staging/deploy
+docker compose --env-file env.staging --env-file env.ops -f docker-compose.staging.yml -f docker-compose.vps-override.yml --profile ops stop
+cek5
+```
+
+Staging dinyalakan lagi hanya saat uji (`start`). Bila perlu alamat: subdomain lain dengan DNS dari pemilik, sertifikat baru, dan `nginx/host-staging.conf.example`.
+
+## 8. Menyalakan konektor (dokumen saja; jangan dijalankan tanpa izin tertulis pemilik per langkah)
+
+**BERHENTI dulu**: gerbang bagian 9 harus terisi, termasuk butir R-01 yang saat ini **belum terpenuhi**.
+
+Urutan: Scalev, lalu Meta. **WooWa tetap mati** (Fase 4): `WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`.
+
+Sebelum tiap langkah: backup manual (`$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup`).
+
+```sh
+PSQL="$DC exec -T db psql -v ON_ERROR_STOP=1 -U ngajigaes -d ngajigaes_prod"   # SQL diberikan lewat: $PSQL <<'SQL' ... SQL
+EG="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml -f docker-compose.egress.yml --profile ops"
+```
+
+Selama konektor menyala, **setiap** `up` memakai `$EG`; `$DC up -d` memutus jalan keluar worker.
+
+### 8a. Scalev
+
+1. Isi `SCALEV_API_KEY` (tipe Restricted, awalan `rk_`; bila `sk_`, BERHENTI) dan `SCALEV_WEBHOOK_SIGNING_SECRET` (minimal 16 karakter) di `env.production`.
+2. Buat koneksi (database hanya menyimpan referensi rahasia). Ganti `<KODE_TOKO>`:
+
+```sql
+insert into connections (store_id, provider, secret_ref, webhook_secret_ref, mode, status)
+select id, 'scalev', 'env:SCALEV_API_KEY', 'env:SCALEV_WEBHOOK_SIGNING_SECRET', 'live', 'pending_validation'
+  from stores where code = '<KODE_TOKO>';
+```
+
+   Harus `INSERT 0 1`. Hanya boleh ada satu koneksi Scalev live (lebih dari satu = webhook ditolak 409).
+3. `CONNECTORS_ENABLED=true`, lalu `$EG up -d`. Katalog dan audit pixel Scalev ikut terjadwal harian.
+4. Di dashboard Scalev, isi URL webhook `https://<subdomain>/api/webhooks/orderscalev`. Event uji harus dibalas 200.
+5. Backfill 90 hari (sekali):
+
+```sql
+insert into jobs (store_id, queue, kind, payload, dedupe_key)
+select store_id, 'reconcile', 'orders.sync',
+       jsonb_build_object('connectionId', id, 'kind', 'backfill',
+         'from', to_char(now() at time zone 'utc' - interval '90 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+       'backfill:' || id || ':90d'
+  from connections where provider = 'scalev' and mode = 'live';
+```
+
+```sql
+select kind, status, row_count, page_count, started_at, finished_at, errors from sync_runs order by started_at desc limit 3;
+```
+
+6. **Bukti**: `sync_runs` `succeeded`; omzet dan jumlah order 7 hari di aplikasi sama dengan laporan Scalev; satu order baru yang lunas tampil **≤ 10 detik**:
+
+```sql
+select kind, state, signature_valid, applied_at - occurred_at as jeda from event_inbox order by received_at desc limit 5;
+```
+
+7. **Mundur**: hapus URL webhook di Scalev, `CONNECTORS_ENABLED=false`, `$DC up -d` (tanpa berkas egress). Data yang sudah masuk tetap ada. Bila data salah: pulihkan dari backup ke database baru (bagian 6), jangan menghapus baris dengan tangan.
+
+Belum ada: rekonsiliasi order harian otomatis. Aplikasi hanya menjalankan backfill di atas dan menerima webhook. Order yang webhooknya hilang baru terambil bila backfill diulang (ganti akhiran `dedupe_key`).
+
+### 8b. Meta (setelah Scalev terbukti)
+
+1. Isi `META_ACCESS_TOKEN` (`ads_read` saja), `META_GRAPH_VERSION`, `META_AD_ACCOUNT_IDS` (angka tanpa `act_`) di `env.production`, lalu `$EG up -d`.
+2. Baca identitas akun (token tidak muncul di baris perintah):
+
+```sh
+$EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,META_ACCESS_TOKEN:t}=process.env;fetch('https://graph.facebook.com/'+v+'/act_'+a.split(',')[0]+'?fields=account_id,name,currency,timezone_name',{headers:{Authorization:'Bearer '+t}}).then(r=>r.json()).then(console.log)"
+```
+
+3. Daftarkan koneksi, akun dan toko:
+
+```sql
+insert into connections (store_id, provider, external_account, secret_ref, mode, status)
+select id, 'meta', '<ID_AKUN>', 'env:META_ACCESS_TOKEN', 'live', 'pending_validation' from stores where code = '<KODE_TOKO>';
+insert into ad_accounts (connection_id, account_ext, name, timezone_name, currency)
+select id, '<ID_AKUN>', '<NAMA_AKUN>', '<ZONA_WAKTU>', '<MATA_UANG>' from connections where provider = 'meta' and external_account = '<ID_AKUN>';
+insert into ad_store_links (account_id, store_id, starts_on)
+select a.id, s.id, '<TANGGAL_MULAI>' from ad_accounts a, stores s where a.account_ext = '<ID_AKUN>' and s.code = '<KODE_TOKO>';
+```
+
+4. `META_SYNC_ENABLED=true`, `$EG up -d`. Worker menjalankan backfill 30 hari lalu sinkron tiap 30 menit.
+5. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED` tetap `false` sampai angka purchase dicocokkan dan pemilik setuju.
+6. **Mundur**: `META_SYNC_ENABLED=false`, `$EG up -d`. Cabut token di Meta bila dicurigai bocor.
+
+## 9. Gerbang keamanan live (tinjauan akhir KESIAPAN butir 11)
+
+Isi hasil tiap baris di laporan. Satu baris gagal = konektor tidak dinyalakan.
+
+| # | Periksa | Perintah | Lulus bila |
+|---|---|---|---|
+| 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED META_PURCHASE_VALUE_VALIDATED` | baris pertama `live`; hanya flag yang sudah diizinkan bernilai `true` |
+| 2 | Rahasia berbeda dari staging, berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
+| 3 | Header | `curl -sI https://$PROD_HOST/masuk` | CSP dengan `nonce-`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; HSTS tepat satu |
+| 4 | Cookie | bagian 7 | `__Host-`, `Secure`, `HttpOnly`, `SameSite=lax` |
+| 5 | Port | dari komputer di luar VPS: `nc -vz <ip> 5432 3100 3120 3130` | semua gagal |
+| 6 | Egress | perintah `fetch` bagian 3 di `worker`, `worker-crm`, `worker-woowa` | tanpa konektor: semua `GAGAL`. Dengan `$EG`: hanya `worker-crm` `GAGAL` |
+| 7 | Rahasia tidak di image | `for i in web worker ops; do docker run --rm --entrypoint sh ngajigaes-$i:produksi -c 'find / -xdev \( -name "env.production*" -o -name "env.staging*" -o -name "env.ops*" -o -name ".env*" \) 2>/dev/null; env'; done` | tidak ada berkas env tercetak; `env` tanpa nilai rahasia |
+| 8 | Rahasia tidak di log | perulangan di bawah tabel | tidak ada `BOCOR` |
+| 9 | Backup terenkripsi di R2, restore lulus | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
+| 10 | Tanpa akun uji dan data uji | query bagian 4 | `1\|0` |
+| 11 | Dependensi | di checkout rilis: `cd app && npm audit --omit=dev` | tanpa temuan tinggi atau kritis |
+| 12 | **R-01: aplikasi bukan superuser PostgreSQL** | `$DC exec -T db psql -U ngajigaes -d ngajigaes_prod -Atc "select rolsuper from pg_roles where rolname = 'ngajigaes'"` | `f`. **Saat ini `t`**: paket ini belum memisahkan peran. [KEAMANAN.md](../eksekusi/KEAMANAN.md) bagian 6 melarang konektor menyala sebelum ini beres. Lapor; jangan lewati sendiri |
+
+```sh
+for k in SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY POSTGRES_PASSWORD SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN; do
+  v=$(grep "^$k=" env.production | cut -d= -f2-); [ -n "$v" ] && $DCO logs --no-color 2>&1 | grep -qF -- "$v" && echo "BOCOR $k"; done
+```
+
+Belum pernah dilakukan: uji penetrasi eksternal.
+
+## Rilis dan mundur versi aplikasi
+
+```sh
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup
+for i in web worker ops; do docker tag ngajigaes-$i:produksi ngajigaes-$i:sebelum; done
+git fetch && git checkout <hash baru>    # lalu bangun tiga image seperti bagian 3, dan `$DC up -d` (atau `$EG up -d`)
+```
+
+Mundur: `NG_TAG=sebelum $DC up -d`. Migrasi tidak bisa dibatalkan; bila versi lama tidak jalan dengan skema baru, pulihkan backup ke database baru (OPERASI bagian 6).
