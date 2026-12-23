@@ -101,10 +101,11 @@ const pgPlans: PlanStore = {
     const store = ctx.storeUuid!;
     try {
       return await withTx(async (tx) => {
-        // Kunci baris versi terakhir: dua penyunting tidak bisa menulis versi yang sama; yang kalah mendapat konflik.
+        // Tanpa FOR UPDATE: tabel append-only, peran web tidak punya hak UPDATE (1160). Dua penyunting yang menulis versi
+        // yang sama ditahan unique index monthly_plans_version; yang kalah mendapat konflik (23505 di bawah).
         const cur = await maybeOne<PlanRow>(
           tx,
-          `${SELECT} where p.store_id = $1 and p.product_id is null and p.month = $2::date order by p.version desc limit 1 for update of p`,
+          `${SELECT} where p.store_id = $1 and p.product_id is null and p.month = $2::date order by p.version desc limit 1`,
           [store, monthStart(month)],
         );
         const latest = cur?.version ?? 0;
@@ -139,7 +140,7 @@ const pgPlans: PlanStore = {
         return { ok: true as const, plan: { ...next, changedAt: iso(ins!.created_at), changedBy: ctx.user.name } };
       });
     } catch (e) {
-      // Penyunting lain menulis versi yang sama di antara baca dan tulis (belum ada baris untuk dikunci).
+      // Penyunting lain menulis versi yang sama di antara baca dan tulis.
       if (pgCode(e) === "23505") return { ok: false, conflict: true };
       throw e;
     }
