@@ -28,7 +28,7 @@ Aturan keras: data produksi tidak pernah dipulihkan ke staging tanpa anonimisasi
 | Worker WooWa | `npm run worker:woowa` | Pengendali pengiriman. Tetap menolak kirim selama `WOOWA_SEND_ENABLED=false`. |
 | PostgreSQL | layanan sistem | Versi 14 atau lebih baru. Diuji lokal dengan 16. |
 
-Contoh unit systemd (satu per proses; sesuaikan jalur, pengguna tanpa hak istimewa, `EnvironmentFile` di luar repositori dengan mode 0600):
+Contoh unit systemd (satu per proses; sesuaikan jalur, pengguna tanpa hak istimewa, `EnvironmentFile` di luar repositori dengan mode 0600; worker menimpa `DATABASE_URL` lewat `env.worker`, lihat `deploy/systemd/`):
 
 ```ini
 [Unit]
@@ -38,6 +38,7 @@ After=network-online.target postgresql.service
 User=ngajigaes
 WorkingDirectory=/srv/ngajigaes/app
 EnvironmentFile=/etc/ngajigaes/env
+EnvironmentFile=/etc/ngajigaes/env.worker
 ExecStart=/usr/bin/npm run worker
 Restart=always
 RestartSec=5
@@ -47,7 +48,16 @@ WantedBy=multi-user.target
 
 Worker aman dihentikan: pekerjaan yang sudah diklaim dikembalikan ke antrean, dan pekerjaan `running` yang macet dikembalikan oleh `requeueStale`. Jalankan migrasi sebelum memulai ulang web dan worker (bagian 8).
 
-**Grant tabel agregat (0970/0971).** Bila web dan worker memakai peran login non-superuser yang bukan pemilik skema, peran itu butuh: `GRANT SELECT, INSERT, UPDATE ON agg_days TO <peran>`, `GRANT SELECT, INSERT, DELETE ON agg_sales_daily, agg_missing_daily TO <peran>`, dan `GRANT SELECT ON agg_cost_gen TO <peran>`. Tanpa grant ini angka di layar tetap benar (dibaca dari tabel mentah), tetapi lambat dan log berisi `[agregat] pembangunan gagal`. Penandaan tanggal kotor berjalan lewat trigger SECURITY DEFINER, jadi penulis order tidak butuh grant tambahan. Agregat boleh dikosongkan kapan saja oleh pemilik skema (`DELETE FROM agg_days;`), dan wajib dikosongkan setelah memuat data dengan trigger dimatikan.
+**Peran database (migrasi 1160).** Web tidak pernah memakai superuser. Tabel hak dan batas waktu ada di [KEAMANAN.md](KEAMANAN.md) bagian 3k.
+
+| Proses | Variabel | Peran |
+|---|---|---|
+| `db:roles` (sebelum migrasi pertama, sesudah restore, saat ganti sandi) | `ADMIN_DATABASE_URL`, `NG_MIGRATE_DB_PASSWORD`, `NG_APP_DB_PASSWORD`, `NG_WORKER_DB_PASSWORD` | superuser |
+| `db:migrate`, `db:seed:test` | `MIGRATE_DATABASE_URL` (seed: `DATABASE_URL`) | `ngajigaes_migrate` |
+| web, backup | `DATABASE_URL` | `ngajigaes_app` |
+| tiga worker | `DATABASE_URL` | `ngajigaes_worker` |
+
+Grant dipasang otomatis oleh `db:roles` dan oleh runner sesudah migrasi baru, termasuk tabel agregat 0970/0971; tidak ada `GRANT` manual. Perintah satu kali yang butuh DDL (mis. `perf:seed`) memakai superuser di database uji, bukan lewat web atau worker. Agregat boleh dikosongkan kapan saja (`DELETE FROM agg_days;`) dan wajib dikosongkan setelah memuat data dengan trigger dimatikan. Di lokal (`db:up`) semuanya tetap satu `DATABASE_URL`.
 
 ## 3. TLS dan reverse proxy (teruji lokal dengan TLS self-signed; belum di VPS nyata)
 
@@ -172,12 +182,12 @@ Restore **selalu ke database baru**, tidak pernah menimpa database yang ada. Set
 # 3. Restore + migrasi + tutup pengiriman + verifikasi
 TARGET_URL=postgres://.../ngajigaes_baru AGE_IDENTITY_FILE=/aman/kunci-pribadi.txt \
   /srv/ngajigaes/app/scripts/ops-restore.sh /var/backups/ngajigaes/ngajigaes-20261218T020000Z
-# 4. Bila VERIFIKASI LULUS: arahkan DATABASE_URL ke database baru, mulai web dan worker.
+# 4. Bila VERIFIKASI LULUS: arahkan DATABASE_URL tiap peran ke database baru, mulai web dan worker.
 # 5. Rekonsiliasi sumber untuk celah waktu (event yang masuk setelah backup): jalankan rekonsiliasi Scalev dan sinkron Meta 7 hari.
 # 6. Buka kembali pengiriman HANYA setelah daftar verifikasi di bawah selesai dan pemilik menyetujui.
 ```
 
-`ops-restore.sh` memeriksa checksum, mendekripsi, membuat database, `pg_restore --exit-on-error`, menerapkan migrasi yang belum ada, menutup pengiriman (`woowa_sender.halted=true` untuk semua toko) lalu menjalankan `npm run ops:verify -- <snapshot>`. Verifikasi membandingkan dengan snapshot saat backup dan memeriksa aturan:
+`TARGET_URL` memakai superuser (membuat database dan memindahkan kepemilikan). `ops-restore.sh` memeriksa checksum, mendekripsi, membuat database, `pg_restore --exit-on-error`, menerapkan migrasi yang belum ada, memasang lagi pemilik dan grant (`db:roles`; `pg_restore --no-owner --no-privileges` membuangnya, sandi peran tidak diubah), menutup pengiriman (`woowa_sender.halted=true` untuk semua toko) lalu menjalankan `npm run ops:verify -- <snapshot>`. Verifikasi membandingkan dengan snapshot saat backup dan memeriksa aturan:
 
 | Yang diverifikasi | Cara | Gagal bila |
 |---|---|---|
@@ -204,11 +214,13 @@ Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 mi
 **Urutan rilis** (staging dulu, lalu produksi dengan langkah sama):
 1. `ops-backup.sh` database tujuan (cadangan tepat sebelum rilis).
 2. Unduh kode ke folder rilis baru (`/srv/ngajigaes/releases/<tanggal>`), `npm ci && npm run build`.
-3. `npm run db:migrate` terhadap database tujuan. Migrasi berurutan, tiap berkas dalam satu transaksi (gagal = batal total), terkunci dengan advisory lock, dan berkas yang sudah diterapkan tidak boleh diubah (checksum). Migrasi hanya maju; tidak ada skrip turun.
+3. `npm run db:migrate` terhadap database tujuan (`MIGRATE_DATABASE_URL`; Compose menjalankan `roles` lalu `migrate` sendiri saat `up`). Migrasi berurutan, tiap berkas dalam satu transaksi (gagal = batal total), terkunci dengan advisory lock, dan berkas yang sudah diterapkan tidak boleh diubah (checksum). Migrasi hanya maju; tidak ada skrip turun.
 4. Ganti tautan `current` ke rilis baru; mulai ulang web lalu worker.
 5. Periksa `ops:check`, login, Ringkasan, dan SSE (bagian 3).
 
 **Rollback kode** (tanpa perubahan skema yang merusak): kembalikan tautan `current` ke rilis sebelumnya dan mulai ulang web dan worker. Rilis sebelumnya tetap berjalan terhadap skema baru bila migrasi hanya menambah (tabel, kolom opsional, indeks), yang menjadi aturan migrasi P7 (0800 menambah dua tabel).
+
+Rilis yang lebih lama dari migrasi terpasang: `db:migrate` versi lama menolak ("sudah diterapkan tetapi berkasnya tidak ada"), jadi naikkan tanpa migrasi (`$DC up -d --no-deps app worker worker-crm worker-woowa`).
 
 **Rollback data**: bila migrasi atau rilis merusak data, jangan memperbaiki langsung di produksi. Pulihkan backup yang diambil pada langkah 1 ke database baru (bagian 6), jalankan rilis lama terhadapnya, lalu rekonsiliasi celah waktu. Perubahan skema yang menghapus atau mengubah kolom wajib memakai pola dua rilis (tambah dulu, hapus rilis berikutnya).
 
@@ -271,7 +283,7 @@ Semua angka di bawah adalah **usulan agen, menunggu keputusan pemilik (B4)**. Pe
 
 Tidak pernah dihapus oleh retensi: `consent_log` (bukti izin dan cabut), `message_blocks` (nomor opt-out/STOP, kunci HMAC `IDENTITY_KEY`), order dan angka keuangan. Peringatan: menghapus riwayat pesan juga menghapus kunci dedup (`messages.dedup_key`) pesan itu, jadi pemicu yang sama yang terjadi lagi sesudah masa simpan dapat mengirim pesan yang sama untuk kedua kalinya.
 
-**Menjalankan.** Worker mengantre job harian `ops.retention` pukul 20.00 UTC (03.00 WIB), satu per hari walau banyak proses. Idempoten: menjalankan ulang tidak mengubah hasil kedua. Satu putaran pada satu waktu (kunci advisory `ngajigaes:retention`). Dry-run: tombol "Pratinjau" di Pengaturan atau `POST /api/v1/privacy/retention/run {"dry_run": true}`; hanya menghitung dengan WHERE yang sama. Setiap jenis yang menghapus tercatat di `audit_log` (`retention.purge`), detak `retention` dicatat. DELETE pada `audit_log`, `message_events` dan `message_attempts` hanya bisa lewat fungsi SECURITY DEFINER milik peran `ng_purge_owner` (migrasi 0960; bendera `ng.retention_purge` dari 0921 sudah tidak berlaku). Peran login worker harus menjadi anggota `ng_purge_runner` (`GRANT ng_purge_runner TO <peran_worker>`) agar pembersih jalan; peran web tidak perlu dan sebaiknya tidak. Peran aplikasi tidak boleh superuser dan tidak boleh anggota `ng_purge_owner`. UPDATE dan DELETE di luar fungsi itu tetap ditolak. Rincian di [KEAMANAN.md](KEAMANAN.md).
+**Menjalankan.** Worker mengantre job harian `ops.retention` pukul 20.00 UTC (03.00 WIB), satu per hari walau banyak proses. Idempoten: menjalankan ulang tidak mengubah hasil kedua. Satu putaran pada satu waktu (kunci advisory `ngajigaes:retention`). Dry-run: tombol "Pratinjau" di Pengaturan atau `POST /api/v1/privacy/retention/run {"dry_run": true}`; hanya menghitung dengan WHERE yang sama. Setiap jenis yang menghapus tercatat di `audit_log` (`retention.purge`), detak `retention` dicatat. DELETE pada `audit_log`, `message_events` dan `message_attempts` hanya bisa lewat fungsi SECURITY DEFINER milik peran `ng_purge_owner` (migrasi 0960; bendera `ng.retention_purge` dari 0921 sudah tidak berlaku). Migrasi 1160 menjadikan `ngajigaes_worker` anggota `ng_purge_runner`; web (`ngajigaes_app`) bukan anggota, jadi retensi nyata yang diminta lewat API diantre ke worker (balasan 202, audit `retention.requested`). Hapus data pelanggan tetap langsung dari web lewat dua fungsi penyamaran. Tidak satu pun peran aplikasi superuser atau anggota `ng_purge_owner`. UPDATE dan DELETE di luar fungsi itu tetap ditolak. Rincian di [KEAMANAN.md](KEAMANAN.md).
 
 **Koreksi dan hapus data pelanggan.** Dari detail kontak (pemilik saja): alasan wajib (minimal 10 karakter, tanpa data pribadi), MFA segar. Hapus mengosongkan nama, nilai nomor/email, catatan tugas, alasan kalah dan alasan pindah tahap (migrasi 0922), konteks pesan, referensi bayar dan payload event mentah yang memuat ID pelanggan; mencabut izin pemasaran dan membatalkan alur dan pesan antre. Yang tetap: baris order dan semua angka keuangan, riwayat izin, dan blokir nomor opt-out lewat hash. Mengulang permintaan tidak mengubah apa pun. Tercatat di `data_subject_requests` dan `audit_log` (entitas `privacy`) tanpa nilai data pribadi. **Backup lama tetap memuat data sebelum dihapus** sampai backup itu kedaluwarsa; pemulihan dari backup harus mengulang permintaan hapus (daftar di `data_subject_requests`).
 

@@ -90,7 +90,7 @@ $DC --profile nginx up -d          # atau --profile caddy
 $DC ps                              # db healthy, migrate Exited (0), app healthy
 ```
 
-Urutan otomatis: `db` sehat, `migrate` (migrasi berurutan, gagal = web dan worker tidak mulai), lalu web dan worker.
+Urutan otomatis: `db` sehat, `roles` (membuat peran database dan memasang sandi `NG_*_DB_PASSWORD` sebagai superuser), `migrate` (migrasi berurutan sebagai `ngajigaes_migrate`, gagal = web dan worker tidak mulai), lalu web (`ngajigaes_app`) dan worker (`ngajigaes_worker`). Staging yang sudah jalan sebelum pemisahan peran: ikuti [catatan Agen AL](../eksekusi/catatan/agen-AL-peran-db.md).
 
 Data uji sintetis (sekali; sandi diberikan lewat baris perintah, tidak ditulis ke berkas):
 
