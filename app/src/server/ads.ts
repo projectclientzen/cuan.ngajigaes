@@ -14,6 +14,8 @@ import type {
 } from "@/types/api";
 import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
+import { getEnv } from "./env";
+import { purchaseValueStatus } from "./meta/config";
 import { metaHold } from "./meta-hold";
 import { getReconStore } from "./meta/rekonsiliasi";
 import { getProdukStore } from "./produk/store";
@@ -236,6 +238,7 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
   const note = isEvalRange(p.range) || periodComplete ? null : status ? PERIOD_NOTE : FREQ_NOTE;
   return {
     ...buildEnvelope(ctx, ds, st, filtersOf(p)),
+    purchase_value_status: purchaseValueStatus(getEnv()),
     level,
     summary: summaryOf(ds, p.range),
     rows,

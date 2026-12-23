@@ -13,7 +13,7 @@ import { ReconciliationPanel, ReconStatusRows } from "@/features/ads/Reconciliat
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
-import { LoadError, MetaBanner } from "@/features/ui";
+import { LoadError, MetaBanner, UNVALIDATED_NOTE } from "@/features/ui";
 import styles from "./iklan.module.css";
 
 const columns: Column<AdInsightRow>[] = [
@@ -174,6 +174,7 @@ export function IklanView() {
               getHref={level === "ad" ? (r) => `/iklan/${r.id}${custom ? qs({ from, to }) : ""}` : undefined}
             />
           </Panel>
+          {data.purchase_value_status === "unvalidated" ? <Notice tone="amber" className={styles.panel}>{UNVALIDATED_NOTE}</Notice> : null}
           <Tiles
             label="Menurut Meta (atribusi)"
             className={styles.tiles}

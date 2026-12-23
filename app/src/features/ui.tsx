@@ -43,6 +43,9 @@ export function MetaBanner({ meta }: { meta: SourceStatus | undefined }) {
   return <WarningBanner href="/pengaturan">{`Biaya Meta terakhir ${at} WIB. Laba sementara, saran iklan ditahan.`}</WarningBanner>;
 }
 
+/** Nilai pembelian Meta live yang belum dicocokkan dengan Ads Manager. */
+export const UNVALIDATED_NOTE = "Nilai pembelian menurut Meta belum tervalidasi di akun asli. Cocokkan dengan Ads Manager sebelum dipakai.";
+
 export function Stack({ children }: { children: ReactNode }) {
   return <div className={styles.stack}>{children}</div>;
 }

@@ -34,6 +34,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "GET ads/insights": [A("ads.read")],
   "GET ads/insights/[id]": [A("ads.read")],
   "GET ads/outside": [A("ads.read")],
+  "POST ads/outside/pixel-audit": [A("settings.write")],
   "GET ads/reconciliations": [A("ads.read")],
   "POST ads/reconciliations": [A("ads.reconcile")],
   "POST ads/reconciliations/[id]/review": [A("ads.reconcile.review")],
