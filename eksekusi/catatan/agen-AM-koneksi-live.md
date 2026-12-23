@@ -45,3 +45,5 @@ Dijalankan 23 Des 2026 pada container kerja (PostgreSQL lokal, Chromium bawaan l
 | e2e P4 | 14 lolos | 13 |
 
 Pengaturan diperiksa lewat screenshot 1440 dan 390 px: tanpa scroll horizontal, form dan status terbaca.
+
+**Setelah merge `main-g5fjx8` (`a8a95b4`, paket produksi Agen AK):** lint, typecheck, build lolos; `npm test` 884; integrasi 526; e2e demo 176 lolos, 7 dilewati; e2e P4 14. Agen AL (migrasi 1160, peran `ngajigaes_app`) belum ada di main saat merge, jadi hak akses dua kolom baru belum diuji dengan peran itu.
