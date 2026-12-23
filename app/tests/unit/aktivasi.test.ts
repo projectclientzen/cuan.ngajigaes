@@ -95,6 +95,13 @@ describe("berkas keputusan B1–B5", () => {
     expect(galat(satu.replace("nama: Pemilik (contoh)", "nama: orang@contoh.id"))).toMatch(/nama: berisi alamat email/);
   });
 
+  it("id_scalev harus berpola ID toko Scalev (angka atau store_xxx)", () => {
+    const isi = (v: string) => ubah("{ kode: toko-contoh, nama: Toko Contoh }", `{ kode: toko-contoh, nama: Toko Contoh, id_scalev: ${v} }`);
+    for (const v of ['"1234567"', '"store_AbC123"']) expect(periksaBerkas(isi(v)).galat, v).toEqual([]);
+    for (const v of ['"sim-store-demo"', '"0123"', '"store_"']) expect(galat(isi(v)), v).toMatch(/ID toko Scalev asli/);
+    expect(galat(isi("1234567"))).toMatch(/tanda kutip/);
+  });
+
   it("lebih dari satu pengguna tetap wajib empat mata dan cadangan", () => {
     const dua = ubah("peran: [keuangan]", "peran: [marketing]").replace("B2.3: keuangan-contoh", "B2.3: tidak_ada");
     expect(galat(dua)).toMatch(/empat mata/);

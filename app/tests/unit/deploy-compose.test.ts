@@ -83,12 +83,14 @@ describe("deploy/docker-compose.production", () => {
     }
   });
 
-  it("contoh env: konektor, kirim, alarm dan validasi pembelian mati; nilai contoh ditolak saat start", () => {
+  it("contoh env: konektor, kirim dan alarm mati; backup lokal dulu; nilai contoh ditolak saat start", () => {
     const e = envFile(read("env.production.example"));
-    for (const k of ["CONNECTORS_ENABLED", "META_SYNC_ENABLED", "WOOWA_SEND_ENABLED", "ALERTS_ENABLED", "META_PURCHASE_VALUE_VALIDATED"]) expect(e[k], k).toBe("false");
+    for (const k of ["CONNECTORS_ENABLED", "META_SYNC_ENABLED", "WOOWA_SEND_ENABLED", "ALERTS_ENABLED"]) expect(e[k], k).toBe("false");
+    expect(e.META_PURCHASE_VALUE_VALIDATED).toBe("true"); // keputusan pemilik 23 Des 2026
     expect(e.APP_MODE).toBe("live");
     expect(() => loadEnv(e)).toThrow();
-    expect(envFile(read("env.ops.production.example")).OFFSITE_REMOTE).toMatch(/\/produksi$/);
+    expect(envFile(read("env.ops.production.example")).OFFSITE_REMOTE).toBe("/backup/salinan");
+    expect(read("env.ops.production.example")).toMatch(/^#OFFSITE_REMOTE=offsite:.+\/produksi$/m);
   });
 
   it("gen-env-staging.sh production membuat rahasia yang diterima mode live", () => {

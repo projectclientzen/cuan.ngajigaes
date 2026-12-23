@@ -209,6 +209,11 @@ describe("aktivasi:impor satu pemilik di live", () => {
     expect((await one<{ n: number }>(c, "select count(*)::int n from users")).n).toBe(0);
   });
 
+  it("menolak toko tanpa ID Scalev di live tanpa menulis", async () => {
+    await expect(impor(asli.replace(', id_scalev: "1234567"', ""), { terapkan: true, env: live })).rejects.toThrow(/belum berisi id_scalev/);
+    expect((await one<{ n: number }>(c, "select count(*)::int n from stores")).n).toBe(0);
+  });
+
   it("membuat tepat satu pemilik ber-login email, MFA wajib, tanpa sandi", async () => {
     const h = await impor(asli, { terapkan: true, env: live });
     expect(h.catatan.join("\n")).toMatch(/operator tunggal/);

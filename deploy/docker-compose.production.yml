@@ -100,7 +100,7 @@ services:
     <<: *worker
     command: ["npm", "run", "worker:woowa"]
 
-  # Backup harian terenkripsi ke R2. Kredensial penyimpanan hanya ada di layanan ini.
+  # Backup harian terenkripsi (salinan lokal dulu, R2 menyusul). Kredensial penyimpanan hanya ada di layanan ini.
   backup:
     <<: *hardening
     image: ngajigaes-ops:${NG_TAG:-produksi}

@@ -22,6 +22,7 @@ echo "$out" | head -n -1
 NAME="$(basename "$(echo "$out" | tail -n 1)")"
 log "backup lokal $NAME selesai $(( $(date +%s) - t0 )) dtk"
 
+case "$OFFSITE_REMOTE" in /*) log "PERINGATAN: tujuan $OFFSITE_REMOTE ada di VPS ini, bukan backup luar VPS" ;; esac
 t1=$(date +%s)
 rclone copy "$PENDING" "$OFFSITE_REMOTE" --include '*.dump.age' --include '*.sha256' --include '*.snapshot.json' --s3-no-check-bucket --checksum
 log "unggah ke luar VPS $(( $(date +%s) - t1 )) dtk"

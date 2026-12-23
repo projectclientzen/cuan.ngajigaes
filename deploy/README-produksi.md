@@ -2,7 +2,7 @@
 
 Dasar: [KEPUTUSAN-B1-B5.md](../eksekusi/KEPUTUSAN-B1-B5.md) "subdomain staging menjadi produksi" (23 Des 2026). Pemilik tidak memakai terminal; semua perintah dijalankan Hermes di VPS. Latar umum (kapasitas, proksi, rotasi): [README.md](README.md).
 
-Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal dengan penyimpanan S3 tiruan. **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata.
+Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal (tujuan lokal dan S3 tiruan). **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata.
 
 ## Aturan
 
@@ -26,7 +26,7 @@ cek5
 | Toko: nama, kode, ID toko Scalev | bagian 4 (B1.1) |
 | Target omzet, pagu iklan, dana tes per bulan | bagian 4 (B1.2, B1.4, B1.5) |
 | Produk aktif: SKU, nama, harga, ID varian Scalev | bagian 4 (B3.1). ID varian bisa dibaca dari dashboard Scalev |
-| Bucket R2 dan token "Object Read & Write" **satu bucket** | bagian 5 |
+| Bucket R2 dan token "Object Read & Write" **satu bucket** (boleh menyusul) | bagian 10 |
 
 Tanpa B1.2, B1.4, B1.5 dan B3.1 akun pemilik tidak bisa dibuat. Jangan mengarang angka.
 
@@ -90,7 +90,9 @@ $AK aktivasi:impor -- --berkas /tmp/keputusan.yaml      # dry-run: minta pemilik
 $AK aktivasi:impor -- --berkas /tmp/keputusan.yaml --terapkan
 ```
 
-Impor menolak `contoh: true` dan login berdomain `.test`/`.example` di live. Periksa tidak ada akun uji (harus `1|0`):
+`id_scalev` wajib di produksi: ID toko Scalev asli (angka atau `store_xxx`, ditulis dalam tanda kutip), sama dengan yang dipakai saat T4 ulang Hermes 5. Nilai karangan seperti ID seed membuat katalog Scalev menolak (400); `aktivasi:cek` menolak format yang salah, tetapi tidak bisa tahu ID itu milik toko yang benar.
+
+Impor menolak `contoh: true`, login berdomain `.test`/`.example` dan toko tanpa `id_scalev` di live. Periksa tidak ada akun uji (harus `1|0`):
 
 ```sh
 $DC exec -T db psql -U ngajigaes -d ngajigaes_prod -Atc "select count(*), count(*) filter (where login ~* '(\.|@)(test|example|invalid|localhost)\$') from users"
@@ -98,9 +100,11 @@ $DC exec -T db psql -U ngajigaes -d ngajigaes_prod -Atc "select count(*), count(
 
 Sandi **jangan** diterbitkan dulu: lakukan di bagian 7, setelah alamat produksi aktif (berlaku 24 jam).
 
-## 5. Backup terenkripsi ke R2 (wajib sebelum data asli)
+## 5. Backup harian terenkripsi di VPS (wajib sebelum data asli)
 
-Isi `env.ops.production`: `OFFSITE_REMOTE=offsite:<bucket>/produksi`, endpoint `https://<id-akun>.r2.cloudflarestorage.com`, kunci akses R2.
+Keputusan pemilik 23 Des 2026: produksi menyala dulu, R2 menyusul (bagian 10). Sampai itu `OFFSITE_REMOTE=/backup/salinan` (bawaan contoh): salinan terenkripsi di volume VPS yang sama.
+
+**Risiko yang diterima pemilik**: VPS hilang = backup ikut hilang. Data isian manual (target, biaya, rekonsiliasi, catatan CRM, pengaturan) tidak bisa dipulihkan; order Scalev dan belanja Meta bisa ditarik ulang. Sebut di laporan.
 
 Kunci age dibuat di RAM (`/dev/shm`), tidak pernah menyentuh disk. Selesaikan bagian 5 dan 6 dalam satu sesi: reboot menghapus kunci, dan backup yang dienkripsi dengan kunci yang hilang tidak bisa dibuka.
 
@@ -111,16 +115,16 @@ chmod 0400 $K/pribadi.txt && chown -R 1000:1000 $K
 # Uji kunci SEBELUM dipakai: harus mencetak "uji"
 echo uji | docker run --rm -i -v $K/pribadi.txt:/k:ro --entrypoint sh ngajigaes-ops:produksi -c 'age -r "$(grep -o "age1[0-9a-z]*" /k | head -1)" | age -d -i /k'
 sed -i "s#^AGE_RECIPIENT=.*#AGE_RECIPIENT=$(grep -o 'age1[0-9a-z]*' $K/pribadi.txt | head -1)#" env.ops.production
-$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # harus "verifikasi tujuan OK"
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # "verifikasi tujuan OK"; PERINGATAN tujuan lokal itu wajar
 $DCO up -d backup                                    # harian 19:00 UTC = 02:00 WIB
-$DCO run --rm --no-deps --entrypoint rclone backup lsf offsite:<bucket>/produksi    # ada .dump.age, .sha256, .snapshot.json
-$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone cat "$OFFSITE_REMOTE/$(rclone lsf "$OFFSITE_REMOTE" --include "*.dump.age" | tail -1)" | head -c 21; echo'   # age-encryption.org/v1
+$DCO run --rm --no-deps --entrypoint sh backup -c 'ls "$OFFSITE_REMOTE"'    # ada .dump.age, .sha256, .snapshot.json
+$DCO run --rm --no-deps --entrypoint sh backup -c 'head -c 21 "$(ls "$OFFSITE_REMOTE"/*.dump.age | tail -1)"; echo'   # age-encryption.org/v1
 $DC exec -T worker npm run ops:check                 # baris backup: ok
 ```
 
-**Alarm umur backup**: worker memeriksa volume backup; lebih tua dari 26 jam (`OPS_BACKUP_MAX_AGE_HOURS`) memunculkan pita merah di aplikasi. Tidak ada kanal alarm luar (keputusan pemilik), jadi pemilik melihatnya saat membuka aplikasi.
+**Alarm umur backup**: worker memeriksa volume backup; lebih tua dari 26 jam (`OPS_BACKUP_MAX_AGE_HOURS`) memunculkan pita merah di aplikasi. Tidak ada kanal alarm luar (keputusan pemilik), jadi pemilik melihatnya saat membuka aplikasi. Alarm ini **tidak** membedakan salinan lokal dari R2: hijau bukan berarti ada salinan luar VPS. Bila backup gagal (env salah, tujuan tidak terjangkau), berkas tertahan di `pending` dan alarm berbunyi.
 
-## 6. Latihan restore dari R2 (wajib lulus), lalu serahkan dan hapus kunci
+## 6. Latihan restore dari salinan (wajib lulus), lalu serahkan dan hapus kunci
 
 ```sh
 PGPW=$(grep '^POSTGRES_PASSWORD=' env.production | cut -d= -f2)
@@ -267,7 +271,7 @@ select a.id, s.id, '<TANGGAL_MULAI>' from ad_accounts a, stores s where a.accoun
 ```
 
 4. `META_SYNC_ENABLED=true`, `$EG up -d`. Worker menjalankan backfill 30 hari lalu sinkron tiap 30 menit.
-5. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED` tetap `false` sampai angka purchase dicocokkan dan pemilik setuju.
+5. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED=true` sudah terisi dari contoh (pemilik mencocokkan dengan Ads Manager 23 Des). Cocokkan lagi satu rentang di produksi; bila beda, ubah ke `false` dan lapor.
 6. **Mundur**: `META_SYNC_ENABLED=false`, `$EG up -d`. Cabut token di Meta bila dicurigai bocor.
 
 ## 9. Gerbang keamanan live (tinjauan akhir KESIAPAN butir 11)
@@ -276,7 +280,7 @@ Isi hasil tiap baris di laporan. Satu baris gagal = konektor tidak dinyalakan.
 
 | # | Periksa | Perintah | Lulus bila |
 |---|---|---|---|
-| 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED META_PURCHASE_VALUE_VALIDATED` | baris pertama `live`; hanya flag yang sudah diizinkan bernilai `true` |
+| 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED META_PURCHASE_VALUE_VALIDATED` | baris pertama `live`; `true` hanya `META_PURCHASE_VALUE_VALIDATED` dan flag konektor yang sudah diizinkan |
 | 2 | Rahasia berbeda dari staging, berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
 | 3 | Header | `curl -sI https://$PROD_HOST/masuk` | CSP dengan `nonce-`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; HSTS tepat satu |
 | 4 | Cookie | bagian 7 | `__Host-`, `Secure`, `HttpOnly`, `SameSite=lax` |
@@ -284,7 +288,7 @@ Isi hasil tiap baris di laporan. Satu baris gagal = konektor tidak dinyalakan.
 | 6 | Egress | perintah `fetch` bagian 3 di `worker`, `worker-crm`, `worker-woowa` | tanpa konektor: semua `GAGAL`. Dengan `$EG`: hanya `worker-crm` `GAGAL` |
 | 7 | Rahasia tidak di image | `for i in web worker ops; do docker run --rm --entrypoint sh ngajigaes-$i:produksi -c 'find / -xdev \( -name "env.production*" -o -name "env.staging*" -o -name "env.ops*" -o -name ".env*" \) 2>/dev/null; env'; done` | tidak ada berkas env tercetak; `env` tanpa nilai rahasia |
 | 8 | Rahasia tidak di log | perulangan di bawah tabel | tidak ada `BOCOR` |
-| 9 | Backup terenkripsi di R2, restore lulus | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
+| 9 | Backup terenkripsi (lokal; R2 menyusul bagian 10), restore lulus | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
 | 10 | Tanpa akun uji dan data uji | query bagian 4 | `1\|0` |
 | 11 | Dependensi | di checkout rilis: `cd app && npm audit --omit=dev` | tanpa temuan tinggi atau kritis |
 | 12 | **R-01: aplikasi bukan superuser PostgreSQL** | `$DC exec -T db psql -U ngajigaes -d ngajigaes_prod -Atc "select rolsuper from pg_roles where rolname = 'ngajigaes'"` | `f`. **Saat ini `t`**: paket ini belum memisahkan peran. [KEAMANAN.md](../eksekusi/KEAMANAN.md) bagian 6 melarang konektor menyala sebelum ini beres. Lapor; jangan lewati sendiri |
@@ -295,6 +299,23 @@ for k in SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY POSTGRES_PASSWORD SCALEV
 ```
 
 Belum pernah dilakukan: uji penetrasi eksternal.
+
+## 10. Pasang R2 (saat kredensial tersedia; wajib sebelum WhatsApp)
+
+Butuh dari pemilik: bucket R2 dan token "Object Read & Write" **satu bucket**.
+
+1. Di `env.ops.production`: hapus baris `OFFSITE_REMOTE=/backup/salinan`, buka komentar blok R2, isi `<bucket>`, `<id-akun>` dan kunci akses. `AGE_RECIPIENT` tidak berubah.
+2. Jalankan:
+
+```sh
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # "verifikasi tujuan OK", tanpa PERINGATAN
+$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone copy /backup/salinan "$OFFSITE_REMOTE" --s3-no-check-bucket'   # riwayat lokal ikut naik
+$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone lsf "$OFFSITE_REMOTE"'    # ada .dump.age, .sha256, .snapshot.json
+$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone cat "$OFFSITE_REMOTE/$(rclone lsf "$OFFSITE_REMOTE" --include "*.dump.age" | tail -1)" | head -c 21; echo'   # age-encryption.org/v1
+$DCO up -d backup                                    # penjadwal memuat env baru
+```
+
+3. Latihan restore dari R2: minta kunci pribadi ke pemilik, taruh di `$K`, jalankan bagian 6 (sekarang mengambil dari R2), harus `VERIFIKASI LULUS`, `shred -u`.
 
 ## Rilis dan mundur versi aplikasi
 

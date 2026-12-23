@@ -2,6 +2,7 @@
 // Nilai isian tidak pernah diulang di pesan galat, supaya data sensitif yang salah tempel tidak masuk log.
 import { parseDocument } from "yaml";
 import { z } from "zod";
+import { STORE_ID_RE } from "../../src/server/scalev/read-client";
 import { alertConfigSchema, PROPOSED_ALERT_CONFIG } from "../../src/domain/alerts";
 import { PROPOSED_RETENTION, RETENTION_KINDS, RETENTION_SPECS, type RetentionDays } from "../../src/domain/retention";
 
@@ -27,7 +28,7 @@ const retensi = Object.fromEntries(
 );
 
 export const BUTIR = {
-  "B1.1": z.array(z.strictObject({ kode, nama: z.string().trim().min(1).max(80), id_scalev: z.string().min(1).max(64).optional() })).min(1),
+  "B1.1": z.array(z.strictObject({ kode, nama: z.string().trim().min(1).max(80), id_scalev: z.string("tulis dalam tanda kutip").max(64).regex(STORE_ID_RE, "ID toko Scalev asli: angka atau store_xxx").optional() })).min(1),
   "B1.2": perToko(rupiah(100_000)),
   "B1.3": z.enum(["omzet_paid", "penjualan_bersih", "gross_profit"], "pilih omzet_paid, penjualan_bersih atau gross_profit"),
   "B1.4": perToko(rupiah()),

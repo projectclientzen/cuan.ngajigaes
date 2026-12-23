@@ -2,6 +2,8 @@
 
 Branch `agen/paket-produksi` dari `f7b2abd`. Tanggal 23 Des 2026. Tidak ada deploy, jaringan ke penyedia asli, atau kunci nyata.
 
+Susulan (sesudah merge `main-g5fjx8` 78f33b5): R2 bukan gerbang produksi (backup terenkripsi lokal dulu, R2 di README bagian 10); `META_PURCHASE_VALUE_VALIDATED=true` di contoh env produksi; `id_scalev` divalidasi dan wajib di live.
+
 Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md).
 
 ## Yang berubah
@@ -11,6 +13,8 @@ Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md
 | Stack produksi terpisah (`ngajigaes-produksi`, `127.0.0.1:3130`, batas CPU/RAM, tanpa seed) | `deploy/docker-compose.production.yml`, `deploy/env.production.example`, `deploy/env.ops.production.example`, `deploy/nginx/host-production.conf.example` |
 | `gen-env-staging.sh production` membuat env produksi dengan rahasia acak | `deploy/scripts/gen-env-staging.sh`, `.gitignore`, `Dockerfile.dockerignore` |
 | Live menolak start tanpa `IDENTITY_KEY` atau dengan nilai contoh; proses web keluar (dulu tetap hidup dan menjawab 500) | `app/src/server/env.ts`, `app/src/instrumentation.ts` |
+| `id_scalev` harus berpola ID toko Scalev; impor live menolak toko tanpanya | `app/scripts/aktivasi/{skema,jalankan}.ts`, `app/src/server/scalev/read-client.ts` |
+| Backup lokal `/backup/salinan` sebagai bawaan; skrip memperingatkan bahwa itu bukan luar VPS | `deploy/env.ops.production.example`, `deploy/scripts/backup-offsite.sh` |
 | Impor satu pemilik dengan login email; live menolak akun `.test`/`.example` | `app/scripts/aktivasi/{skema,rencana,jalankan}.ts`, `eksekusi/keputusan/keputusan.satu-owner.contoh.yaml` |
 
 ## Keputusan agen
@@ -24,17 +28,19 @@ Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md
 | Uji | Hasil |
 |---|---|
 | lint, typecheck | lulus |
-| `npm test` | 876 lulus |
-| `test:integration` | 516 lulus |
+| `npm test` | 877 lulus |
+| `test:integration` | 517 lulus |
 | build | lulus (2 peringatan Turbopack "dynamic filesystem access") |
 | e2e demo | 175 lulus, 7 dilewati |
 | e2e P4 | 13 lulus |
 | `docker compose config` produksi dan produksi + egress | lulus |
+| Latihan backup tujuan lokal di stack produksi uji | terenkripsi, alarm ok, restore `VERIFIKASI LULUS` |
 
 Latihan lokal runbook (Docker, penyimpanan S3 tiruan, data sintetis): stack sehat, hanya app membuka port, tiga worker tanpa jalan keluar, impor satu pemilik, sandi sementara, cookie `__Host-` + `Secure`, kunci age di `/dev/shm`, backup terenkripsi, restore `VERIFIKASI LULUS`, blok SQL bagian 8 (di-rollback), tidak ada rahasia di log atau image.
 
 ## Celah yang belum ditutup
 
+0. Sampai R2 terpasang, VPS hilang = backup hilang (risiko diterima pemilik). Alarm umur backup tidak membedakan salinan lokal dari R2.
 1. **R-01**: aplikasi masih superuser PostgreSQL. `KEAMANAN.md` bagian 6 melarang konektor menyala sebelum ini beres. Perlu tugas tersendiri (peran aplikasi terpisah dari peran migrasi).
 2. Tidak ada rekonsiliasi order Scalev harian otomatis. Webhook yang hilang baru terambil bila backfill diulang manual.
 3. Tidak ada UI atau CLI untuk membuat koneksi live dan akun iklan; runbook memakai SQL.
@@ -46,5 +52,5 @@ Latihan lokal runbook (Docker, penyimpanan S3 tiruan, data sintetis): stack seha
 1. 5 situs produksi lain sehat sebelum dan sesudah tiap reload nginx.
 2. `nginx -t` lulus, header dan cookie lewat domain, `/api/v1/events` 401 cepat, port tertutup dari luar.
 3. Akun pemilik dibuat (butuh email, toko, target B1, produk B3.1 dari pemilik), pemilik ganti sandi dan daftar MFA.
-4. Backup ke R2 asli, restore dari R2 `VERIFIKASI LULUS`, kunci diterima pemilik, lalu `shred -u`.
+4. Backup lokal terenkripsi, restore `VERIFIKASI LULUS`, kunci diterima pemilik, lalu `shred -u`. R2 dan restore dari R2 menyusul (wajib sebelum WhatsApp).
 5. Konektor tetap mati sampai gerbang bagian 9 terisi, termasuk R-01.
