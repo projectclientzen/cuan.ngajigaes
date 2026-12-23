@@ -92,7 +92,7 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
   // ----- koneksi dan sinkron -----
   const conns = await q<{ provider: string; mode: string; status: string; silent_min: string | null }>(
     `select provider, mode, status, (extract(epoch from ($1::timestamptz - max(last_success_at))) / 60)::text as silent_min
-       from connections where enabled group by provider, mode, status order by provider`,
+       from connections c where coalesce(to_jsonb(c)->>'enabled', 'true') = 'true' group by provider, mode, status order by provider`,
     [nowIso],
   );
   for (const k of conns) {
@@ -101,10 +101,11 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
     out.push({ area: k.provider as CheckItem["area"], name: `koneksi.${k.provider}`, level: lvl(bad, k.status === "stale" || k.status === "pending_validation"), detail: `mode ${k.mode}, status ${k.status}, keberhasilan terakhir ${silent === null ? "belum ada" : Math.round(silent) + " mnt lalu"}${k.mode === "simulation" ? " (simulasi, bukan sumber nyata)" : ""}` });
   }
   // Rekonsiliasi harian: order yang baru muncul di sini berarti webhook-nya kemungkinan hilang.
+  // Kolom baru dibaca lewat to_jsonb: pemeriksa ini juga harus jalan saat migrasi masih tertunda.
   const nightly = await q<{ code: string; status: string; selisih: string | null }>(
-    `select distinct on (c.id) lower(s.code) as code, r.status, r.result->>'selisih' as selisih
+    `select distinct on (c.id) lower(s.code) as code, r.status, to_jsonb(r)->'result'->>'selisih' as selisih
        from sync_runs r join connections c on c.id = r.connection_id join stores s on s.id = c.store_id
-      where r.kind = 'nightly' and r.finished_at is not null and c.provider = 'scalev' and c.mode = 'live' and c.enabled
+      where r.kind = 'nightly' and r.finished_at is not null and c.provider = 'scalev' and c.mode = 'live' and coalesce(to_jsonb(c)->>'enabled', 'true') = 'true'
       order by c.id, r.started_at desc`,
   );
   for (const n of nightly) {
