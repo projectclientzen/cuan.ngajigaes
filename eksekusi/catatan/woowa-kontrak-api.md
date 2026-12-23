@@ -82,3 +82,19 @@ Tempel contoh (tanpa kunci) ke `app/fase0-mentah/woowa/` (di-gitignore) dengan n
 4. Konfirmasi layanan yang dipakai (Server/Extension/Android) dan batas kirim paket Eco.
 5. Host `notifapi.com` diizinkan di jaringan VPS.
 6. Respons saat kunci sengaja salah. Bila WooWa menjawab 200 dengan teks galat (bukan 401/403), pemutus kunci tidak bekerja: pesan menjadi `unknown` 3 per 15 menit. Sesuaikan `notifapi.ts` sebelum kirim nyata.
+
+## 7. Pemeriksaan ulang 23 Des 2026
+
+Pemilik mengirim `https://api.woo-wa.com/#endpoint-1-send-message`. Halaman itu hanya penampil yang memuat `./collection.json`, jadi isinya sama dengan koleksi yang dibaca 22 Des. Koleksi diunduh ulang: 43.251 byte, sha256 `040fb5a4e8e7ebfe75ed173babe32e3844f415cfa8b7bacfaa0c250c8d9bcf6b`, 31 endpoint dalam 6 folder (Send WA, Send WA Group, Contact, Schedule, Device, Webhook). Bila nanti koleksi berubah, bandingkan sha256 ini.
+
+Yang menambah atau mengoreksi catatan di atas:
+
+| Hal | Temuan | Akibat |
+|---|---|---|
+| Contoh respons | Koleksi memuat **0 contoh respons** untuk seluruh 31 endpoint | Butir 4.1 tetap terbuka; bukti nyata bagian 6 tetap wajib |
+| Header `x-output: standard_json` di `/webhook` | Di koleksi header ini **dinonaktifkan** (opsional), bukan wajib seperti tertulis di tabel bagian 3 | Saat memasang webhook, coba tanpa header dulu lalu dengan header; catat bentuk respons keduanya |
+| Payload webhook masuk | Contoh penerima PHP membaca `php://input` lalu `json_decode`, jadi isi kiriman berbentuk JSON di body POST. Nama field tetap tidak disebut | Pengurai `parse.ts` sudah menerima JSON; nama field pengirim/teks/ID tetap menunggu contoh nyata (bagian 6 butir 2) |
+| `send_message` vs `async_send_message` | Parameter sama (`phone_no`, `key`, `message`); perbedaan perilaku tidak dijelaskan | Adaptor memakai `async_send_message`. Pastikan saat uji pertama mana yang mengembalikan `msg_id` |
+| `logout`, `generate_qr`, `generate_qr_link`, `get_key` | Ada di folder Device. `logout` memutus perangkat WhatsApp; `get_key` memakai lisensi + email | Adaptor (`app/src/server/woowa/notifapi.ts`) hanya memanggil `check_number`, `async_send_message`, `status_msg_id`, `report_json`, `qr_status`. Jangan pernah menambah `logout`/`generate_qr` ke aplikasi; kunci diambil pemilik dari dashboard |
+
+Catatan keamanan: koleksi publik WooWa memuat header `Authorization: Basic` contoh pada `get_key`. Itu milik WooWa, tidak dipakai aplikasi dan tidak disalin ke repo.
