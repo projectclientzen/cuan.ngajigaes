@@ -20,6 +20,7 @@ describe("rateClass", () => {
     ["POST", "/api/v1/contacts/tags/import", "import"],
     ["POST", "/api/v1/exports", "export"],
     ["POST", "/api/v1/products/export", "export"],
+    ["POST", "/api/v1/auth/password", "mutation"],
     ["POST", "/api/v1/experiments/export", "export"],
     ["GET", "/api/v1/orders?q=nadia", "search"],
     ["GET", "/api/v1/contacts?q=a", "search"],
