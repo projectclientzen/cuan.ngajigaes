@@ -81,4 +81,23 @@ describe("berkas keputusan B1–B5", () => {
     expect(semuaPeran(o)).toEqual(["cs", "keuangan"]);
     expect(galat(ubah("peran: [cs], toko: [toko-contoh]", "peran: [cs], toko: [toko-contoh], peran_toko: { toko-lain: [cs] }"))).toMatch(/peran_toko "toko-lain"/);
   });
+
+  it("satu pemilik: login email, tanpa cadangan dan tanpa orang kedua (keputusan 23 Des)", () => {
+    const satu = berkas("keputusan.satu-owner.contoh.yaml");
+    const p = periksaBerkas(satu);
+    expect(p).toMatchObject({ kosong: [], galat: [] });
+    expect(p.data?.contoh).toBe(true);
+    expect(p.data?.["B2.1"]).toHaveLength(1);
+    // Alamat contoh berdomain cadangan: lupa mengganti = ditolak di live.
+    expect(p.data?.pemilik_utama).toMatch(/\.example$/);
+    // Email hanya sah di kolom login.
+    expect(galat(satu.replace("B3.6: ", "B3.6: orang@contoh.id "))).toMatch(/B3\.6: berisi alamat email/);
+    expect(galat(satu.replace("nama: Pemilik (contoh)", "nama: orang@contoh.id"))).toMatch(/nama: berisi alamat email/);
+  });
+
+  it("lebih dari satu pengguna tetap wajib empat mata dan cadangan", () => {
+    const dua = ubah("peran: [keuangan]", "peran: [marketing]").replace("B2.3: keuangan-contoh", "B2.3: tidak_ada");
+    expect(galat(dua)).toMatch(/empat mata/);
+    expect(galat(dua)).toMatch(/B2\.3:/);
+  });
 });

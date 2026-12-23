@@ -238,7 +238,8 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
   }
 
   // Empat mata rekonsiliasi Meta berlaku per toko: peringatkan toko yang hanya punya satu orang keuangan/pemilik.
-  for (const code of kodeToko) {
+  if (orang.length === 1) catatan.push("B2.2: operator tunggal; rekonsiliasi Meta ditinjau sendiri dengan kode MFA baru dan tercatat di audit.");
+  else for (const code of kodeToko) {
     const peninjau = orang.filter((o) => o.toko.includes(code) && peranDiToko(o, code).some((p) => p === "pemilik" || p === "keuangan"));
     if (peninjau.length < 2) catatan.push(`B2.2: toko ${code} hanya punya ${peninjau.length} pengguna keuangan/pemilik; rekonsiliasi Meta toko itu tidak bisa ditinjau orang kedua.`);
   }

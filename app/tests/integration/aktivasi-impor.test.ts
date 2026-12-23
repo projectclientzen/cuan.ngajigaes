@@ -11,6 +11,7 @@ import { storeRoles } from "../../src/server/auth-grants";
 import { isRestricted, buildStoreGrants } from "../../src/server/auth-grants";
 import { loadAccess } from "../../src/server/auth-session";
 import { verifyPassword } from "../../src/server/db/password";
+import { LIVE_IDENTITY_KEY, LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 import { connect, one, tempDatabase } from "./helpers";
 
 const contoh = readFileSync(resolve(__dirname, "../../../eksekusi/keputusan/keputusan.contoh.yaml"), "utf8");
@@ -18,6 +19,9 @@ const ubah = (s: string, dari: string, ke: string): string => {
   expect(s).toContain(dari);
   return s.replace(dari, ke);
 };
+
+const satuOwner = readFileSync(resolve(__dirname, "../../../eksekusi/keputusan/keputusan.satu-owner.contoh.yaml"), "utf8");
+const modeLive = (env: Record<string, string>) => ({ ...env, APP_MODE: "live", SESSION_SECRET: LIVE_SESSION_SECRET, MFA_ENCRYPTION_KEY: LIVE_MFA_KEY, IDENTITY_KEY: LIVE_IDENTITY_KEY });
 
 const TABEL = ["stores", "users", "access_grants", "products", "product_map", "bundle_lines", "cost_versions", "monthly_plans", "ops_settings", "audit_log", "change_outbox"] as const;
 
@@ -45,7 +49,7 @@ describe("aktivasi:impor", () => {
     for (const APP_MODE of ["demo", undefined]) {
       await expect(impor(contoh, { terapkan: true, env: { ...env, APP_MODE: APP_MODE as string } })).rejects.toThrow(/APP_MODE=demo/);
     }
-    const live = { ...env, APP_MODE: "live", SESSION_SECRET: "Qz7!mN2#vK9@pL4$xR8%tB1^wY6&hD3*jF5(gS0)cA", MFA_ENCRYPTION_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 37 + 11) % 256)).toString("base64"), IDENTITY_KEY: "Hf8#pQ2!mZ6@rL4$vT9%kW1^cY7&nB3*dJ5(sG0)xA" };
+    const live = modeLive(env);
     await expect(impor(contoh, { terapkan: true, env: live })).rejects.toThrow(/contoh: true/);
     expect(Object.values(await jumlah()).every((n) => n === 0)).toBe(true);
   });
@@ -177,5 +181,39 @@ describe("aktivasi:impor", () => {
       execFileSync("npm", ["run", "-s", skrip, "--", "--berkas", "../eksekusi/keputusan/keputusan.contoh.yaml"], { env: { ...process.env, ...env }, encoding: "utf8", cwd: resolve(__dirname, "../..") });
     expect(run("aktivasi:cek")).toMatch(/Lengkap dan sah/);
     expect(run("aktivasi:impor")).toMatch(/DRY-RUN/);
+  });
+});
+
+describe("aktivasi:impor satu pemilik di live", () => {
+  let db: Awaited<ReturnType<typeof tempDatabase>>;
+  let c: Client;
+  let live: Record<string, string>;
+  const asli = satuOwner.replace("contoh: true", "contoh: false").replaceAll("pemilik@ganti.example", "pemilik@usaha-contoh.id");
+
+  beforeAll(async () => {
+    db = await tempDatabase(inject("serverUrl"));
+    await migrate(db.url);
+    c = await connect(db.url);
+    live = modeLive({ DATABASE_URL: db.url });
+  });
+  afterAll(async () => {
+    await c.end();
+    await db.drop();
+  });
+
+  it("menolak login berdomain cadangan (.test, .example) tanpa menulis", async () => {
+    for (const login of ["owner@ngajigaes.test", "pemilik@ganti.example"]) {
+      const berkas = satuOwner.replace("contoh: true", "contoh: false").replaceAll("pemilik@ganti.example", login);
+      await expect(impor(berkas, { terapkan: true, env: live })).rejects.toThrow(/akun uji/);
+    }
+    expect((await one<{ n: number }>(c, "select count(*)::int n from users")).n).toBe(0);
+  });
+
+  it("membuat tepat satu pemilik ber-login email, MFA wajib, tanpa sandi", async () => {
+    const h = await impor(asli, { terapkan: true, env: live });
+    expect(h.catatan.join("\n")).toMatch(/operator tunggal/);
+    expect((await c.query("select login, roles, mfa_required, password_hash from users")).rows).toEqual([
+      { login: "pemilik@usaha-contoh.id", roles: ["owner", "marketing"], mfa_required: true, password_hash: null },
+    ]);
   });
 });

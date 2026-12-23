@@ -1,6 +1,7 @@
 // Inti perintah impor dan atur sandi, dipisah dari CLI agar bisa diuji.
 import { randomInt } from "node:crypto";
 import { audit } from "../../src/server/audit";
+import { RESERVED_LOGIN_RE } from "../../src/server/auth-login";
 import { revokeAllSessions } from "../../src/server/auth-session";
 import { hashPassword, SANDI_MIN } from "../../src/server/db/password";
 import { loadEnv } from "../../src/server/env";
@@ -31,6 +32,8 @@ export async function impor(sumber: string, opsi: { terapkan: boolean; env?: Rec
   }
   if (p.data.contoh && mode === "live") throw new Ditolak("Ditolak: berkas masih bertanda contoh: true (nilai sintetis). Tidak boleh diterapkan di APP_MODE=live.");
   const data = p.data;
+  const uji = mode === "live" ? data["B2.1"].filter((o) => RESERVED_LOGIN_RE.test(o.login)).map((o) => o.login) : [];
+  if (uji.length) throw new Ditolak(`Ditolak: ${uji.join(", ")} adalah akun uji (domain .test/.example). Tidak boleh dibuat di APP_MODE=live.`);
   const hasil = await dalamSatuTransaksi(url, { simpan: opsi.terapkan }, (tx) => prosesKeputusan(tx, data, opsi.terapkan));
   return { ...hasil, mode, database: redactUrl(url) };
 }
