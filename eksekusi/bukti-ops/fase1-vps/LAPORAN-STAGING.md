@@ -14,7 +14,7 @@
 | 5 Periksa proksi | Sebagian (5a/5c/5d menunggu pemilik; 5b lulus) | HSTS ada; batas per akun bekerja; batas per IP **belum diuji** tanpa proksi |
 | 6 Backup | Sebagian (lokal lulus; luar VPS menunggu pemilik) | backup lokal 880K terenkripsi age; butuh bucket + kunci publik age1... |
 | 7 Latihan restore | Lulus | restore 7 dtk (termasuk verifikasi), pembayaran/opt-out/pesan identik, pengiriman tertutup |
-| 8 Uji beban 100k | Gagal (p95 melewati 3 dtk) | ringkasan 10 pengguna p95=4618 ms, campuran p95=3808 ms; DB 100.040 order |
+| 8 Uji beban 100k | Gagal (p95 melewati 3 dtk) | uji jam sepi (00.40 WIB) tuning PG 768MB + batas CPU/RAM via vps-override: ringkasan 10 p95=10217 ms, campuran p95=8026 ms, ringkasan 1 p95=1377 ms; DB 100.040 order |
 
 ## Catatan langkah 5 (proksi)
 

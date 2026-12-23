@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:ops": "vitest run tests/ops",
     "test:e2e": "playwright test",
     "db:up": "bash scripts/db-local.sh up",
     "db:down": "bash scripts/db-local.sh down",

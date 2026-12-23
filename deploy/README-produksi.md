@@ -370,6 +370,8 @@ Yang **tidak** dibatasi: akses kontainer ke layanan di VPS itu sendiri dan situs
 
 ## 9. Gerbang keamanan live (daftar periksa final, KESIAPAN butir 11)
 
+Pemeriksaan rutin: `deploy/scripts/cek-produksi.sh` (health, butir 12 dan 17, umur backup). Tabel di bawah tetap dipakai penuh sebelum menyalakan konektor; skrip tidak menggantikannya.
+
 Jalankan dari `/srv/ngajigaes-produksi/deploy` dengan `DC`, `DCO`, `EG`, `PSQL` (bagian 2 dan 8) dan `PROD_HOST` terisi. Tulis hasil tiap baris di laporan. **Satu baris "Sebelum" gagal = konektor tidak dinyalakan. Satu baris "Sesudah" gagal = mundur (bagian 8) dan lapor.**
 
 ### Sebelum menyalakan
@@ -462,6 +464,27 @@ $DCO up -d backup                                    # penjadwal memuat env baru
 3. Latihan restore dari R2: minta kunci pribadi ke pemilik, taruh di `$K`, jalankan bagian 6 (sekarang mengambil dari R2), harus `VERIFIKASI LULUS`, `shred -u`.
 
 ## Rilis dan mundur versi aplikasi
+
+**Jalur utama** (dari `/srv/ngajigaes-produksi`), lalu kirim blok `RINGKASAN` apa adanya sebagai bukti:
+
+```sh
+deploy/scripts/rilis-produksi.sh <hash rilis yang disetujui>
+deploy/scripts/cek-produksi.sh
+```
+
+Sekali saja sebelum rilis pertama, buat daftar 5 situs tetangga di VPS (satu host per baris, tanpa `https://`; jangan masuk repo): `/etc/ngajigaes/cek5.list`, `chmod 600`.
+
+Checkout yang belum memuat skripnya (rilis pertama yang membawa skrip): jalankan langsung dari hash barunya, agar titik mundur tetap hash lama:
+
+```sh
+cd /srv/ngajigaes-produksi && git fetch && git show <hash>:deploy/scripts/rilis-produksi.sh | NG_REPO=$PWD bash -s -- <hash>
+```
+
+Urutan `rilis-produksi.sh`: tolak bila pohon git kotor, hash tidak ada atau daftar situs hilang; backup manual; tag image `:sebelum`; cek5; checkout; bangun tiga image; `up -d` (berkas egress ikut otomatis bila salah satu `CONNECTORS_ENABLED`, `META_SYNC_ENABLED`, `WOOWA_SEND_ENABLED` bernilai `true`); tunggu health; status migrasi; cek5. Bila build, `up` atau health gagal: kode, tag `:produksi` dan kontainer dikembalikan ke versi sebelumnya dan baris `MUNDUR` tercetak. Keluar 0 hanya bila berhasil dan cek5 sama. `MUNDUR GAGAL` atau situs `BERUBAH` = BERHENTI dan lapor.
+
+`cek-produksi.sh` hanya membaca: hash, flag env, status kontainer, health, butir 12 dan 17 bagian 9, umur backup, jumlah order dan insight 7 hari, sinkron Meta terakhir. Keluar 1 bila ada `GAGAL`.
+
+**Cadangan manual** (bila skrip tidak bisa dipakai):
 
 ```sh
 $DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup
