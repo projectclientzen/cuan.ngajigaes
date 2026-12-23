@@ -31,18 +31,18 @@ Prosedur sama dengan T2 Hermes 5:
    - Gerbang integrasi staging lulus (catat angka; basis repo 492).
 7. 5 situs produksi setelah naik.
 
-## T2 · Siapkan login pemilik (JANGAN atur sandi sendiri)
+## T2 · Login pemilik dengan sandi sementara (tunggu fitur `--sementara`)
 
-Sandi hanya diketik pemilik. Hermes tidak boleh mengetahui atau menyimpan sandi itu.
+Pemilik tidak memakai SSH sendiri, jadi sandi dibuat lewat sandi sementara sekali pakai: berlaku 24 jam, wajib diganti saat masuk pertama, lalu wajib daftar MFA. Fitur ini sedang dibangun (Agen AI, branch `agen/sandi-sementara`).
 
-1. Tentukan login akun pemilik di staging (akun seed berperan owner, mis. `owner@ngajigaes.test`). Pastikan akun itu aktif.
-2. Tulis di "Hasil" SATU baris perintah lengkap yang bisa ditempel pemilik setelah SSH ke VPS, yang menjalankan `npm run aktivasi:atur-sandi -- --login <login owner>` di container worker dengan TTY (mis. `cd <folder deploy> && docker compose <env-file dan -f yang sama dengan stack> run --rm --no-deps worker npm run aktivasi:atur-sandi -- --login <login>`). Uji perintah itu sampai prompt "Sandi baru" muncul, lalu batalkan dengan Ctrl+C tanpa mengetik sandi.
-3. Tulis juga login yang dipakai di halaman `/masuk`.
+1. Bila `origin/main-g5fjx8` belum memuat `aktivasi:atur-sandi -- --sementara` (cek OPERASI.md atau `app/scripts/aktivasi/cli.ts`), LEWATI T2 dan tulis "menunggu fitur sandi sementara". Jangan memakai cara lain untuk mengatur sandi (tidak lewat pipa, `script`, berkas, atau env).
+2. Bila sudah ada dan staging sudah di hash yang memuatnya: tentukan login akun owner staging (mis. `owner@ngajigaes.test`), jalankan `npm run aktivasi:atur-sandi -- --login <login> --sementara` di container worker sesuai OPERASI.md.
+3. Kirim sandi sementara ke pemilik SEKALI lewat chat, bersama login dan alamat `/masuk`. JANGAN tulis sandi itu ke repo, laporan, berkas, atau log. Di "Hasil" tulis hanya: login yang dipakai, jam terbit, dan "sandi sementara sudah dikirim ke pemilik".
 
 ## T3 · Uji beban 100k pada hash baru (HANYA 00.00–05.00 WIB)
 
 1. Ubah job `ad618db8b3f5` agar memakai hash dari T1, bukan `19a1ec1`. Prosedur uji tetap seperti T3 di `hermes-5.md`. Hasil tetap ditulis di `hermes-5.md` bagian T3 dan di-push ke `hermes/kinerja-3`.
-2. Setelah uji, pulihkan DB staging dari cadangan T1 (data seed biasa, bukan 100k), pastikan login pemilik dari T2 masih berlaku. Bila sandi pemilik ikut hilang karena restore, tulis itu di laporan.
+2. Setelah uji, pulihkan DB staging dari cadangan T1 (data seed biasa, bukan 100k). Bila T2 sudah dikerjakan sebelum uji dan restore menghapus sandi pemilik, terbitkan ulang sandi sementara setelah restore dan kirim lagi ke pemilik.
 
 ## T4 · Bentuk `action_values` Meta (baca saja, DB terpisah)
 
