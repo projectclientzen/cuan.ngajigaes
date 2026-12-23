@@ -72,3 +72,9 @@
 }
 @media(max-width:400px){.mbrand img{height:17px;width:auto}.icon{width:40px}}
 @media(max-width:355px){.main{padding-left:10px;padding-right:10px}.demo{font-size:9.5px}.header{padding:0 8px;gap:3px}}
+
+.alarm{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-radius:10px;padding:13px 15px;margin:0 0 20px;font-size:13px;line-height:1.58;background:#a82a1f;color:#fff;overflow-wrap:anywhere}
+.alarm span{flex:1;min-width:200px}
+.alarm a{display:inline-flex;align-items:center;gap:6px;margin-left:auto;min-height:24px;white-space:nowrap;font-weight:650;color:#fff;text-decoration:underline;position:relative}
+.alarm a:focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(max-width:767px){.alarm a::after{content:"";position:absolute;inset:-12px -6px}}

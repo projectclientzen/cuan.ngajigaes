@@ -5,5 +5,6 @@ import { buildAlertsView } from "@/server/alerts/service";
 export async function GET(req?: Request) {
   const a = await requirePermission("settings.read", req);
   if (!a.ok) return a.response;
-  return json(await buildAlertsView(a.ctx));
+  const peek = !!req && new URL(req.url).searchParams.has("peek");
+  return json(await buildAlertsView(a.ctx, { peek }));
 }
