@@ -25,4 +25,46 @@ Sumber: katalog OpenAPI Scalev v3 (sha256 167bb06a…) dan dokumen `dev.scalev.c
 
 ## Hasil
 
-(diisi Hermes)
+Hash uji: `15b734fe52c378b0bc6f977ea29631ac5b5aa8e4` (origin/main-g5fjx8 terbaru, memuat `d81f8c1`). Semua pemanggilan **GET saja**, tidak ada perubahan pixel/halaman/order.
+
+### Langkah 1 — Pixel
+
+- Jumlah pixel: **4**.
+- `is_conversion_api` aktif: **4 dari 4 (100%)**.
+- `test_event_code` terisi: **0 dari 4 (0%)** — tidak ada pixel dalam mode Test Events, jadi event masuk data iklan (bukan Test).
+
+### Langkah 2 — Halaman checkout
+
+- Total halaman toko: **22**, dipublikasikan: **20**.
+- Halaman dengan `Purchase` di `onsubmit_fb_events`: **0 dari 20 (0%)**.
+- Halaman dengan `onload_fb_events` terisi: **19 dari 20 (95%)**.
+- Halaman dengan `after_submit_event` terisi (semua `success_page`): **20 dari 20 (100%)**.
+- Halaman dengan `tracking_config`: **20 dari 20 (100%)**.
+- Nama event standar yang terlihat di konfigurasi halaman: `AddPaymentInfo`, `InitiateCheckout`, `PageView`, `ViewContent`. **Tidak ada `Purchase` di event formulir.**
+
+### Langkah 3 — Order 30 hari (uji empiris)
+
+- Total order diambil: **6.389**.
+- Order lunas (`paid` + `settled`) = 4.713:
+  - `is_purchase_fb = true`: **4.709 (99,9%)**
+  - `is_purchase_fb = false`: **4 (0,1%)**
+- Order **belum lunas** (`unpaid`) = 1.676:
+  - `is_purchase_fb = true`: **27 (1,6%)**
+  - `is_purchase_fb = false`: **1.649 (98,4%)**
+- `gross_revenue` order belum lunas yang `is_purchase_fb = true`: **2.632.931** (≈2,63 juta).
+
+### Langkah 4 — Kesimpulan
+
+**Kesimpulan (a): Purchase dikirim saat lunas.**
+
+- Konfigurasi halaman mengirim `InitiateCheckout` saat order dibuat, **bukan** `Purchase`. Tidak ada `Purchase` di `onsubmit_fb_events` mana pun.
+- Sejalan dengan itu: 99,9% order **lunas** ditandai `is_purchase_fb = true`, sementara hanya 1,6% order **belum lunas** yang ditandai true. Artinya tanda `Purchase` menyala sesudah pembayaran, bukan saat pembuatan order.
+- Purchase value Meta karenanya **bisa dipakai apa adanya** (hampir semua true terjadi pada order lunas).
+
+Catatan kehati-hatian (untuk pemilik, bukan butuh tindakan sekarang):
+- Ada 27 order belum lunas (1,6%) yang tetap `is_purchase_fb = true` (Rp 2,63 juta gross). Kemungkinan order yang lunas lalu berubah status (refund/batal) sehingga tandanya tidak ditarik. Arti persis `is_purchase_fb` belum dijelaskan di dokumen Scalev; angka ini kecil tapi layak dikonfirmasi bila selisih uang-masuk vs purchase value jadi pertanyaan.
+- Jumlah pixel (4), ID pixel, conversion token, nama/slug halaman, nama halaman, dan data pelanggan **tidak ditulis** di laporan ini (aturan).
+
+### Batas terpenuhi
+
+- Tidak ada POST/PATCH/DELETE. Tidak ada perubahan setelan.
