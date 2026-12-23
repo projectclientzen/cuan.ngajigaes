@@ -125,6 +125,15 @@ Dikerjakan 23 Des 2026 di VPS. Hash checkout: `a8a95b49fdf46202cc03e68d58e83d0f5
 - `cek5` terakhir: 307/307/200/307/307.
 - Flag produksi dikonfirmasi: `APP_MODE=live`, `CONNECTORS_ENABLED=false`, `META_SYNC_ENABLED=false`, `WOOWA_SEND_ENABLED=false`.
 
+### Susulan (24 Des 2026) · halaman 500 mode live beres
+
+- Produksi dinaikkan dari `a8a95b4` ke rilis `0b21220` (memuat perbaikan halaman 500 di mode live + data asli terbaca, termasuk migrasi `1160_peran_aplikasi.sql` dan `1170_koneksi_ui.sql`).
+- Backup manual sebelum naik versi: `backup-offsite` selesai 26 dtk, terverifikasi di R2. Titik mundur: image `ngajigaes-{web,worker,ops}:sebelum` + `env.production` diarsipkan (0600, di luar repo).
+- Build `nice -n 10` untuk web/worker/ops: exit 0 ketiganya. `up -d` sukses, `migrate` Exited (0), health `ok` (`latest_applied=1170`, `pending=0`).
+- **Butir 17 kini LULUS** (dulu `t`, sekarang `f`): `ngajigaes_app|f`, `ngajigaes_worker|f`; koneksi aktif hanya dari dua peran itu. Ini menutup R-01 yang tertulis di "Yang dilewati".
+- `cek5` sebelum dan sesudah: 307/307/200/307/307.
+- Catatan: butir yang sama dibahas lebih rinci di laporan Hermes 10 (branch `hermes/konektor-1`).
+
 ### Yang dilewati
 - Konektor (Scalev, Meta, WooWa), rahasia webhook, backfill → Hermes 10. Menunggu R-01 (aplikasi bukan superuser PostgreSQL) dan tinjauan keamanan akhir live.
 - Gerbang keamanan live bagian 9: butir R-01 masih `t` di produksi; uji penetrasi eksternal belum pernah. Tidak dijalankan di sini.
