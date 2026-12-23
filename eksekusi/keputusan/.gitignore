@@ -2,4 +2,5 @@
 *
 !.gitignore
 !keputusan.contoh.yaml
+!keputusan.satu-owner.contoh.yaml
 !keputusan.kosong.yaml

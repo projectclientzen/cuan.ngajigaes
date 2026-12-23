@@ -14,12 +14,12 @@ import { isDisconnected, isNotRegistered, maskShape, parseInbound, parseReport, 
 import { RecordingTransport } from "@/server/woowa/recording";
 import { periksa } from "../../scripts/woowa-cek-kontrak";
 import { crossOriginReason } from "@/server/security-headers";
-import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
+import { LIVE_IDENTITY_KEY, LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 afterEach(() => vi.restoreAllMocks());
 
 const KEY = { WOOWA_API_KEY: "kunci-uji-bukan-asli-123" };
-const live = { SESSION_SECRET: LIVE_SESSION_SECRET, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY };
+const live = { SESSION_SECRET: LIVE_SESSION_SECRET, APP_MODE: "live", DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY, IDENTITY_KEY: LIVE_IDENTITY_KEY };
 const unlocked = { ...live, WOOWA_SEND_ENABLED: "true", CONNECTORS_ENABLED: "true" };
 
 describe("pemilihan transport nyata", () => {
