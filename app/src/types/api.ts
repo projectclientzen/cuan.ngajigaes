@@ -306,6 +306,8 @@ export interface ReconRowDto {
   evidence_ref: string | null;
   review_note: string | null;
   created_by_me: boolean;
+  self_review_allowed?: boolean;
+  self_reviewed?: boolean;
   /** false bila baris ad_insights berubah sejak perbandingan dibuat: tinjauan "cocok" ditolak, buat ulang. */
   current: boolean;
 }
@@ -336,6 +338,8 @@ export interface ReconListResponse extends Envelope {
   summary: ReconSummary;
   can_create: boolean;
   can_review: boolean;
+  /** Pengguna sesi satu-satunya peninjau aktif: boleh meninjau sendiri dengan kode MFA (test/live). */
+  sole_reviewer?: boolean;
 }
 
 export interface ReconCreateRequest {
@@ -353,6 +357,8 @@ export interface ReconReviewRequest {
   decision: "matched" | "mismatch";
   evidence_ref: string;
   note?: string;
+  /** Wajib saat pembuat menyatakan cocok sendiri (operator tunggal). */
+  mfa_code?: string;
 }
 
 /** Pemisahan atribusi order lunas pada rentang (PRD 16, FE07). Setiap order lunas masuk tepat satu kelas utama. */

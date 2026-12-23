@@ -21,6 +21,7 @@ const reviewSchema = z.object({
   decision: z.enum(["matched", "mismatch"]),
   evidence_ref: z.string().trim().min(3).max(200),
   note: z.string().trim().max(300).optional(),
+  mfa_code: z.string().trim().min(6).max(32).optional(),
 });
 
 export async function listReconciliations(ctx: AuthContext): Promise<Response> {
@@ -34,6 +35,7 @@ export async function listReconciliations(ctx: AuthContext): Promise<Response> {
     summary: list.summary,
     can_create: ctxCan(ctx, "ads.reconcile"),
     can_review: ctxCan(ctx, "ads.reconcile.review"),
+    sole_reviewer: list.sole_reviewer ?? false,
   };
   return json(body);
 }
