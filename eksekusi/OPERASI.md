@@ -224,6 +224,25 @@ Hasil latihan lokal (16–18 Des 2026, satu mesin, tanpa jaringan): DB uji 28 mi
 - **Kode pemulihan MFA**: simpan di luar HP authenticator (pengelola kata sandi di komputer, atau kertas di tempat terkunci). HP hilang tanpa kode itu berarti harus lewat shell server.
 - **Dugaan kebocoran data atau pesan ganda/setelah opt-out**: tutup pengiriman, hentikan worker WooWa, simpan log, catat di `audit_log`, hubungi pemilik. PRD 19: kejadian itu menghentikan alur terkait dan memicu investigasi.
 
+### Sandi sementara (dijalankan Hermes)
+
+Pemilik tidak memakai SSH, dan sandi pilihan pemilik tidak boleh lewat chat. Untuk login pertama atau lupa sandi, Hermes menerbitkan sandi sementara. Perlu migrasi `1140` sudah terpasang.
+
+1. Hermes menjalankan (tanpa terminal interaktif):
+   `npm run aktivasi:atur-sandi -- --login <login> --sementara`
+   Compose: `$DC run --rm --no-deps -T worker npm run aktivasi:atur-sandi -- --login <login> --sementara`
+2. Sandi tercetak sekali di keluaran perintah. Hermes mengirimnya ke pemilik **satu kali** lewat chat, tanpa menyalinnya ke laporan, berkas, log atau Git.
+3. Pemilik **segera** masuk (berlaku 24 jam, hanya satu kali masuk), lalu mengganti sandi di layar yang muncul (minimal 12 karakter). Sebelum diganti, semua halaman dan API lain tertutup.
+4. Akun yang belum punya MFA diarahkan mendaftar authenticator sesudah ganti sandi. Simpan kode cadangan. Akun yang sudah punya MFA diminta kode saat masuk dan sekali lagi saat ganti sandi (kode berikutnya, bukan kode yang sama).
+
+Bila layar berkata:
+- "sudah pernah dipakai": bila pemilik sendiri (tab tertutup atau sesi menganggur 1 jam), jalankan ulang langkah 1. Bila **bukan** pemilik, anggap bocor: jalankan ulang langkah 1, lalu periksa audit `auth.login`, `auth.password_changed` dan `mfa.enroll_confirm` untuk akun itu.
+- "kedaluwarsa": jalankan ulang langkah 1.
+- "Login atau sandi salah" padahal sandi baru diterbitkan: bila orang lain sudah mengganti sandinya, langkah 1 mengambil alih lagi. Bila ia juga mendaftarkan MFA, reset MFA darurat (di atas) wajib sebelum pemilik bisa masuk.
+- "Terlalu banyak percobaan": tunggu (paling lama 15 menit).
+
+Menjalankan `--sementara` mencabut semua sesi pengguna itu dan mencatat audit `auth.temp_password_issued` tanpa sandi. Ditolak di `APP_MODE=demo`. Ganti sandi biasa: menu profil atau Pengaturan > Akun > Ganti sandi.
+
 ## 10. Yang belum ada atau belum diuji
 
 - Belum ada VPS, domain, sertifikat nyata atau penyimpanan penyedia nyata. Paket pasang (`deploy/`: Dockerfile, compose, nginx, Caddy, systemd, skrip backup/restore) sudah dilatih secara lokal di Docker (19 Des 2026, bukti di [bukti-ops/fase1-latihan](bukti-ops/fase1-latihan/README.md)): proksi dengan TLS self-signed, jadwal backup ke penyimpanan tiruan di luar VPS, restore darinya, uji beban 100.000 order dalam kontainer (p95 ringkasan 10 pengguna 2276 ms, nol galat; CPU database hampir 4 vCPU).

@@ -178,6 +178,14 @@ Diperiksa dan dinilai cukup:
 - **Deploy:** egress opt-in, DB tanpa port terbit, worker bawaan hanya di jaringan internal (`deploy-compose.test.ts`; `docker` tidak dijalankan).
 - **Rute baru:** `pixel-audit`, `ads/outside` dan `health` tercantum di ATURAN `otorisasi-rute.test.ts`; mutasi baru lewat batas laju.
 
+## 3i. Sandi sementara lewat chat Hermes (`agen/sandi-sementara`)
+
+| ID | Risiko | Tingkat | Penanganan |
+|---|---|---|---|
+| R-47 | Sandi sementara lewat chat Hermes (dan bisa tertinggal di riwayat chat atau log agen). Siapa pun yang membacanya sebelum pemilik bisa masuk. | Sedang | **Dikurangi**: hanya satu kali masuk (login kedua ditolak "sudah dipakai", jadi pemakaian oleh orang lain ketahuan), kedaluwarsa 24 jam (sesi yang belum mengganti ikut berakhir), sesi hanya bisa ganti sandi, MFA dan keluar, sesi lama dicabut, audit tanpa sandi. Akun yang sudah ber-MFA tetap butuh kode authenticator. Bukti: `sandi-sementara.test.ts`, `otorisasi-rute.test.ts`, `p4-sandi-sementara.spec.ts`. |
+
+**Sisa risiko R-47:** akun yang **belum** ber-MFA (login pertama) bisa diambil alih penuh oleh pembaca sandi yang lebih cepat, termasuk mendaftarkan authenticator miliknya; memulihkannya butuh `--sementara` lagi ditambah `ops:mfa-reset` di terminal. Karena itu pemilik menunggu di depan layar saat sandi dikirim, langsung mengganti dan mendaftarkan MFA, lalu menghapus pesan chat. Hermes punya akses shell dan database, jadi ia bagian dari lingkup tepercaya; mekanisme ini tidak melindungi dari Hermes yang disalahgunakan.
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [ ] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE`.
