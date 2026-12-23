@@ -8,9 +8,10 @@
 #
 # Jaringan:
 #   edge    proksi <-> web. Satu-satunya yang menerbitkan port ke host (80, 443).
-#   backend INTERNAL (tanpa jalur keluar): db, web, worker. PostgreSQL (5432) dan web (3100) tidak diterbitkan ke host.
-#   egress  jalur keluar. Hanya `backup` (ke penyimpanan luar VPS). Worker TIDAK ada di sini selama konektor mati;
-#           tambahkan `egress` ke worker hanya pada fase yang menyalakan konektor (RENCANA-AKTIVASI Fase 2) setelah izin pemilik.
+#   backend INTERNAL (tanpa jalur keluar): db, web, worker, migrate. PostgreSQL (5432) dan web (3100) tidak diterbitkan ke host.
+#   egress  jalur keluar. Hanya `backup` (ke penyimpanan luar VPS). Worker TIDAK ada di sini selama konektor mati (lapis kedua
+#           di samping flag env). Fase yang menyalakan konektor (RENCANA-AKTIVASI Fase 2), setelah izin pemilik, menambah
+#           `-f docker-compose.egress.yml`; lihat README.md "Jalur keluar worker".
 
 name: ngajigaes-staging
 
