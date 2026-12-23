@@ -147,7 +147,7 @@ Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `E
 | Area | Yang diperiksa | Alarm bila (bawaan, dapat diubah lewat `OPS_*`) |
 |---|---|---|
 | Umum | `schema_migrations` terhadap `db/migrations` | ada migrasi tertunda; peringatan bila berkas tidak terbaca |
-| Scalev | `jobs` inbox/outbox/reconcile, `event_inbox` scalev, koneksi | pekerjaan siap tertua > 10 mnt, `running` macet > 15 mnt, ada `dead`, event belum diterapkan > 5 mnt atau `failed`; koneksi live tanpa keberhasilan > 24 jam |
+| Scalev | `jobs` inbox/outbox/reconcile, `event_inbox` scalev, koneksi | pekerjaan siap tertua > 10 mnt, `running` macet > 15 mnt (antrean `reconcile`: keduanya 6 jam), ada `dead`, event belum diterapkan > 5 mnt atau `failed`; koneksi live tanpa keberhasilan > 26 jam; rekonsiliasi harian gagal atau menemukan selisih (bagian 15) |
 | Meta | `ad_accounts`, `sync_runs`, koneksi | laporan lengkap terakhir > 60 mnt (PRD 18), `access_error`, percobaan `failed`; peringatan bila parsial |
 | CRM | `flow_tokens` | timer lewat jatuh tempo > 10 mnt, token `failed`; peringatan bila ada `held` |
 | WooWa | `messages` `sending`/`unknown`/`queued`, `woowa_sender` | `sending` atau `unknown` > 30 mnt; peringatan bila henti darurat aktif atau ada `unknown` |
@@ -360,7 +360,7 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 
 **Status data.** Sinkron Meta tertunda: gross profit dan ROAS memakai nilai terakhir dan berlabel Sementara. Meta belum pernah tersinkron: kosong ("Belum tersedia"), bukan Rp0. Sebagian hari tanpa data belanja: gross profit hari itu lebih besar dari sebenarnya dan berlabel Sementara.
 
-**Fee Scalev.** Dibaca dari `payment_fee` dan `scalev_fee` pada payload webhook atau detail order, dibulatkan ke rupiah. Kosong berarti tertunda, bukan nol; rekonsiliasi mengambil ulang order lunas yang feenya masih kosong pada jendela waktunya. Order lama di luar jendela perlu backfill. Jangan catat fee yang sama lagi di tab Biaya (terhitung dua kali). Refund tidak mengembalikan fee. `net_payment_revenue` belum dipakai.
+**Fee Scalev.** Dibaca dari `payment_fee` dan `scalev_fee` pada payload webhook atau detail order, dibulatkan ke rupiah. Kosong berarti tertunda, bukan nol; rekonsiliasi harian memeriksa ulang order lunas yang feenya masih kosong, juga yang di luar jendela (200 terbaru per malam, bagian 15). Sisanya perlu tarik ulang. Jangan catat fee yang sama lagi di tab Biaya (terhitung dua kali). Refund tidak mengembalikan fee. `net_payment_revenue` belum dipakai.
 
 **Target.** Dasar "Gross profit" dipilih di halaman Target (atau `B1.3: gross_profit` pada berkas keputusan). Realisasinya hanya terlihat peran dengan `finance.read`.
 
@@ -389,3 +389,35 @@ Cara membaca lapis 3:
 - Demo dan test memakai fixture sintetis (`app/src/demo/pixel-orders.ts`), tanpa panggilan ke Scalev.
 
 **Status data lapis 2 dan 3.** Kolom `ad_insights.purchases` dan `purchase_value` kosong berarti belum diketahui, bukan nol. Klien Meta live meminta `actions` dan `action_values`. Aturan ambil per baris: `offsite_conversion.fb_pixel_purchase` bila ada, kalau tidak `purchase`; satu jenis saja, tidak pernah dijumlahkan. Tidak ada jenis pembelian = 0 (Meta menghilangkan aksi yang nol). Bentuk yang tidak dikenali atau jumlah tanpa nilai = kosong. Selama `META_PURCHASE_VALUE_VALIDATED` mati (bawaan), live menandai "belum tervalidasi di akun asli" di Performa iklan, Di luar iklan dan ekspornya. Nyalakan hanya setelah angkanya cocok dengan Ads Manager. Hari lama terisi setelah backfill atau cek ulang malam. Impor CSV cadangan tidak membawa nilai pembelian.
+
+## 15. Koneksi Scalev dan Meta dari Pengaturan, rekonsiliasi harian (teruji lokal dengan sumber tiruan; belum dengan akun nyata)
+
+Pemilik mengatur koneksi di **Pengaturan**, tanpa terminal dan tanpa SQL. Bagian ini menggantikan langkah SQL manual di `deploy/README-produksi.md` bagian 8a (koneksi dan backfill) dan 8b langkah 3, serta catatan di sana bahwa rekonsiliasi harian belum ada. Aplikasi hanya menyimpan **nama** variabel rahasia. Nilainya ditaruh Hermes di berkas env server, lalu kontainer `web` dan `worker` dibuat ulang (env baru tidak terbaca tanpa itu).
+
+### Urutan menyambungkan Scalev (live)
+
+1. Di Scalev, simpan (Save) webhook dengan URL `https://<domain>/api/webhooks/orderscalev`. Scalev hanya menerima satu URL per akun.
+2. Hermes menaruh di berkas env server: `SCALEV_WEBHOOK_SIGNING_SECRET` (rahasia tanda tangan webhook dari Scalev), `SCALEV_API_KEY` (kunci baca order) dan `CONNECTORS_ENABLED=true`, lalu membuat ulang `web` dan `worker`. Worker butuh jalur keluar (`$EG up -d`, lihat `deploy/README-produksi.md` bagian 8). `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi.
+3. Pemilik membuka Pengaturan, panel **Koneksi Scalev** (toko yang aktif): isi ID toko Scalev, `env:SCALEV_WEBHOOK_SIGNING_SECRET`, `env:SCALEV_API_KEY`, centang aktif, simpan (diminta kode authenticator). Kedua baris "di server" harus berstatus **Ada**.
+4. Panel **Tarik ulang order Scalev**: biarkan rentang 90 hari terakhir, tekan **Tarik ulang**. Status berubah jadi "Selesai" dengan hitungan baru/berubah/sama/gagal (tekan "Muat ulang status"). Tarik ulang tidak pernah membuat pesan WhatsApp pascapembelian.
+5. Buat satu order tes, bayar, lalu pastikan order muncul di aplikasi dan jumlahnya sama dengan Scalev.
+
+Nama referensi harus `env:SCALEV_...`. Nilai rahasia dan variabel lain ditolak.
+
+**Lebih dari satu toko.** Hanya satu koneksi live yang boleh menerima webhook. Toko lain disimpan dengan referensi webhook kosong: order-nya masuk lewat tarik ulang dan rekonsiliasi harian saja (tertunda sampai sehari). ID toko Scalev tidak boleh dipakai dua toko. Ganti toko aktif lewat menu profil.
+
+**Mematikan koneksi.** Hilangkan centang "aktif": webhook dijawab 503 (Scalev mengulang), rekonsiliasi, katalog dan audit pixel melewatinya.
+
+### Rekonsiliasi harian
+
+- Worker menjadwalkannya pukul 02.30 WIB untuk tiap koneksi Scalev live yang aktif (hanya bila `CONNECTORS_ENABLED=true`). Jendela: 3 hari ke belakang menurut waktu order terakhir diubah, ditambah order lunas yang fee-nya masih kosong.
+- Order dihitung sekali saat pertama lunas; refund mengikuti waktu konfirmasi. Menjalankannya berulang aman.
+- **Selisih** = order baru atau berubah (selain pengisian fee). Selisih lebih dari 0 memunculkan alarm kritis "Rekonsiliasi order harian": kemungkinan ada webhook yang tidak sampai. Periksa log webhook di Scalev. Alarm pulih bila run malam berikutnya bersih.
+- Malam pertama setelah tersambung bisa berselisih karena order sebelum webhook dipasang. Tarik ulang lebih dulu.
+- Daftar order Scalev tidak bisa disaring di server Scalev, jadi tiap run membaca semua halaman daftar. Lama run tumbuh bersama jumlah order (perlu diukur di akun nyata). Karena itu ambang "macet" dan "tertunda" antrean `reconcile` 6 jam.
+
+### Akun iklan Meta
+
+1. Hermes menaruh `META_ACCESS_TOKEN`, `META_GRAPH_VERSION` (mis. `v<mayor>.<minor>` yang sudah divalidasi), `META_AD_ACCOUNT_IDS` (angka tanpa `act_`, dipisah koma) dan `META_SYNC_ENABLED=true`, lalu membuat ulang `web` dan `worker`.
+2. Pemilik membuka panel **Akun iklan Meta**, isi `act_<angka>`, simpan. Akun terhubung ke toko yang sedang aktif, status "Menunggu validasi" sampai sinkron pertama berhasil. Akun yang belum ada di `META_AD_ACCOUNT_IDS` ditandai dan tidak akan disinkronkan.
+3. Menyimpan ulang atau mengaktifkan akun menghapus status "Akses gagal" sehingga sinkron mencobanya lagi.

@@ -29,7 +29,13 @@ export interface CheckThresholds {
   expectedWorkers: readonly ("worker" | "crm" | "woowa")[];
 }
 
-export const DEFAULT_THRESHOLDS: CheckThresholds = { jobLagMin: 10, inboxLagMin: 5, stuckMin: 15, metaStaleMin: 60, sourceSilentMin: 24 * 60, messageStuckMin: 30, crmOverdueMin: 10, heartbeatStaleMin: 3, expectedWorkers: [] };
+export const DEFAULT_THRESHOLDS: CheckThresholds = { jobLagMin: 10, inboxLagMin: 5, stuckMin: 15, metaStaleMin: 60, sourceSilentMin: 26 * 60, messageStuckMin: 30, crmOverdueMin: 10, heartbeatStaleMin: 3, expectedWorkers: [] };
+
+/**
+ * Antrean reconcile berisi pekerjaan latar yang bisa lama (tarik ulang 90 hari membaca semua halaman Scalev), dan yang
+ * lain antre di belakangnya. Ambang macet dan tertundanya 6 jam; gagal dan mati tetap langsung dilaporkan.
+ */
+const RECONCILE_SLACK_MIN = 6 * 60;
 
 export interface CheckItem {
   area: "scalev" | "meta" | "crm" | "woowa" | "umum";
@@ -60,16 +66,17 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
     `select queue,
             count(*) filter (where state = 'queued' and run_at <= $1::timestamptz)::text as ready,
             (extract(epoch from ($1::timestamptz - min(run_at) filter (where state = 'queued' and run_at <= $1::timestamptz))) / 60)::text as oldest_min,
-            count(*) filter (where state = 'running' and locked_at < $1::timestamptz - make_interval(mins => $2))::text as running_stuck,
+            count(*) filter (where state = 'running' and locked_at < $1::timestamptz - make_interval(mins => case when queue = 'reconcile' then $3::int else $2::int end))::text as running_stuck,
             count(*) filter (where state = 'dead')::text as dead,
             count(*) filter (where state = 'failed')::text as failed
        from jobs group by queue order by queue`,
-    [nowIso, t.stuckMin],
+    [nowIso, t.stuckMin, Math.max(t.stuckMin, RECONCILE_SLACK_MIN)],
   );
   if (jobs.length === 0) out.push({ area: "umum", name: "antrean jobs", level: "ok", detail: "tidak ada pekerjaan" });
   for (const j of jobs) {
     const lag = j.oldest_min === null ? 0 : Number(j.oldest_min);
-    out.push({ area: "scalev", name: `jobs.${j.queue}`, level: lvl(lag > t.jobLagMin || Number(j.running_stuck) > 0 || Number(j.dead) > 0, Number(j.failed) > 0), detail: `siap ${j.ready}, tertua ${Math.round(lag)} mnt, macet ${j.running_stuck}, gagal ${j.failed}, mati ${j.dead}` });
+    const maxLag = j.queue === "reconcile" ? Math.max(t.jobLagMin, RECONCILE_SLACK_MIN) : t.jobLagMin;
+    out.push({ area: "scalev", name: `jobs.${j.queue}`, level: lvl(lag > maxLag || Number(j.running_stuck) > 0 || Number(j.dead) > 0, Number(j.failed) > 0), detail: `siap ${j.ready}, tertua ${Math.round(lag)} mnt, macet ${j.running_stuck}, gagal ${j.failed}, mati ${j.dead}` });
   }
 
   // ----- inbox webhook (Scalev, WooWa) -----
@@ -92,13 +99,25 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
   // ----- koneksi dan sinkron -----
   const conns = await q<{ provider: string; mode: string; status: string; silent_min: string | null }>(
     `select provider, mode, status, (extract(epoch from ($1::timestamptz - max(last_success_at))) / 60)::text as silent_min
-       from connections group by provider, mode, status order by provider`,
+       from connections c where coalesce(to_jsonb(c)->>'enabled', 'true') = 'true' group by provider, mode, status order by provider`,
     [nowIso],
   );
   for (const k of conns) {
     const silent = k.silent_min === null ? null : Number(k.silent_min);
     const bad = k.status === "error" || (k.mode === "live" && (silent === null || silent > t.sourceSilentMin));
     out.push({ area: k.provider as CheckItem["area"], name: `koneksi.${k.provider}`, level: lvl(bad, k.status === "stale" || k.status === "pending_validation"), detail: `mode ${k.mode}, status ${k.status}, keberhasilan terakhir ${silent === null ? "belum ada" : Math.round(silent) + " mnt lalu"}${k.mode === "simulation" ? " (simulasi, bukan sumber nyata)" : ""}` });
+  }
+  // Rekonsiliasi harian: order yang baru muncul di sini berarti webhook-nya kemungkinan hilang.
+  // Kolom baru dibaca lewat to_jsonb: pemeriksa ini juga harus jalan saat migrasi masih tertunda.
+  const nightly = await q<{ code: string; status: string; selisih: string | null }>(
+    `select distinct on (c.id) lower(s.code) as code, r.status, to_jsonb(r)->'result'->>'selisih' as selisih
+       from sync_runs r join connections c on c.id = r.connection_id join stores s on s.id = c.store_id
+      where r.kind = 'nightly' and r.finished_at is not null and c.provider = 'scalev' and c.mode = 'live' and coalesce(to_jsonb(c)->>'enabled', 'true') = 'true'
+      order by c.id, r.started_at desc`,
+  );
+  for (const n of nightly) {
+    const selisih = Number(n.selisih ?? 0);
+    out.push({ area: "scalev", name: `rekonsiliasi.${n.code}`, level: lvl(n.status === "failed" || selisih > 0, n.status === "partial"), detail: `run harian terakhir ${n.status}, selisih ${selisih} order${selisih > 0 ? " (webhook mungkin hilang; periksa Scalev)" : ""}` });
   }
   const meta = await q<{ account_ext: string; status: string; stale_min: string | null; last_attempt_status: string | null; last_period_status: string | null }>(
     `select account_ext, status, (extract(epoch from ($1::timestamptz - last_complete_at)) / 60)::text as stale_min, last_attempt_status, last_period_status from ad_accounts where enabled`,

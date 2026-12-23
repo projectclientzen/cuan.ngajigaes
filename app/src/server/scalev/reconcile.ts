@@ -27,6 +27,15 @@ export interface ReconcileOptions {
   postpurchaseMaxAgeHours?: number;
 }
 
+export interface ReconcileCounts {
+  baru: number;
+  berubah: number;
+  sama: number;
+  /** Order baru atau berubah selain pengisian fee: seharusnya sudah datang lewat webhook. */
+  selisih: number;
+  gagal: number;
+}
+
 export interface ReconcileResult {
   syncRunId: string;
   status: "succeeded" | "partial" | "failed";
@@ -37,6 +46,8 @@ export interface ReconcileResult {
   /** Order yang benar-benar berubah (dibuat atau diperbarui). */
   changed: number;
   created: number;
+  /** Hitungan per order untuk laporan dan alarm; juga disimpan di sync_runs.result. */
+  result: ReconcileCounts;
   errors: { order?: string; message: string }[];
   watermark: Date | null;
   cursor: string | null;
@@ -74,9 +85,12 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   );
   const out: ReconcileResult = {
     syncRunId: run!.id, status: "succeeded", pages: 0, examined: 0, fetched: 0, changed: 0, created: 0, errors: [], watermark: null, cursor: opts.cursor ?? null,
+    result: { baru: 0, berubah: 0, sama: 0, selisih: 0, gagal: 0 },
   };
+  const seen = new Set<string>();
 
   const applyOne = async (externalId: string, hint: Date | null): Promise<void> => {
+    seen.add(externalId);
     let snap: OrderSnapshot | null;
     try {
       snap = await client.getOrder(externalId);
@@ -99,7 +113,11 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
         now, postpurchaseMaxAgeHours: opts.postpurchaseMaxAgeHours,
       }), pool);
       if (r.changed) out.changed++;
-      if (r.created) out.created++;
+      if (r.created) {
+        out.created++;
+        out.result.baru++;
+      } else if (r.changed) out.result.berubah++;
+      if (r.created || (r.changed && !r.feeOnly)) out.result.selisih++;
     } catch (e) {
       out.errors.push({ order: externalId, message: safeErrorMessage(e) });
     }
@@ -124,6 +142,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
         const cur = existing.get(it.externalId);
         const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing;
         if (need) await applyOne(it.externalId, it.updatedAt);
+        else seen.add(it.externalId);
       }
       cursor = res.nextCursor;
       out.cursor = cursor;
@@ -135,17 +154,29 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
     const missing = await rows<{ external_id: string }>(
       pool, "select external_id from orders where store_id = $1 and paid_at_missing order by external_id limit 200", [conn.store_id]);
     for (const m of missing) await applyOne(m.external_id, null);
+    // Harian: order lunas yang fee-nya masih kosong diperiksa ulang walau di luar jendela (fee bisa menyusul tanpa webhook).
+    if (opts.kind === "nightly") {
+      // shortcut: 200 terbaru per malam; naikkan bila order tanpa fee menumpuk lebih dari itu.
+      const feeless = await rows<{ external_id: string }>(
+        pool,
+        "select external_id from orders where store_id = $1 and fee_expected and paid_at is not null and (payment_fee is null or scalev_fee is null) order by paid_at desc limit 200",
+        [conn.store_id],
+      );
+      for (const m of feeless) if (!seen.has(m.external_id)) await applyOne(m.external_id, null);
+    }
   } catch (e) {
     out.errors.push({ message: safeErrorMessage(e) });
     out.status = "failed";
   }
 
+  out.result.gagal = out.errors.length;
+  out.result.sama = Math.max(0, seen.size - out.result.baru - out.result.berubah - out.result.gagal);
   if (out.status !== "failed" && out.errors.length > 0) out.status = "partial";
   if (out.status !== "failed" && out.cursor) out.status = "partial"; // berhenti sebelum selesai (maxPages)
   await pool.query(
-    "update sync_runs set finished_at = $2, status = $3, page_count = $4, row_count = $5, cursor = $6, watermark = $7, errors = $8::jsonb where id = $1",
-    [out.syncRunId, now(), out.status, out.pages, out.fetched, out.cursor, out.status === "succeeded" ? out.watermark : null, JSON.stringify(out.errors.slice(0, 50))],
+    "update sync_runs set finished_at = $2, status = $3, page_count = $4, row_count = $5, cursor = $6, watermark = $7, errors = $8::jsonb, result = $9::jsonb where id = $1",
+    [out.syncRunId, now(), out.status, out.pages, out.fetched, out.cursor, out.status === "succeeded" ? out.watermark : null, JSON.stringify(out.errors.slice(0, 50)), JSON.stringify(out.result)],
   );
-  if (out.status === "succeeded") await pool.query("update connections set last_success_at = $2 where id = $1", [conn.id, now()]);
+  if (out.status === "succeeded") await pool.query("update connections set last_success_at = $2, status = case when mode = 'live' then 'live' else status end where id = $1", [conn.id, now()]);
   return out;
 }

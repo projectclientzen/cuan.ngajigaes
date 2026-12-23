@@ -45,6 +45,7 @@ interface ConnRow {
   store_id: string;
   mode: "simulation" | "live";
   webhook_secret_ref: string | null;
+  enabled: boolean;
 }
 
 /** Baca badan permintaan dengan batas ukuran. 'too_large' bila melewati batas (aliran dihentikan). */
@@ -89,12 +90,14 @@ export async function receiveScalevWebhook(
   if (!UUID_RE.test(args.connectionId)) return res(404, "tidak_ditemukan");
   const conn = await maybeOne<ConnRow>(
     pool,
-    `select id::text, store_id::text, mode, webhook_secret_ref from connections
+    `select id::text, store_id::text, mode, webhook_secret_ref, enabled from connections
       where id = $1 and provider = 'scalev' and store_id is not null`,
     [args.connectionId],
   );
   // Simulasi hanya di mode test, koneksi live hanya di mode live: data tidak boleh bercampur.
   if (!conn || (mode === "live") !== (conn.mode === "live")) return res(404, "tidak_ditemukan");
+  // Dimatikan di Pengaturan: 503 supaya Scalev mengulang, tidak ada event yang hilang diam-diam.
+  if (!conn.enabled) return res(503, "koneksi_nonaktif", "CONNECTION_DISABLED");
 
   const ref = conn.webhook_secret_ref ?? (conn.mode === "simulation" ? SIM_DEFAULT_SECRET_REF : null);
   let secret: string | null = null;
