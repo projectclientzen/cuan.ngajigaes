@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { can, effectivePermissions, permissionsOf, ROLES, sensitivePolicy, SENSITIVE_PERMISSIONS } from "@/domain/permissions";
+import { SESSION_ABSOLUTE_SEC, SESSION_IDLE_SEC } from "@/server/auth-session";
 import { redactForAudit } from "@/server/audit";
 import { hmacId, clientIp } from "@/server/auth-keys";
 import { scopeDataset } from "@/server/auth-scope";
 import { simulationContext, type AuthContext } from "@/server/auth";
 import { demoUserByRole } from "@/demo/users";
 import type { Dataset } from "@/server/dataset";
+
+describe("umur sesi (keputusan pemilik 24 Des 2026)", () => {
+  it("menganggur 3 jam, batas mutlak 12 jam", () => {
+    expect(SESSION_IDLE_SEC).toBe(10800);
+    expect(SESSION_ABSOLUTE_SEC).toBe(43200);
+  });
+});
 
 describe("izin (PRD 02)", () => {
   it("CS tidak bisa menandai lunas, mengatur, atau mengelola akses; Pengamat tidak punya data mentah", () => {

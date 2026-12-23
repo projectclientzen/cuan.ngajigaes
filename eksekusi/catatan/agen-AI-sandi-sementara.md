@@ -13,7 +13,7 @@ Prosedur: [OPERASI.md](../OPERASI.md) bagian 9. Risiko: [KEAMANAN.md](../KEAMANA
 
 ## Keputusan yang diambil
 
-- **Sekali pakai** = satu kali masuk. Tab tertutup atau sesi menganggur 1 jam sebelum mengganti berarti minta sandi baru.
+- **Sekali pakai** = satu kali masuk. Tab tertutup atau sesi menganggur 3 jam sebelum mengganti berarti minta sandi baru.
 - Batas 24 jam berlaku juga untuk sesi yang sudah masuk tetapi belum mengganti.
 - Sandi lama salah: penguncian seperti login (5 kali, bucket sendiri `pwchange:<id>` agar tidak mengunci login), antre dengan kunci advisory. Ditambah kelas batas laju `mutation`.
 - Bukti MFA saat ganti sandi juga menerima kode cadangan, sama seperti verifikasi dua langkah lain.

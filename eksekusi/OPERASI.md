@@ -250,7 +250,7 @@ Pemilik tidak memakai SSH, dan sandi pilihan pemilik tidak boleh lewat chat. Unt
 4. **Pemilik wajib MFA.** Sesudah ganti sandi ia diarahkan mendaftar authenticator, dan dashboard serta API tertutup sampai kodenya benar. Simpan kode cadangan. Akun yang sudah punya MFA diminta kode saat masuk dan sekali lagi saat ganti sandi (kode berikutnya, bukan kode yang sama). Peran lain tidak berubah.
 
 Bila layar berkata:
-- "sudah pernah dipakai": bila pemilik sendiri (tab tertutup atau sesi menganggur 1 jam), jalankan ulang langkah 1. Bila **bukan** pemilik, anggap bocor: jalankan ulang langkah 1, lalu periksa audit `auth.login`, `auth.password_changed` dan `mfa.enroll_confirm` untuk akun itu.
+- "sudah pernah dipakai": bila pemilik sendiri (tab tertutup atau sesi menganggur 3 jam), jalankan ulang langkah 1. Bila **bukan** pemilik, anggap bocor: jalankan ulang langkah 1, lalu periksa audit `auth.login`, `auth.password_changed` dan `mfa.enroll_confirm` untuk akun itu.
 - "kedaluwarsa": jalankan ulang langkah 1.
 - "Login atau sandi salah" padahal sandi baru diterbitkan: bila orang lain sudah mengganti sandinya, langkah 1 mengambil alih lagi.
 - Diminta kode authenticator yang tidak dipunyai pemilik (orang lain mendaftarkannya, atau HP hilang dan kode cadangan habis): langkah 1 ditambah `--reset-mfa` di belakang `--sementara`. Menghapus authenticator lama dan mencabut semua sesi; pemilik mendaftar ulang segera sesudah ganti sandi. Jalankan hanya atas permintaan pemilik sendiri.
