@@ -24,4 +24,44 @@ Latar: T4 Hermes 5 gagal `API baca Scalev membalas 400`. Dugaan scope belum terb
 
 ## Hasil
 
-(diisi Hermes)
+Hash uji: `8dafa180bcaaf6f528fee459434bf086d7ff01de` (origin/main-g5fjx8 terbaru).
+
+### Langkah 0 — kode diperbarui
+
+- `origin/main-g5fjx8` sudah di `8dafa18` (termasuk `7dbc236`). Kode baru memuat validasi format `store_id` sebelum memanggil API (`read-client.ts`: `STORE_ID_RE = ^(?:[1-9][0-9]*|store_[A-Za-z0-9]+)(,...)*$`).
+
+### Langkah 1 — format ID toko di DB staging
+
+| Toko | external_id kosong? | external_id cocok pola? | capabilities.store_id kosong? | capabilities.store_id cocok pola? |
+|---|---|---|---|---|
+| store-b | tidak | **tidak** | ya | — (kosong) |
+| store-demo | tidak | **tidak** | ya | — (kosong) |
+
+- Kedua toko: `external_id` terisi tapi **tidak cocok pola** (nilai sintetis, melanggar `^([1-9][0-9]*|store_[A-Za-z0-9]+)$`).
+- Konektor Scalev kedua toko: `capabilities->>'store_id'` **kosong**.
+- Nilai tidak ditampilkan.
+
+### Langkah 2 — katalog Scalev dengan `SCALEV_STORE_ID` angka
+
+- `SCALEV_STORE_ID=<ID toko angka>` + `--toko store-demo` (env sementara, tidak disimpan): **berhasil, baca saja, kode keluar 0.**
+- `store-demo`: **14 varian** · 14 akan ditambah · 0 ubah · 0 hilang · 6 tidak cocok SKU staging · 0 bentrok · 0 tanpa harga · 0 fisik.
+- ID varian di order: 0 dari 1 ada di katalog (order sintetis seed tidak cocok varian nyata).
+
+### Langkah 3 — tanpa `SCALEV_STORE_ID` (fallback ke `stores.external_id`)
+
+- Dijalankan tanpa filter toko dan tanpa `SCALEV_STORE_ID`: kedua toko **`ConnectorDisabledError: ID toko Scalev tidak valid: harus angka atau diawali store_`** — ditolak di sisi aplikasi, bukan 400 dari API. Kode keluar 1.
+- Ini memastikan 400 sebelumnya **bukan** masalah scope token: token valid, yang gagal adalah format `stores.external_id` yang tidak memenuhi pola OpenAPI.
+
+### Langkah 4 — status otorisasi
+
+- **Tidak ada 401/403.** Token baca Scalev (`product:list`, `product:read`) valid.
+
+### Kesimpulan
+
+- Akar 400 T4 Hermes 5 = `stores.external_id` berisi nilai sintetis yang melanggar pola `store_id` OpenAPI Scalev. Bukan masalah scope token.
+- Dengan `SCALEV_STORE_ID` angka yang benar, katalog terbaca (14 varian).
+- Perbaikan yang menunggu keputusan pemilik: mengisi `stores.external_id` (atau `connections.capabilities.store_id`) dengan ID toko Scalev yang valid. Tidak ada data staging yang diubah.
+
+### Situs produksi
+
+- 5 situs produksi: **307 sebelum dan sesudah** (tidak terganggu).
