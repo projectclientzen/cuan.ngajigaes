@@ -16,6 +16,7 @@ Pemilik sudah menyetujui desain dashboard. Bangun aplikasi web internal NgajiGae
 - **Perilaku, akses dan API internal** mengikuti [PRD frontend](PRD-Frontend-NgajiGaes.md) bagian 2–12. **Definisi bisnis, keputusan dan tahapan rilis** mengikuti [PRD utama](PRD-NgajiGaes.md) bagian 01–21 dan 26–27.
 - **Data** mengikuti [ERD](ERD-NgajiGaes.md) bagian 1–11. Utamakan aturan integritas bagian 9–11. Angka dalam [demo](prototype/README.md) menjadi pembanding visual. Contoh Rp90 juta dalam PRD adalah kasus uji lain.
 - **Meta** wajib untuk laporan lengkap. [Brief Hermes](BRIEF-HERMES-META-ADS.md) menjelaskan pembagian tugas akses dan validasi. Gunakan adaptor simulasi terpisah sampai validasi tersedia. Jangan menganggap akun, domain, VPS atau API sudah terpasang hanya karena disebut di dokumen.
+- **Penyimpanan objek (R2)** sudah terpasang dan hidup di VPS: bucket `ngajigaes` di Cloudflare R2, dipakai bersama untuk backup supabase/dashboard, Labbaika, dan Hermes (prefix per app: `backup/supabase/`, `labbaika-reporting/backups/`, `hermes-backups/`). Kredensial sudah ada di env server (`.env` root Hermes dan `.env.production` dashboard) — JANGAN buat akun/bucket/token baru, JANGAN tulis kredensial ke repo. Kalau butuh upload/backup ke R2, pakai pola yang sudah ada (boto3, `endpoint_url=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, `region_name="auto"`, `signature_version="s3v4"`) dan gunakan prefix baru yang belum dipakai. Jangan hapus objek dengan prefix app lain. Rincian kredensial tidak boleh masuk dokumen ini.
 
 ## Kesepakatan pengembangan
 
