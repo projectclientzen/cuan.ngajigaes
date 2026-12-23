@@ -104,13 +104,15 @@ export async function ambilKatalog(
   client: Pick<HttpScalevReadClient, "listProducts" | "getProduct">,
   storeId: string | null,
   onSample?: (apa: "daftar" | "detail", body: unknown) => void,
+  /** Asal nilai storeId, untuk pesan galat (nilainya sendiri tidak dicetak). */
+  sumber?: string,
 ): Promise<VarianKatalog[]> {
   const out = new Map<string, VarianKatalog>();
   const seen = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; ; page++) {
     if (page >= MAX_PAGES) throw takDikenal(`lebih dari ${MAX_PAGES} halaman`);
-    const body = await client.listProducts({ storeId, cursor, pageSize: PAGE_SIZE });
+    const body = await client.listProducts({ storeId, cursor, pageSize: PAGE_SIZE, sumber });
     if (page === 0) onSample?.("daftar", body);
     const h = uraiHalaman(body);
     for (const item of h.items) {

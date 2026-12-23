@@ -47,7 +47,7 @@ async function periksaBentuk() {
   if (process.env.APP_MODE !== "live" || process.env.CONNECTORS_ENABLED !== "true") throw new Error("--bentuk butuh APP_MODE=live dan CONNECTORS_ENABLED=true.");
   const client = klienNyata();
   try {
-    const v = await ambilKatalog(client, process.env.SCALEV_STORE_ID || null, simpanBentuk);
+    const v = await ambilKatalog(client, process.env.SCALEV_STORE_ID || null, simpanBentuk, "SCALEV_STORE_ID");
     console.log(`Produk: ${new Set(v.map((x) => x.productId)).size} · varian: ${v.length} · tanpa harga: ${v.filter((x) => x.harga === null).length} · tanpa jenis: ${v.filter((x) => x.jenis === null).length}`);
     console.log(`item_type: ${[...new Set(v.map((x) => x.itemType))].join(", ")}`);
   } finally {

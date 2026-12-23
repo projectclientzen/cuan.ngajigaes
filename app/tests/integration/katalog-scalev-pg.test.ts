@@ -39,7 +39,7 @@ describe("sinkron katalog", () => {
   let katalog: unknown = null;
   let status = 200;
   const fetchImpl = (async (u: URL | string) => {
-    expect(String(u)).toContain("store_id=sim-store-demo");
+    expect(String(u)).toContain("store_id=store_simdemo");
     return new Response(JSON.stringify(katalog), { status, headers: { "retry-after": "0" } });
   }) as typeof fetch;
   const live = (terapkan = true) => sinkronToko(ctx.pool, toko, { env: LIVE, terapkan, fetchImpl });
@@ -137,6 +137,9 @@ describe("sinkron katalog", () => {
   });
 
   it("live: nama dan harga diperbarui, data internal tidak ditimpa, varian hilang hanya ditandai", async () => {
+    // ID fixture "sim-store-demo" bukan bentuk ID Scalev; jalur HTTP memvalidasinya.
+    await q("update stores set external_id = 'store_simdemo' where id = $1", [toko.id]);
+    toko = { ...toko, external_id: "store_simdemo" };
     await q("update connections set mode = 'live', secret_ref = 'env:NG_TEST_SCALEV_KEY', capabilities = '{\"api_base\": \"https://scalev.tiruan/v3\"}' where store_id = $1 and provider = 'scalev'", [toko.id]);
     await q("update products set readiness = 'ready', sales_status = 'active', checklist = '{\"delivery\": true}', attributes = '{\"color\": \"#000000\"}' where sku = 'SCV-SIM-V1'");
 

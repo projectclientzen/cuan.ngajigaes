@@ -35,11 +35,13 @@ const SCRUBS: [RegExp, string][] = [
   [/\(([^()]*)\)=\(([^()]*)\)/g, "(<kolom>)=(<nilai>)"],
 ];
 
+/** Buang PII dan rahasia dari teks bebas. */
+export const scrub = (msg: string): string => SCRUBS.reduce((s, [re, to]) => s.replace(re, to), msg);
+
 /** Pesan galat yang aman disimpan di last_error dan log: tanpa PII, rahasia, atau nilai payload. */
 export function safeErrorMessage(e: unknown): string {
   const name = e instanceof Error ? e.name : "Error";
   const code = pgCode(e);
-  let msg = e instanceof Error ? e.message : String(e);
-  for (const [re, to] of SCRUBS) msg = msg.replace(re, to);
+  const msg = scrub(e instanceof Error ? e.message : String(e));
   return `${name}${code ? ` [${code}]` : ""}: ${msg}`.slice(0, 300);
 }

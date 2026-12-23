@@ -71,6 +71,31 @@ describe("katalog lewat HTTP tiruan", () => {
     expect(n).toBe(1);
   });
 
+  it("4xx menyertakan kunci galat Scalev tanpa token, PII atau badan mentah", async () => {
+    jawab = () => ({ status: 400, body: { code: 400, error: "Bad Request", message: "invalid store_id 'x-9' for budi@contoh.id kunci-tiruan", customer: { name: "Nama Pelanggan" } } });
+    const e = (await ambilKatalog(client(), "77").catch((x: Error) => x)) as Error;
+    expect(e.message).toBe("API baca Scalev membalas 400. code=400; error=Bad Request; message=invalid store_id <nilai> for <email> <token>");
+
+    jawab = () => ({ status: 400, body: { errors: { store_id: ["is invalid"] }, pad: "x" } });
+    await expect(ambilKatalog(client(), "77")).rejects.toThrow("errors.store_id=is invalid");
+    jawab = () => ({ status: 422, body: { message: "a ".repeat(500) } });
+    expect(((await ambilKatalog(client(), "77").catch((x: Error) => x)) as Error).message.length).toBeLessThanOrEqual("API baca Scalev membalas 422. ".length + 200);
+
+    const bukanJson = new HttpScalevReadClient({ baseUrl: "https://x.tiruan/v3", apiKey: "k", enabled: true, fetchImpl: async () => new Response("<html>rahasia</html>", { status: 400 }) });
+    await expect(ambilKatalog(bukanJson, "77")).rejects.toThrow("membalas 400. badan bukan JSON, 20 karakter");
+  });
+
+  it("store_id di luar pola OpenAPI ditolak sebelum memanggil API, tanpa mencetak nilainya", async () => {
+    diminta.length = 0;
+    for (const id of ["sim-store-demo", "0", "store_", "77,abc"]) {
+      const e = (await ambilKatalog(client(), id, undefined, "stores.external_id toko T1").catch((x: Error) => x)) as Error;
+      expect(e.message).toBe("ID toko Scalev tidak valid: harus angka atau diawali store_ (sumber: stores.external_id toko T1)");
+    }
+    expect(diminta).toEqual([]);
+    jawab = () => ({ body: { data: [produk(1)], next_cursor: null } });
+    expect(await ambilKatalog(client(), "77,store_Ab9")).toHaveLength(1);
+  });
+
   it("respons tak dikenal ditolak dengan pesan yang menyebut kunci, tanpa nilai", async () => {
     jawab = () => ({ body: { produk_rahasia: "nilai-jangan-bocor" } });
     await expect(ambilKatalog(client(), null)).rejects.toThrow(/daftar produk tidak ditemukan \(kunci: produk_rahasia\)/);
