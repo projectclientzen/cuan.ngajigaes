@@ -200,7 +200,7 @@ export function IklanView() {
             </Panel>
           ) : null}
           <Notice>
-            Contoh memakai ID iklan yang sudah dipetakan. Tinjau kematangan data sebelum memutuskan budget. Klik baris untuk melihat bukti dan mencatat keputusan.
+            {data.simulation ? "Contoh memakai ID iklan yang sudah dipetakan. " : ""}Tinjau kematangan data sebelum memutuskan budget. Klik baris untuk melihat bukti dan mencatat keputusan.
             {data.frequency_note ? ` ${data.frequency_note}` : ""}
           </Notice>
         </>

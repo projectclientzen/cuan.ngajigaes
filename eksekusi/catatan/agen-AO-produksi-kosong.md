@@ -50,6 +50,16 @@ Halaman tetap kosong selama `CONNECTORS_ENABLED=false` dan `META_SYNC_ENABLED=fa
 
 Penilaian fatigue baru jalan sesudah sinkron harian berumur 14 hari (frekuensi diambil per jendela 7 hari, `META_RECHECK_DAYS=7`). Sebelum itu saran lain tetap dihitung.
 
+## Putaran 3 (branch `agen/produksi-kosong-2`)
+
+Dari `main-g5fjx8` 15eb13e, membawa 963ef6c yang belum ikut digabung.
+
+- `tests/integration/repo-live-pg.test.ts`: jam dikunci 15 Feb 2027. 1 order lunas, insight Meta lewat sinkron, `monthly_plans`. Angka persis: omzet 150.000, belanja 120.000, gross profit 30.000, ROAS 1,25, target (dasar omzet dan gross profit).
+- E2E `test:e2e:live-kosong`: sesudah jelajah kosong, `isi.ts` memasukkan 1 order, 1 akun iklan dan 1 insight lewat peran web/worker. Ringkasan menampilkan Rp150.000, Rp50.000, Rp100.000 dan target Rp25.000.000; Iklan menampilkan belanja Rp50.000.
+- Kalimat "Contoh memakai ID iklan..." di layar Iklan tidak tampil di live.
+
+Perlu keputusan pemilik: di live, hari berjalan dihitung sebagai hari yang sudah selesai pada target (`currentMonth` di `server/month.ts`, aturan lama untuk jam demo 23.59). Akibatnya "perlu per hari" memakai sisa hari mulai besok. Belum diubah.
+
 ## Belum diverifikasi
 
 - Order dan belanja dari akun asli. Mode live berisi data baru diuji dengan data tiruan di tabel asli. Cocokkan angka pertama dengan dasbor Scalev dan Ads Manager sesudah konektor menyala.
