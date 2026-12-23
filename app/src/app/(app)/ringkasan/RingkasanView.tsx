@@ -204,7 +204,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
   return (
     <>
       <div className={styles.kpis}>
-        {kpi("paid_revenue", "Omzet lunas", "#09866c", <Wallet size={17} aria-hidden="true" />, { money: true, href: `/data${qs({ status: "paid", from, to })}` })}
+        {kpi("paid_revenue", "Omzet lunas", "#09866c", <Wallet size={17} aria-hidden="true" />, { money: true, href: `/data${qs({ status: "paid", from, to })}`, sub: "Nilai barang setelah diskon" })}
         {kpi("paid_orders", "Order lunas", "#447ccc", <ShoppingBag size={17} aria-hidden="true" />, { money: false, href: `/data${qs({ status: "paid", from, to })}` })}
         {kpi("ad_spend", "Belanja iklan", "#ce8323", <Megaphone size={17} aria-hidden="true" />, { money: true, cost: true, href: `/iklan${qs({ from, to })}`, hidden: !roleCan("ads.read"), sub: roasText })}
         {kpi("gross_profit", "Gross profit", "#8062be", <TrendingUp size={17} aria-hidden="true" />, { money: true, href: "/keuangan", hidden: !roleCan("finance.read") })}

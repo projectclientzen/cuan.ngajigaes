@@ -315,7 +315,7 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 
 | Metrik | Rumus | Catatan |
 |---|---|---|
-| Omzet lunas | jumlah `goods_net` order menurut tanggal bayar pertama (WIB) | apa adanya; refund tidak mengurangi |
+| Omzet lunas | nilai barang setelah diskon (`goods_net`), menurut tanggal bayar pertama (WIB) | ongkir, pajak titipan dan biaya pembayaran yang ditanggung pembeli tidak dihitung; refund tidak mengurangi |
 | Belanja iklan | belanja Meta aktual, termasuk iklan tanpa order | dari sinkron Meta |
 | Gross profit | omzet lunas − belanja iklan | refund, HPP, fee, gaji dan beban lain tidak ikut |
 | ROAS | omzet lunas ÷ belanja iklan | belanja nol atau belum diketahui tampil "–" |

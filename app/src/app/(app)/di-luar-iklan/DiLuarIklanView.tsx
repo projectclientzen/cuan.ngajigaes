@@ -95,7 +95,7 @@ export function DiLuarIklanView() {
             <DataTable caption="Sisa omzet per hari" tall columns={columns} rows={[...data.days].reverse()} getKey={(d) => d.date} />
           </Panel>
           <Notice>
-            Sisa bukan angka organik murni: di dalamnya ada WhatsApp, penjualan berulang, iklan platform lain dan pembelian yang tidak terlacak Meta. Meta juga bisa mencatat
+            Omzet lunas adalah nilai barang setelah diskon; biaya pembayaran yang ditanggung pembeli tidak dihitung. Sisa bukan angka organik murni: di dalamnya ada WhatsApp, penjualan berulang, iklan platform lain dan pembelian yang tidak terlacak Meta. Meta juga bisa mencatat
             pembelian pada tanggal iklan dilihat, bukan tanggal bayar, jadi baca total periode, bukan satu hari.
           </Notice>
         </>
