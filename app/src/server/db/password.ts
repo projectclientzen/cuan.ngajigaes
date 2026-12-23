@@ -1,6 +1,9 @@
 // Hash sandi scrypt (node:crypto). Format: scrypt$N$r$p$saltB64$hashB64
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 
+/** Panjang minimum sandi yang dipilih manusia (CLI aktivasi dan layar ganti sandi). */
+export const SANDI_MIN = 12;
+
 const N = 16384;
 const R = 8;
 const P = 1;

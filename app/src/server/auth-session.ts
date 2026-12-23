@@ -8,7 +8,7 @@ export const SESSION_ABSOLUTE_SEC = 12 * 60 * 60;
 /** last_seen_at hanya ditulis bila lebih tua dari ini, supaya tiap permintaan tidak menulis ke DB. */
 const TOUCH_EVERY_SEC = 60;
 
-export type RevokeReason = "logout" | "rotated" | "revoked_all" | "revoked_admin" | "user_inactive" | "store_revoked";
+export type RevokeReason = "logout" | "rotated" | "revoked_all" | "revoked_admin" | "user_inactive" | "store_revoked" | "password_changed" | "temp_password_expired";
 
 export interface StoreAccessRow {
   storeUuid: string;
@@ -27,11 +27,15 @@ export interface SessionUser {
   initials: string;
   roles: Role[];
   mfaRequired: boolean;
+  /** Masuk dengan sandi sementara: sesi dibatasi sampai sandi diganti. */
+  mustChangePassword: boolean;
 }
 
 export interface AuthOpts {
   /** false = pemeriksaan latar (mis. SSE): bukan aktivitas pengguna, jadi batas menganggur tidak diperpanjang. */
   touch?: boolean;
+  /** true hanya pada rute ganti sandi dan MFA: tetap melayani sesi yang wajib ganti sandi. */
+  gantiSandi?: boolean;
 }
 
 export interface ResolvedSession {
@@ -97,9 +101,10 @@ export async function resolveSession(q: Queryable, sid: string, now: Date = new 
   const r = await q.query<{
     id: string; user_id: string; store_id: string | null; mfa_verified_at: Date | null; expires_at: Date; last_seen_at: Date;
     login: string; display_name: string; initials: string; roles: string[]; active: boolean; mfa_required: boolean;
+    password_must_change: boolean; temp_password_expires_at: Date | null;
   }>(
     `select s.id, s.user_id, s.store_id, s.mfa_verified_at, s.expires_at, s.last_seen_at,
-            u.login, u.display_name, u.initials, u.roles, u.active, u.mfa_required
+            u.login, u.display_name, u.initials, u.roles, u.active, u.mfa_required, u.password_must_change, u.temp_password_expires_at
        from auth_sessions s join users u on u.id = s.user_id
       where s.id = $1 and s.revoked_at is null and s.expires_at > $2 and s.last_seen_at > $3`,
     [sid, now, idleCutoff],
@@ -110,6 +115,10 @@ export async function resolveSession(q: Queryable, sid: string, now: Date = new 
     await revokeSession(q, s.id, "user_inactive", now);
     return null;
   }
+  if (s.password_must_change && s.temp_password_expires_at! <= now) {
+    await revokeSession(q, s.id, "temp_password_expired", now);
+    return null;
+  }
   const roles = s.roles.filter((x): x is Role => isRole(x));
   if (roles.length === 0 || !(ROLES as readonly string[]).includes(roles[0]!)) return null;
   if (opts.touch !== false && now.getTime() - s.last_seen_at.getTime() > TOUCH_EVERY_SEC * 1000) {
@@ -117,7 +126,7 @@ export async function resolveSession(q: Queryable, sid: string, now: Date = new 
   }
   return {
     sessionId: s.id,
-    user: { id: s.user_id, login: s.login, name: s.display_name, initials: s.initials, roles, mfaRequired: s.mfa_required },
+    user: { id: s.user_id, login: s.login, name: s.display_name, initials: s.initials, roles, mfaRequired: s.mfa_required, mustChangePassword: s.password_must_change },
     storeUuid: s.store_id,
     mfaVerifiedAt: s.mfa_verified_at,
     expiresAt: s.expires_at,

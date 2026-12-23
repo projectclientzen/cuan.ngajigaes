@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ShieldCheck, Store } from "lucide-react";
+import { Check, KeyRound, ShieldCheck, Store } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -11,7 +11,7 @@ export interface ProfileStore {
   name: string;
 }
 
-/** Pemilih toko (hanya bila lebih dari satu) dan tautan verifikasi dua langkah di menu profil. Toko dipilih lewat server. */
+/** Pemilih toko (hanya bila lebih dari satu) dan tautan sandi dan verifikasi dua langkah di menu profil. Toko dipilih lewat server. */
 export function ProfileMenuExtras({ stores, activeStoreId, mfaLink }: { stores: ProfileStore[]; activeStoreId: string; mfaLink: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -57,11 +57,18 @@ export function ProfileMenuExtras({ stores, activeStoreId, mfaLink }: { stores: 
         </div>
       )}
       {mfaLink && (
-        <Link href="/masuk/mfa" className={styles.item}>
-          <span>
-            <ShieldCheck size={15} aria-hidden="true" /> Verifikasi dua langkah
-          </span>
-        </Link>
+        <>
+          <Link href="/masuk/sandi" className={styles.item}>
+            <span>
+              <KeyRound size={15} aria-hidden="true" /> Ganti sandi
+            </span>
+          </Link>
+          <Link href="/masuk/mfa" className={styles.item}>
+            <span>
+              <ShieldCheck size={15} aria-hidden="true" /> Verifikasi dua langkah
+            </span>
+          </Link>
+        </>
       )}
     </div>
   );

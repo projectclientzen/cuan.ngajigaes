@@ -57,6 +57,8 @@ export interface AuthContext {
   /** id auth_sessions; null pada mode demo. */
   sessionId: string | null;
   mfaVerifiedAt: Date | null;
+  /** Sesi dari sandi sementara: tanpa izin apa pun sampai sandi diganti. */
+  mustChangePassword?: boolean;
 }
 
 export type Auth = { ok: true; ctx: AuthContext } | { ok: false; response: Response };
@@ -122,10 +124,11 @@ export async function currentContext(opts: AuthOpts = {}): Promise<AuthContext |
     storeId: store.code,
     storeUuid,
     grants: grants!,
-    permissions: effectivePermissions(roles, isRestricted(grants!)),
+    permissions: r.user.mustChangePassword ? [] : effectivePermissions(roles, isRestricted(grants!)),
     simulation: getEnv().simulation,
     sessionId: r.sessionId,
     mfaVerifiedAt: r.mfaVerifiedAt,
+    mustChangePassword: r.user.mustChangePassword,
   };
 }
 
@@ -172,6 +175,9 @@ export async function requireSession(req?: Request, opts: AuthOpts = {}): Promis
   const wait = req && opts.touch !== false ? await rateLimited(req, ctx) : null;
   if (wait) return { ok: false, response: tooManyRequests(wait) };
   if (!ctx) return { ok: false, response: errorJson(401, "UNAUTHENTICATED", "Sesi tidak ditemukan atau sudah berakhir.") };
+  if (ctx.mustChangePassword && !opts.gantiSandi) {
+    return { ok: false, response: errorJson(403, "PASSWORD_CHANGE_REQUIRED", "Ganti sandi sementara Anda lebih dulu di /masuk/sandi.") };
+  }
   if (req) {
     const bad = await guardRequestedStore(ctx, req);
     if (bad) return { ok: false, response: bad };

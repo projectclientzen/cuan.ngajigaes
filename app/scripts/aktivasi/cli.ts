@@ -1,6 +1,6 @@
 // npm run aktivasi:cek -- --berkas <jalur>
 // npm run aktivasi:impor -- --berkas <jalur> [--terapkan]
-// npm run aktivasi:atur-sandi -- --login <login>
+// npm run aktivasi:atur-sandi -- --login <login> [--sementara]
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -8,7 +8,7 @@ import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { closePool, getPool } from "../../src/server/db/pool";
 import { withTx } from "../../src/server/db/tx";
-import { aturSandi, Ditolak, impor, lingkungan } from "./jalankan";
+import { aturSandi, Ditolak, impor, lingkungan, sandiSementara } from "./jalankan";
 import { periksaBerkas } from "./skema";
 
 /** npm menjalankan skrip dari app/; jalur relatif dibaca dari folder tempat perintah diketik. */
@@ -33,7 +33,7 @@ function tanyaTersembunyi(tanya: string): Promise<string> {
 
 async function main() {
   const [perintah, ...sisa] = process.argv.slice(2);
-  const { values } = parseArgs({ args: sisa, options: { berkas: { type: "string" }, login: { type: "string" }, terapkan: { type: "boolean", default: false } } });
+  const { values } = parseArgs({ args: sisa, options: { berkas: { type: "string" }, login: { type: "string" }, terapkan: { type: "boolean", default: false }, sementara: { type: "boolean", default: false } } });
 
   if (perintah === "cek") {
     const p = periksaBerkas(baca(values.berkas));
@@ -56,6 +56,16 @@ async function main() {
   if (perintah === "atur-sandi") {
     lingkungan();
     if (!values.login) throw new Ditolak("Sertakan --login <login>.");
+    if (values.sementara) {
+      // Sengaja boleh tanpa TTY: dijalankan agen operasi, sandinya dipakai sekali lalu wajib diganti pemiliknya.
+      getPool();
+      const r = await withTx((tx) => sandiSementara(tx, values.login!));
+      const sampai = r.berlakuSampai.toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "long", timeStyle: "short" });
+      console.log(`Sandi sementara untuk ${values.login} (sekali masuk, berlaku sampai ${sampai} WIB):\n\n  ${r.sandi}\n`);
+      console.log("Hanya ditampilkan sekali. Kirim ke pemiliknya satu kali, jangan disimpan. Sesi lama sudah dicabut.");
+      console.log(r.mfaTerdaftar ? "Saat masuk dan mengganti sandi, kode authenticator diminta." : "Akun ini belum mendaftarkan authenticator (MFA); lakukan sesudah ganti sandi.");
+      return;
+    }
     if (!process.stdin.isTTY) throw new Ditolak("Jalankan langsung di terminal server; sandi tidak boleh dikirim lewat pipa atau berkas.");
     const a = await tanyaTersembunyi(`Sandi baru untuk ${values.login}: `);
     if (a !== (await tanyaTersembunyi("Ulangi sandi: "))) throw new Ditolak("Sandi tidak sama.");

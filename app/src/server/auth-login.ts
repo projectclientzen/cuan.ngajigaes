@@ -23,10 +23,12 @@ export interface LoginInput {
 }
 
 export type LoginResult =
-  | { status: "ok"; sessionId: string; expiresAt: Date; userId: string; role: string; storeCode: string; mfaEnrollRequired: boolean }
+  | { status: "ok"; sessionId: string; expiresAt: Date; userId: string; role: string; storeCode: string; mfaEnrollRequired: boolean; passwordChangeRequired: boolean }
   | { status: "invalid" }
   | { status: "blocked"; retryAfterSec: number }
   | { status: "mfa_required" }
+  /** Sandi sementara benar, tetapi sudah lewat 24 jam atau sudah dipakai masuk. */
+  | { status: "temp_dead"; used: boolean }
   | { status: "no_access" };
 
 // Hash tiruan agar waktu respons login tidak membedakan pengguna yang ada dan yang tidak.
@@ -74,8 +76,11 @@ async function cobaLogin(pool: Pool, input: LoginInput): Promise<LoginResult> {
   const u = simulatedAccount
     ? undefined
     : (
-        await pool.query<{ id: string; password_hash: string | null; active: boolean; mfa_required: boolean; roles: string[] }>(
-          "select id, password_hash, active, mfa_required, roles from users where login = $1",
+        await pool.query<{
+          id: string; password_hash: string | null; active: boolean; mfa_required: boolean; roles: string[];
+          password_must_change: boolean; temp_password_expires_at: Date | null; temp_password_used_at: Date | null;
+        }>(
+          "select id, password_hash, active, mfa_required, roles, password_must_change, temp_password_expires_at, temp_password_used_at from users where login = $1",
           [login],
         )
       ).rows[0];
@@ -88,6 +93,17 @@ async function cobaLogin(pool: Pool, input: LoginInput): Promise<LoginResult> {
   };
 
   if (!u || !u.active || !u.password_hash || !passwordOk) return fail(simulatedAccount ? "Akun simulasi ditolak di mode live" : "Kredensial tidak valid", u?.id ?? null);
+
+  const userId = u.id;
+  const tempDead = async (used: boolean): Promise<LoginResult> => {
+    const reason = used ? "Sandi sementara sudah dipakai" : "Sandi sementara kedaluwarsa";
+    await auditBestEffort({ action: "auth.login_failed", entity: "session", actorId: userId, reason, after: { login_id: loginId } }, pool);
+    return { status: "temp_dead", used };
+  };
+  if (u.password_must_change) {
+    if (u.temp_password_expires_at! <= now) return tempDead(false);
+    if (u.temp_password_used_at) return tempDead(true);
+  }
 
   const mfa = await mfaStatus(pool, u.id);
   let mfaVerifiedAt: Date | null = null;
@@ -111,6 +127,11 @@ async function cobaLogin(pool: Pool, input: LoginInput): Promise<LoginResult> {
   const store = access[0]!;
 
   const created = await withTx(async (tx) => {
+    // Sandi sementara sekali pakai: klaim bersyarat, supaya dua permintaan tidak sama-sama mendapat sesi.
+    if (u.password_must_change) {
+      const klaim = await tx.query("update users set temp_password_used_at = $2 where id = $1 and temp_password_used_at is null and password_hash = $3", [u.id, now, u.password_hash]);
+      if (klaim.rowCount !== 1) return null;
+    }
     // Rotasi: sesi lama (bila ada) dicabut, id sesi baru selalu dibuat.
     if (input.previousSessionId) await revokeSession(tx, input.previousSessionId, "rotated", now);
     const s = await createSession(tx, { userId: u.id, storeUuid: store.storeUuid, ipHash, uaHash, mfaVerifiedAt, now });
@@ -124,6 +145,7 @@ async function cobaLogin(pool: Pool, input: LoginInput): Promise<LoginResult> {
     });
     return s;
   }, pool);
+  if (!created) return tempDead(true);
   await clearBucket(pool, acctBucket);
   return {
     status: "ok",
@@ -133,5 +155,6 @@ async function cobaLogin(pool: Pool, input: LoginInput): Promise<LoginResult> {
     role: store.roles[0]!,
     storeCode: store.code,
     mfaEnrollRequired: u.mfa_required && !mfa.enrolled,
+    passwordChangeRequired: u.password_must_change,
   };
 }

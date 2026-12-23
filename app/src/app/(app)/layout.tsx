@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     const next = safeNext((await headers()).get("x-next-path"));
     redirect(`/masuk?next=${encodeURIComponent(next)}`);
   }
+  if (ctx.mustChangePassword) redirect("/masuk/sandi");
   const [me, src] = await Promise.all([buildMe(ctx), getShellSources(ctx.storeId)]);
   const sources: ShellSource[] = (Object.keys(NAMES) as (keyof typeof NAMES)[]).map((k) => {
     const s = src[k];

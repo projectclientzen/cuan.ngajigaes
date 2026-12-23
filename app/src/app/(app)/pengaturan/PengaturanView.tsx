@@ -24,7 +24,8 @@ const STATUS: Record<SourceState, { label: string; tone: BadgeTone }> = {
 
 const PURPOSE: Record<SourceKey, string> = { scalev: "Order dan pembayaran", meta: "Baca saja", woowa: "Pesan dan balasan" };
 
-export function PengaturanView() {
+/** `akun`: mode dengan sandi sungguhan (test/live). */
+export function PengaturanView({ akun }: { akun: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const integ = useApi<IntegrationsResponse>("/api/v1/integrations", { revalidateOn: ["source"] });
@@ -109,6 +110,11 @@ export function PengaturanView() {
               <Row label="Zona waktu" value="WIB" />
             </Panel>
           )}
+          {akun ? (
+            <Panel pad title="Akun">
+              <Row label="Ganti sandi" sub="Sesi di perangkat lain dikeluarkan setelah diganti." value="Ganti" href="/masuk/sandi" />
+            </Panel>
+          ) : null}
           </div>
         </div>
       )}

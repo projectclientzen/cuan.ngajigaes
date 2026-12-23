@@ -26,7 +26,7 @@ const SSE_RETRY_SEC = 30;
 export type RateClass = keyof typeof RATE_CLASSES;
 
 // Rem darurat dan pencabutan akses tidak boleh tertahan karena kuota habis.
-const EXEMPT = /^\/api\/v1\/(auth\/|session$|woowa\/emergency-stop$|(broadcasts|pipelines)\/[^/]+\/(pause|cancel)$)/;
+const EXEMPT = /^\/api\/v1\/(auth\/(?!password$)|session$|woowa\/emergency-stop$|(broadcasts|pipelines)\/[^/]+\/(pause|cancel)$)/;
 
 /** Kelas batas sebuah permintaan; null = tidak dibatasi aplikasi. */
 export function rateClass(method: string, url: URL): Exclude<RateClass, "anon"> | null {
