@@ -11,6 +11,7 @@ const schema = z.object({
   SESSION_SECRET: z.string().optional(),
   DATABASE_URL: z.string().optional(),
   MFA_ENCRYPTION_KEY: z.string().optional(),
+  IDENTITY_KEY: z.string().optional(),
   WOOWA_SEND_ENABLED: flag,
   CONNECTORS_ENABLED: flag,
   ALERTS_ENABLED: flag,
@@ -90,13 +91,19 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (secret && secret.length < 32) throw new Error("SESSION_SECRET minimal 32 karakter.");
 
   if (mode === "live") {
-    const missing = [!secret && "SESSION_SECRET", !e.DATABASE_URL && "DATABASE_URL", !e.MFA_ENCRYPTION_KEY?.trim() && "MFA_ENCRYPTION_KEY"].filter(Boolean);
+    const identity = e.IDENTITY_KEY?.trim() ?? "";
+    const missing = [!secret && "SESSION_SECRET", !e.DATABASE_URL && "DATABASE_URL", !e.MFA_ENCRYPTION_KEY?.trim() && "MFA_ENCRYPTION_KEY", !identity && "IDENTITY_KEY"].filter(Boolean);
     if (missing.length) throw new Error(`Mode live butuh ${missing.join(", ")}.`);
     const weakSession = weakSecretReason(secret);
     if (weakSession) throw new Error(`SESSION_SECRET terlalu lemah untuk mode live: ${weakSession}. Buat dengan \`openssl rand -base64 48\`.`);
     // Kunci MFA: periksa byte hasil decode (acak 32 byte punya hampir 30 nilai berbeda; <12 berarti terlalu teratur).
     const mfaBytes = Buffer.from(e.MFA_ENCRYPTION_KEY!.trim(), "base64");
     if (new Set(mfaBytes).size < 12) throw new Error("MFA_ENCRYPTION_KEY terlalu lemah untuk mode live: byte terlalu teratur. Buat dengan `openssl rand -base64 32`.");
+    // Diperiksa saat start, bukan hanya saat nomor pertama di-hash (woowa/identity.ts).
+    if (identity.length < 32) throw new Error("IDENTITY_KEY minimal 32 karakter.");
+    const weakIdentity = weakSecretReason(identity);
+    if (weakIdentity) throw new Error(`IDENTITY_KEY terlalu lemah untuk mode live: ${weakIdentity}. Buat dengan \`openssl rand -base64 48\`.`);
+    if (/GANTI/.test(e.DATABASE_URL!)) throw new Error("DATABASE_URL masih memuat nilai contoh (GANTI_...).");
   }
 
   // Demo/test boleh memakai secret acak per proses; sesi hilang saat proses mulai ulang.

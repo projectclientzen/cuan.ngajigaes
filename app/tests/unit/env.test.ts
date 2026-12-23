@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "@/server/env";
-import { LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
+import { LIVE_IDENTITY_KEY, LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
 const SECRET = LIVE_SESSION_SECRET;
 const MFA_KEY = LIVE_MFA_KEY;
@@ -25,10 +25,18 @@ describe("loadEnv", () => {
     expect(() => loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x" })).toThrow(/MFA_ENCRYPTION_KEY/);
   });
   it("live lengkap menghormati flag", () => {
-    const e = loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: MFA_KEY, CONNECTORS_ENABLED: "true" });
+    const e = loadEnv({ APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: MFA_KEY, IDENTITY_KEY: LIVE_IDENTITY_KEY, CONNECTORS_ENABLED: "true" });
     expect(e.simulation).toBe(false);
     expect(e.connectorsEnabled).toBe(true);
     expect(e.woowaSendEnabled).toBe(false);
+  });
+  it("live menolak IDENTITY_KEY kosong, pendek atau dari contoh, dan kata sandi DB contoh", () => {
+    const live = { APP_MODE: "live", SESSION_SECRET: SECRET, DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: MFA_KEY, IDENTITY_KEY: LIVE_IDENTITY_KEY };
+    expect(() => loadEnv(live)).not.toThrow();
+    for (const IDENTITY_KEY of [undefined, "", "pendek", "GANTI_minimal_32_karakter_xxxxxxxx"]) {
+      expect(() => loadEnv({ ...live, IDENTITY_KEY })).toThrow(/IDENTITY_KEY/);
+    }
+    expect(() => loadEnv({ ...live, DATABASE_URL: "postgres://u:GANTI_hex_acak_32_byte@db:5432/x" })).toThrow(/DATABASE_URL/);
   });
   it("menolak mode tidak dikenal dan secret pendek", () => {
     expect(() => loadEnv({ APP_MODE: "prod" })).toThrow();

@@ -45,7 +45,7 @@ describe("aktivasi:impor", () => {
     for (const APP_MODE of ["demo", undefined]) {
       await expect(impor(contoh, { terapkan: true, env: { ...env, APP_MODE: APP_MODE as string } })).rejects.toThrow(/APP_MODE=demo/);
     }
-    const live = { ...env, APP_MODE: "live", SESSION_SECRET: "Qz7!mN2#vK9@pL4$xR8%tB1^wY6&hD3*jF5(gS0)cA", MFA_ENCRYPTION_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 37 + 11) % 256)).toString("base64") };
+    const live = { ...env, APP_MODE: "live", SESSION_SECRET: "Qz7!mN2#vK9@pL4$xR8%tB1^wY6&hD3*jF5(gS0)cA", MFA_ENCRYPTION_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 37 + 11) % 256)).toString("base64"), IDENTITY_KEY: "Hf8#pQ2!mZ6@rL4$vT9%kW1^cY7&nB3*dJ5(sG0)xA" };
     await expect(impor(contoh, { terapkan: true, env: live })).rejects.toThrow(/contoh: true/);
     expect(Object.values(await jumlah()).every((n) => n === 0)).toBe(true);
   });
