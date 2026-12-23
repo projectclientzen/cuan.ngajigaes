@@ -89,7 +89,7 @@ describe("deploy/docker-compose.production", () => {
     expect(e.META_PURCHASE_VALUE_VALIDATED).toBe("true"); // keputusan pemilik 23 Des 2026
     expect(e.APP_MODE).toBe("live");
     expect(() => loadEnv(e)).toThrow();
-    expect(envFile(read("env.ops.production.example")).OFFSITE_REMOTE).toBe("/backup/salinan");
+    expect(envFile(read("env.ops.production.example")).OFFSITE_REMOTE).toBe("");
     expect(read("env.ops.production.example")).toMatch(/^#OFFSITE_REMOTE=offsite:[^/]+\/cuan-dashboard\/produksi$/m);
   });
 

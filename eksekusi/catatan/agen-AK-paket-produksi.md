@@ -14,7 +14,7 @@ Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md
 | `gen-env-staging.sh production` membuat env produksi dengan rahasia acak | `deploy/scripts/gen-env-staging.sh`, `.gitignore`, `Dockerfile.dockerignore` |
 | Live menolak start tanpa `IDENTITY_KEY` atau dengan nilai contoh; proses web keluar (dulu tetap hidup dan menjawab 500) | `app/src/server/env.ts`, `app/src/instrumentation.ts` |
 | `id_scalev` harus berpola ID toko Scalev; impor live menolak toko tanpanya | `app/scripts/aktivasi/{skema,jalankan}.ts`, `app/src/server/scalev/read-client.ts` |
-| Backup lokal `/backup/salinan` sebagai bawaan; skrip memperingatkan bahwa itu bukan luar VPS | `deploy/env.ops.production.example`, `deploy/scripts/backup-offsite.sh` |
+| `OFFSITE_REMOTE` kosong = backup terenkripsi lokal (retensi 14/8/12 di `/backup`); tujuan di luar `cuan-dashboard/` atau root bucket ditolak. Berlaku juga untuk staging | `deploy/scripts/{backup-offsite,restore-offsite,periksa-tujuan}.sh`, `env.ops*.example`, `deploy/latihan/*` |
 | Impor satu pemilik dengan login email; live menolak akun `.test`/`.example` | `app/scripts/aktivasi/{skema,rencana,jalankan}.ts`, `eksekusi/keputusan/keputusan.satu-owner.contoh.yaml` |
 
 ## Keputusan agen
@@ -28,13 +28,13 @@ Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md
 | Uji | Hasil |
 |---|---|
 | lint, typecheck | lulus |
-| `npm test` | 877 lulus |
+| `npm test` | 882 lulus |
 | `test:integration` | 517 lulus |
 | build | lulus (2 peringatan Turbopack "dynamic filesystem access") |
 | e2e demo | 175 lulus, 7 dilewati |
 | e2e P4 | 13 lulus |
 | `docker compose config` produksi dan produksi + egress | lulus |
-| Latihan backup tujuan lokal di stack produksi uji | terenkripsi, alarm ok, restore `VERIFIKASI LULUS` |
+| Latihan backup di stack produksi uji: lokal saja, lalu pindah ke S3 tiruan dengan awalan `cuan-dashboard/produksi` | terenkripsi, alarm ok, restore `VERIFIKASI LULUS`, root bucket ditolak |
 
 Latihan lokal runbook (Docker, penyimpanan S3 tiruan, data sintetis): stack sehat, hanya app membuka port, tiga worker tanpa jalan keluar, impor satu pemilik, sandi sementara, cookie `__Host-` + `Secure`, kunci age di `/dev/shm`, backup terenkripsi, restore `VERIFIKASI LULUS`, blok SQL bagian 8 (di-rollback), tidak ada rahasia di log atau image.
 
@@ -46,6 +46,7 @@ Latihan lokal runbook (Docker, penyimpanan S3 tiruan, data sintetis): stack seha
 3. Tidak ada UI atau CLI untuk membuat koneksi live dan akun iklan; runbook memakai SQL.
 4. Alarm umur backup hanya tampil di aplikasi; tidak ada kanal luar.
 5. Container web punya jalan keluar internet (jaringan `edge`, dibutuhkan untuk publikasi loopback dan tombol sinkron katalog).
+6. Skrip `deploy/latihan/*` disesuaikan ke awalan baru tetapi tidak dijalankan ulang. Env staging di VPS yang `OFFSITE_REMOTE`-nya di luar `cuan-dashboard/` akan ditolak sampai diubah.
 
 ## Yang harus dibuktikan Hermes di VPS
 

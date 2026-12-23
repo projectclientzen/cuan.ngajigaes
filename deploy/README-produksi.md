@@ -2,7 +2,7 @@
 
 Dasar: [KEPUTUSAN-B1-B5.md](../eksekusi/KEPUTUSAN-B1-B5.md) "subdomain staging menjadi produksi" (23 Des 2026). Pemilik tidak memakai terminal; semua perintah dijalankan Hermes di VPS. Latar umum (kapasitas, proksi, rotasi): [README.md](README.md).
 
-Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal (tujuan lokal dan S3 tiruan). **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata.
+Status paket: compose produksi, gen env, impor satu pemilik, sandi sementara, backup dan restore sudah dijalankan di Docker lokal (lokal saja dan S3 tiruan). **Belum diuji**: VPS nyata, nginx host, sertifikat, R2 nyata, konektor nyata.
 
 ## Aturan
 
@@ -101,7 +101,7 @@ Sandi **jangan** diterbitkan dulu: lakukan di bagian 7, setelah alamat produksi 
 
 ## 5. Backup harian terenkripsi di VPS (wajib sebelum data asli)
 
-Keputusan pemilik 23 Des 2026: produksi menyala dulu, R2 menyusul (bagian 10). Sampai itu `OFFSITE_REMOTE=/backup/salinan` (bawaan contoh): salinan terenkripsi di volume VPS yang sama.
+Keputusan pemilik 23 Des 2026: produksi menyala dulu, R2 menyusul (bagian 10). Sampai itu `OFFSITE_REMOTE=` dibiarkan kosong (bawaan contoh): backup terenkripsi hanya di volume VPS (`/backup`).
 
 **Risiko yang diterima pemilik**: VPS hilang = backup ikut hilang. Data isian manual (target, biaya, rekonsiliasi, catatan CRM, pengaturan) tidak bisa dipulihkan; order Scalev dan belanja Meta bisa ditarik ulang. Sebut di laporan.
 
@@ -114,10 +114,10 @@ chmod 0400 $K/pribadi.txt && chown -R 1000:1000 $K
 # Uji kunci SEBELUM dipakai: harus mencetak "uji"
 echo uji | docker run --rm -i -v $K/pribadi.txt:/k:ro --entrypoint sh ngajigaes-ops:produksi -c 'age -r "$(grep -o "age1[0-9a-z]*" /k | head -1)" | age -d -i /k'
 sed -i "s#^AGE_RECIPIENT=.*#AGE_RECIPIENT=$(grep -o 'age1[0-9a-z]*' $K/pribadi.txt | head -1)#" env.ops.production
-$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # "verifikasi tujuan OK"; PERINGATAN tujuan lokal itu wajar
+$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # "selesai"; PERINGATAN OFFSITE_REMOTE kosong itu wajar
 $DCO up -d backup                                    # harian 19:00 UTC = 02:00 WIB
-$DCO run --rm --no-deps --entrypoint sh backup -c 'ls "$OFFSITE_REMOTE"'    # ada .dump.age, .sha256, .snapshot.json
-$DCO run --rm --no-deps --entrypoint sh backup -c 'head -c 21 "$(ls "$OFFSITE_REMOTE"/*.dump.age | tail -1)"; echo'   # age-encryption.org/v1
+$DCO run --rm --no-deps --entrypoint sh backup -c 'ls /backup'    # ada .dump.age, .sha256, .snapshot.json
+$DCO run --rm --no-deps --entrypoint sh backup -c 'head -c 21 "$(ls /backup/*.dump.age | tail -1)"; echo'   # age-encryption.org/v1
 $DC exec -T worker npm run ops:check                 # baris backup: ok
 ```
 
@@ -301,16 +301,17 @@ Belum pernah dilakukan: uji penetrasi eksternal.
 
 ## 10. Pasang R2 (saat kredensial tersedia; wajib sebelum WhatsApp)
 
-Kredensial R2 sudah ada di VPS, jadi boleh dipasang bersama produksi (tetap bukan gerbang). Keputusan pemilik 23 Des: **bucket dan token bersama** dengan aplikasi lain, awalan `cuan-dashboard/produksi`. Jangan membaca, menimpa atau menghapus awalan lain, dan jangan memakai `rclone sync`, `delete` atau `purge` pada bucket. Risiko yang diterima: token berlaku per bucket, jadi container backup yang dibobol bisa membaca atau menghapus backup aplikasi lain. Jangan salin nilai kredensial ke laporan.
+Kredensial R2 sudah ada di VPS, jadi boleh dipasang bersama produksi (tetap bukan gerbang). Bagian 5 dan 6 (lokal) tetap wajib lulus. Keputusan pemilik 23 Des: **bucket dan token bersama** dengan aplikasi lain, awalan `cuan-dashboard/produksi`. Jangan membaca, menimpa atau menghapus awalan lain, dan jangan memakai `rclone sync`, `delete` atau `purge` pada bucket. Risiko yang diterima: token berlaku per bucket, jadi container backup yang dibobol bisa membaca atau menghapus backup aplikasi lain. Skrip backup dan restore menolak `OFFSITE_REMOTE` yang bukan `remote:bucket/cuan-dashboard/<nama>`. Jangan salin nilai kredensial ke laporan.
 
-1. Di `env.ops.production`: hapus baris `OFFSITE_REMOTE=/backup/salinan`, buka komentar blok R2, isi `<bucket>`, `<id-akun>` dan kunci akses dari env server yang sudah ada. Pastikan `OFFSITE_REMOTE` berakhir `/cuan-dashboard/produksi`. `AGE_RECIPIENT` tidak berubah.
-2. Jalankan:
+1. Di `env.ops.production`: hapus baris `OFFSITE_REMOTE=`, buka komentar blok R2, isi `<bucket>`, `<id-akun>` dan kunci akses dari env server yang sudah ada. `OFFSITE_REMOTE` berakhir `/cuan-dashboard/produksi`. `AGE_RECIPIENT` tidak berubah.
+2. Jalankan berurutan. Riwayat lokal **harus naik dulu**: setelah R2 aktif, skrip hanya menyimpan 3 hari di VPS.
 
 ```sh
+$DCO stop backup
+$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone copy /backup "$OFFSITE_REMOTE" --max-depth 1 --include "*.dump.age" --include "*.sha256" --include "*.snapshot.json" --s3-no-check-bucket'
 $DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup   # "verifikasi tujuan OK", tanpa PERINGATAN
-$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone copy /backup/salinan "$OFFSITE_REMOTE" --s3-no-check-bucket'   # riwayat lokal ikut naik
 $DCO run --rm --no-deps --entrypoint sh backup -c 'rclone lsf "$OFFSITE_REMOTE"'    # ada .dump.age, .sha256, .snapshot.json
-$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone cat "$OFFSITE_REMOTE/$(rclone lsf "$OFFSITE_REMOTE" --include "*.dump.age" | tail -1)" | head -c 21; echo'   # age-encryption.org/v1
+$DCO run --rm --no-deps --entrypoint sh backup -c 'rclone cat "$OFFSITE_REMOTE/$(rclone lsf "$OFFSITE_REMOTE" --files-only --include "*.dump.age" | tail -1)" | head -c 21; echo'   # age-encryption.org/v1
 $DCO up -d backup                                    # penjadwal memuat env baru
 ```
 

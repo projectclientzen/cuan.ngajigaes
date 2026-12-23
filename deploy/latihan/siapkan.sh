@@ -22,7 +22,7 @@ sed -e "s#GANTI_hex_acak_32_byte#$pg#g" \
     -e "s#^IDENTITY_KEY=.*#IDENTITY_KEY=$(openssl rand -base64 48 | tr -d '\n')#" \
     "$deploy/env.staging.example" > "$W/env.staging"
 sed -e "s#^AGE_RECIPIENT=.*#AGE_RECIPIENT=$PUB#" \
-    -e "s#^OFFSITE_REMOTE=.*#OFFSITE_REMOTE=offsite:ngajigaes-backup/staging#" \
+    -e "s#^OFFSITE_REMOTE=.*#OFFSITE_REMOTE=offsite:ngajigaes-backup/cuan-dashboard/staging#" \
     -e "s#^RCLONE_CONFIG_OFFSITE_ENDPOINT=.*#RCLONE_CONFIG_OFFSITE_ENDPOINT=http://offsite:9000#" \
     -e "s#^RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=.*#RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=$ak#" \
     -e "s#^RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=.*#RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=$sk#" \

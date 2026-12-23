@@ -134,12 +134,12 @@ age-keygen -o kunci-backup-staging.txt        # mencetak "Public key: age1..."
 - Simpan `kunci-backup-staging.txt` (kunci pribadi) di **dua tempat terpisah di luar VPS** (mis. pengelola kata sandi dan brankas/USB fisik). Kehilangan kunci ini berarti semua backup tidak bisa dibuka. Kunci pribadi tidak pernah dikirim lewat chat atau commit.
 - Uji kunci sebelum percaya: `echo uji | age -r age1... | age -d -i kunci-backup-staging.txt` harus mencetak `uji`.
 
-**Penyimpanan luar VPS**: isi `OFFSITE_REMOTE=offsite:<bucket>/staging` dan `RCLONE_CONFIG_OFFSITE_*` di `env.ops` sesuai penyedia ([dokumentasi rclone](https://rclone.org/s3/)). Kunci akses hanya untuk bucket itu.
+**Penyimpanan luar VPS**: isi `OFFSITE_REMOTE=offsite:<bucket>/cuan-dashboard/staging` dan `RCLONE_CONFIG_OFFSITE_*` di `env.ops` sesuai penyedia ([dokumentasi rclone](https://rclone.org/s3/)). Kunci akses hanya untuk bucket itu.
 
 ```sh
 $DC --profile nginx --profile ops up -d backup     # penjadwal harian BACKUP_AT_UTC (19:00 UTC = 02:00 WIB)
 $DC logs -f backup                                  # putaran, unggah, "verifikasi tujuan OK", retensi
-$DC run --rm --no-deps --entrypoint rclone backup ls offsite:<bucket>/staging   # isi tujuan
+$DC run --rm --no-deps --entrypoint rclone backup ls offsite:<bucket>/cuan-dashboard/staging   # isi tujuan
 ```
 
 Satu putaran: `pg_dump` → age → `/backup/pending` → unggah → unduh ulang dan cocokkan sha256 → baru dipindah ke `/backup` (folder yang dipantau alarm umur backup) → retensi 14 harian, 8 mingguan, 12 bulanan di tujuan; lokal 3 hari. Putaran gagal tetap di `pending` dan diunggah pada putaran berikutnya; selama gagal, alarm umur backup (`ops:check`) berbunyi setelah 26 jam. Alternatif tanpa Docker: `systemd/ngajigaes-backup.timer`.
@@ -152,7 +152,7 @@ Dilakukan pemilik atau orang yang ditunjuk, **dari penyimpanan luar VPS**, ke da
 install -m 0400 -o 1000 -g 1000 /aman/kunci-backup-staging.txt /root/kunci-sementara.txt     # milik uid 1000 agar terbaca kontainer non-root
 PGPW=$(grep '^POSTGRES_PASSWORD=' env.staging | cut -d= -f2)
 $DC --profile ops run --rm --no-deps -v /root/kunci-sementara.txt:/kunci/pribadi.txt:ro \
-  -e AGE_IDENTITY_FILE=/kunci/pribadi.txt -e OFFSITE_REMOTE=offsite:<bucket>/staging \
+  -e AGE_IDENTITY_FILE=/kunci/pribadi.txt -e OFFSITE_REMOTE=offsite:<bucket>/cuan-dashboard/staging \
   -e TARGET_URL="postgres://ngajigaes:$PGPW@db:5432/ngajigaes_restore_uji" \
   --entrypoint /srv/deploy-scripts/restore-offsite.sh backup latest
 shred -u /root/kunci-sementara.txt
