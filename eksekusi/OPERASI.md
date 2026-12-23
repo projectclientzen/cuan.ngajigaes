@@ -130,6 +130,7 @@ Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `E
 
 | Area | Yang diperiksa | Alarm bila (bawaan, dapat diubah lewat `OPS_*`) |
 |---|---|---|
+| Umum | `schema_migrations` terhadap `db/migrations` | ada migrasi tertunda; peringatan bila berkas tidak terbaca |
 | Scalev | `jobs` inbox/outbox/reconcile, `event_inbox` scalev, koneksi | pekerjaan siap tertua > 10 mnt, `running` macet > 15 mnt, ada `dead`, event belum diterapkan > 5 mnt atau `failed`; koneksi live tanpa keberhasilan > 24 jam |
 | Meta | `ad_accounts`, `sync_runs`, koneksi | laporan lengkap terakhir > 60 mnt (PRD 18), `access_error`, percobaan `failed`; peringatan bila parsial |
 | CRM | `flow_tokens` | timer lewat jatuh tempo > 10 mnt, token `failed`; peringatan bila ada `held` |
@@ -137,12 +138,24 @@ Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `E
 
 Alarm bukan kata akhir: simulasi (`mode simulation`) ditampilkan sebagai tanda "bukan sumber nyata" supaya status hijau tidak dibaca sebagai sumber nyata sehat. **Celah yang tersisa:** pengiriman email/Telegram nyata belum ada (adaptor terkunci, belum diuji ke penyedia). Sebelum produksi pemilik memutuskan kanal (B5), lalu adaptor dibuka dan diuji dengan akun uji.
 
+**Status migrasi.** Bila kode lebih baru dari database, aplikasi tetap jalan lewat jalur mentah yang lambat (staging pernah berhari-hari di 0960). Cara melihatnya:
+
+| Tempat | Isi |
+|---|---|
+| `GET /api/v1/health` (tanpa login) | `{"status":"degraded","migrations":{"pending":N,"latest_applied":"0960","latest_available":"1091"}}`; `ok` bila `pending` 0. HTTP 503 dengan `migrations: null` bila database atau daftar migrasi tidak terbaca. Demo: `ok`, `migrations: null` |
+| Log saat start (web, worker, worker CRM, worker WooWa) | satu baris `PERINGATAN: N migrasi database tertunda` |
+| Alarm `umum:db.migrations_pending` (kritis) | di Pengaturan "Alarm ke pemilik" dan `ops:check`; ikut jeda ulang, pulih dan penerima alarm lain. Butuh worker utama jalan |
+| `npm run db:migrate -- --status` | daftar per berkas, `[ ]` = belum diterapkan |
+
+`pending` membandingkan berkas di dalam rilis yang sedang jalan dengan `schema_migrations`. HTTP 200 tetap dikirim saat `degraded` karena tertunda, jadi pemantau luar harus membaca `status`, bukan kode HTTP.
+
 Tindakan per alarm:
 - **Antrean macet atau `dead`**: lihat `select queue, kind, attempts, last_error from jobs where state in ('dead','failed') order by finished_at desc limit 20` (galat sudah bebas PII). Perbaiki penyebab, lalu kembalikan ke antrean: `update jobs set state='queued', attempts=0, run_at=now() where id = ...`.
 - **Inbox gagal atau karantina**: webhook cacat tersimpan sebagai karantina dengan `payload_sha256`; periksa `signature_valid`. Jangan memproses ulang manual tanpa memeriksa tanda tangan.
 - **Meta terlambat atau `access_error`**: omzet dan CRM tetap berjalan; saran iklan ditahan otomatis. Periksa token (Hermes), lalu jalankan sinkron ulang. Jangan mencabut token hanya untuk menguji.
 - **Pesan `sending` atau `unknown` macet**: jangan kirim ulang. Gunakan "Periksa status" di detail broadcast; kirim ulang hanya bila penyedia memastikan pesan tidak ada.
 - **Henti darurat**: dari UI Broadcast (pemilik/CS) atau `woowa_sender.halted`. Membuka kembali hanya oleh pemilik dengan tiga konfirmasi dan tanpa pesan `sending`/`unknown`.
+- **Migrasi tertunda**: cadangkan dulu (`ops-backup.sh`, bagian 4), lalu `npm run db:migrate` (Compose: `docker compose ... run --rm migrate`), mulai ulang web dan worker, cek `GET /api/v1/health` = `ok`.
 
 ## 6. Pemulihan dari backup (teruji lokal, `npm run ops:drill`)
 
@@ -277,6 +290,8 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 | Cek akses | `npm run katalog:scalev -- --bentuk` | tanpa database; butuh `APP_MODE=live`, `CONNECTORS_ENABLED=true`, `SCALEV_API_KEY` (opsional `SCALEV_STORE_ID`) |
 
 **Syarat live:** koneksi Scalev toko bermode `live` dengan `secret_ref` (token baca: scope `product:list`, `product:read`), dan ID toko Scalev (`capabilities.store_id`, atau `id_scalev` toko di YAML keputusan).
+
+**ID toko dan galat API.** ID toko harus angka atau diawali `store_` (pola `store_id` OpenAPI `GET /v3/products`; boleh beberapa, dipisah koma). Nilai lain ditolak sebelum memanggil API, dengan pesan yang menyebut sumbernya (`SCALEV_STORE_ID`, `connections.capabilities.store_id` atau `stores.external_id` toko), tanpa mencetak nilainya. Balasan 4xx ditampilkan sebagai `API baca Scalev membalas <kode>. <kunci galat/pesan>` (maks 200 karakter, teks dikutip, email, angka panjang dan token disamarkan; badan bukan JSON hanya panjangnya).
 
 **Di mode test/staging** (`APP_MODE=test`) tombol dan `--terapkan` ditolak ("Penerapan katalog hanya di APP_MODE=live. ..."), jadi produk contoh tidak tercampur dengan data Scalev nyata di database staging. Dry-run tanpa flag menghitung katalog sintetis dan berlabel "SINTETIS, bukan data Scalev". `--sumber=scalev` membaca katalog Scalev nyata lalu menampilkan rencana terhadap database (tambah, ubah, hilang) dan berapa ID varian pada order yang ada di katalog. `NG_KATALOG_FIXTURE=1` hanya untuk tes; jangan dipasang di server.
 
