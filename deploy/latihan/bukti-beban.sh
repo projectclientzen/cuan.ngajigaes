@@ -55,7 +55,7 @@ awk '{
 } END { for (k in n) printf "  %-34s sampel %3d  CPU maks %7.1f%%  CPU rata-rata %6.1f%%  RAM maks %7.1f MiB\n", k, n[k], maxc[k], sumc[k]/n[k], maxm[k] }' "$SAMPLES" | sort
 
 hr "5. RTO realistis: backup terenkripsi 100.000 order -> luar VPS -> restore ke database kosong -> verifikasi (OPERASI bagian 6)"
-OFF=offsite:ngajigaes-backup
+OFF=offsite:ngajigaes-backup/cuan-dashboard
 DCO="$W/dc --profile nginx --profile ops"
 t0=$(date +%s)
 $DCO run --rm --no-deps -T -e DATABASE_URL="postgres://ngajigaes:$PGPW@db:5432/ngajigaes_perf" -e OFFSITE_REMOTE="$OFF/beban" --entrypoint /srv/deploy-scripts/backup-offsite.sh backup 2>&1 | grep -E "backup-offsite|ops-backup" | cut -c1-200 | sed 's/^/  /'

@@ -89,7 +89,7 @@ export interface HttpClientOptions {
 }
 
 /** Pola `store_id` pada OpenAPI Scalev GET /v3/products. */
-const STORE_ID_RE = /^(?:[1-9][0-9]*|store_[A-Za-z0-9]+)(,(?:[1-9][0-9]*|store_[A-Za-z0-9]+))*$/;
+export const STORE_ID_RE = /^(?:[1-9][0-9]*|store_[A-Za-z0-9]+)(,(?:[1-9][0-9]*|store_[A-Za-z0-9]+))*$/;
 
 /**
  * Ringkasan badan galat untuk diagnosis: hanya kunci galat/pesan yang dikenal, nilai dikutip disamarkan, maks 200 karakter.

@@ -1,6 +1,8 @@
 # Rahasia dan artefak lokal. Tidak ada yang boleh masuk Git.
 env.staging
 env.ops
+env.production
+env.ops.production
 *.pem
 *.key
 *.age

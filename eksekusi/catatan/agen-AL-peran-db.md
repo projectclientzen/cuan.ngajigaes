@@ -1,6 +1,6 @@
 # Agen AL: pemisahan peran database (R-01)
 
-Cabang `agen/peran-db`. Rancangan dan hak tiap peran: [KEAMANAN.md](../KEAMANAN.md) bagian 3k. Belum dipasang di server mana pun.
+Cabang `agen/peran-db`. Rancangan dan hak tiap peran: [KEAMANAN.md](../KEAMANAN.md) bagian 3k. Belum dipasang di server mana pun. Langkah di bawah untuk staging; produksi ada di bagian "Produksi".
 
 ## Staging yang sudah jalan: naik
 
@@ -52,90 +52,11 @@ NG_TAG=sebelum $DC --profile ops up -d --no-deps backup
 
 Ubah `NG_*_DB_PASSWORD` di env, lalu `$DC --profile nginx up -d`. `roles` memasang sandi baru dan layanan yang URL-nya berubah dibuat ulang.
 
-## Untuk orchestrator: gabungkan ke paket produksi (Agen AK)
+## Produksi
 
-Berkas Agen AK tidak saya ubah. Uji gabung `git merge-tree` antara `agen/peran-db` dan `agen/paket-produksi` bersih pada 23 Des 2026. Yang harus ditambahkan sesudah digabung, sebelum produksi naik:
+Paket produksi Agen AK sudah digabung ke cabang ini dan memakai peran yang sama: layanan `roles`, URL per peran, tiga sandi di `env.production.example`, gerbang butir 12 baru. Prosedur untuk produksi yang sudah berjalan ada di [deploy/README-produksi.md](../../deploy/README-produksi.md), "Pasang peran DB pada produksi yang SUDAH berjalan".
 
-### `deploy/docker-compose.production.yml`
-
-```yaml
-x-tanpa-sandi-db: &tanpa-sandi-db
-  POSTGRES_PASSWORD: ""
-  NG_MIGRATE_DB_PASSWORD: ""
-  NG_APP_DB_PASSWORD: ""
-  NG_WORKER_DB_PASSWORD: ""
-
-# x-worker: ganti `environment: *live` menjadi
-  environment: &worker-env
-    <<: [*live, *tanpa-sandi-db]
-    DATABASE_URL: postgres://ngajigaes_worker:${NG_WORKER_DB_PASSWORD:?isi NG_WORKER_DB_PASSWORD di env.production}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
-
-services:
-  roles:                      # layanan baru
-    <<: *app-env
-    image: ngajigaes-worker:${NG_TAG:-produksi}
-    build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
-    init: true
-    restart: "no"
-    command: ["npm", "run", "db:roles"]
-    environment:
-      <<: *live
-      ADMIN_DATABASE_URL: postgres://${POSTGRES_USER:-ngajigaes}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
-      NG_MIGRATE_DB_PASSWORD: ${NG_MIGRATE_DB_PASSWORD:?isi NG_MIGRATE_DB_PASSWORD di env.production}
-      NG_APP_DB_PASSWORD: ${NG_APP_DB_PASSWORD:?isi NG_APP_DB_PASSWORD di env.production}
-      NG_WORKER_DB_PASSWORD: ${NG_WORKER_DB_PASSWORD:?isi NG_WORKER_DB_PASSWORD di env.production}
-    networks: [backend]
-    depends_on:
-      db: { condition: service_healthy }
-
-  migrate:                    # ganti environment dan depends_on
-    environment:
-      <<: [*live, *tanpa-sandi-db]
-      MIGRATE_DATABASE_URL: postgres://ngajigaes_migrate:${NG_MIGRATE_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
-    depends_on:
-      roles: { condition: service_completed_successfully }
-
-  app:                        # ganti environment
-    environment:
-      <<: [*live, *tanpa-sandi-db]
-      DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD:?isi NG_APP_DB_PASSWORD di env.production}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
-
-  worker:                     # ganti environment (worker-crm dan worker-woowa mewarisi x-worker)
-    environment:
-      <<: *worker-env
-      OPS_BACKUP_DIR: /var/backups/ngajigaes
-
-  backup:                     # ganti environment
-    environment:
-      <<: [*live, *tanpa-sandi-db]
-      DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_prod}
-```
-
-### `deploy/env.production.example`
-
-Hapus baris `DATABASE_URL=`, ganti dengan:
-
-```
-# Tiga sandi berbeda, min. 24 karakter. Compose menyusun DATABASE_URL tiap layanan.
-NG_MIGRATE_DB_PASSWORD=GANTI_sandi_peran_migrate
-NG_APP_DB_PASSWORD=GANTI_sandi_peran_app
-NG_WORKER_DB_PASSWORD=GANTI_sandi_peran_worker
-```
-
-`gen-env-staging.sh` di cabang ini sudah mengisi ketiga placeholder itu, juga untuk `production`.
-
-### `app/tests/unit/deploy-compose.test.ts` (bagian produksi)
-
-- Daftar layanan: tambah `roles`.
-- "dibatasi CPU dan RAM": kecualikan `roles` seperti `migrate`.
-- Tes `gen-env-staging.sh production`: ganti `expect(e.DATABASE_URL).toBe(...)` dan `loadEnv(e)` dengan `loadEnv({ ...e, DATABASE_URL: \`postgres://ngajigaes_app:${e.NG_APP_DB_PASSWORD}@db:5432/ngajigaes_prod\` })`.
-
-### `deploy/README-produksi.md`
-
-- Bagian 2: tambahkan `NG_MIGRATE_DB_PASSWORD NG_APP_DB_PASSWORD NG_WORKER_DB_PASSWORD` ke perulangan pemeriksaan "SAMA".
-- Bagian 3: `$DC ps -a` mengharapkan `roles` dan `migrate` Exited (0).
-- Bagian 9 butir 12: ganti perintah dengan dua kueri langkah 7 di atas (database `ngajigaes_prod`). `ngajigaes` tetap `t` karena ia superuser bawaan PostgreSQL; yang harus `f` adalah `ngajigaes_app`, `ngajigaes_migrate`, `ngajigaes_worker`, dan `pg_stat_activity` tidak memuat `ngajigaes`.
-- Bagian 6 (restore) tidak berubah: `TARGET_URL` tetap superuser.
+Diperiksa lokal (PostgreSQL 16, tanpa kontainer): database dimigrasi dan diisi `aktivasi:impor` oleh kode `main-g5fjx8` sebagai superuser mode live, lalu `db:roles`, migrasi 1160, impor dan sandi sementara sebagai `ngajigaes_worker`, web mode live sebagai `ngajigaes_app`, kueri butir 12, `ops:check`, backup sebagai `ngajigaes_app` dan restore `VERIFIKASI LULUS`.
 
 ## Yang belum diuji
 

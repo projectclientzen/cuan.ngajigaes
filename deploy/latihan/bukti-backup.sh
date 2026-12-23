@@ -7,7 +7,7 @@ set -uo pipefail
 W="${LATIHAN_DIR:?LATIHAN_DIR}"
 FASE="${1:-semua}"   # jadwal (langkah 0-5) | restore (langkah 6-10) | semua
 DC="$W/dc --profile nginx --profile ops"
-OFF=offsite:ngajigaes-backup
+OFF=offsite:ngajigaes-backup/cuan-dashboard
 PGU="postgres://ngajigaes:$(grep '^POSTGRES_PASSWORD=' "$W/env.staging" | cut -d= -f2)@db:5432"
 hr() { echo; echo "=== $*"; }
 sql() { $DC exec -T db psql -U ngajigaes -d "${2:-postgres}" -qAtc "$1"; }
