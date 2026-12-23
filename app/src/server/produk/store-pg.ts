@@ -9,14 +9,12 @@ import { getPool } from "../db/pool";
 import { appendOutbox } from "../db/outbox";
 import { maybeOne, pgCode, rows, toSafeInt, withTx, type Queryable } from "../db/tx";
 import { getClock } from "../dataset";
-import { getEnv } from "../env";
 import { loadMetaConfig } from "../meta/config";
 import { createAdsReader } from "../repo/postgres-ads";
 import type { ProdukStore, Saved, StoreRef, UnmappedRow } from "./store";
 
-/** UUID iklan toko urut ID API. Kosong di live (iklan menunggu validasi Meta) dan untuk toko tanpa akun iklan. */
+/** UUID iklan toko urut ID API. Kosong untuk toko tanpa akun iklan. */
 async function adUuids(q: Queryable, storeUuid: string): Promise<string[]> {
-  if (getEnv().mode === "live") return [];
   return createAdsReader({ db: () => q, now: () => getClock().now(), staleAfterMinutes: loadMetaConfig().staleAfterMinutes }).adIds(storeUuid);
 }
 
