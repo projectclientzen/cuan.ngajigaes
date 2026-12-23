@@ -26,7 +26,6 @@ cek5
 | Toko: nama, kode, ID toko Scalev | bagian 4 (B1.1) |
 | Target omzet, pagu iklan, dana tes per bulan | bagian 4 (B1.2, B1.4, B1.5) |
 | Produk aktif: SKU, nama, harga, ID varian Scalev | bagian 4 (B3.1). ID varian bisa dibaca dari dashboard Scalev |
-| Bucket R2 dan token "Object Read & Write" **satu bucket** (boleh menyusul) | bagian 10 |
 
 Tanpa B1.2, B1.4, B1.5 dan B3.1 akun pemilik tidak bisa dibuat. Jangan mengarang angka.
 
@@ -302,9 +301,9 @@ Belum pernah dilakukan: uji penetrasi eksternal.
 
 ## 10. Pasang R2 (saat kredensial tersedia; wajib sebelum WhatsApp)
 
-Butuh dari pemilik: bucket R2 dan token "Object Read & Write" **satu bucket**.
+Kredensial R2 sudah ada di VPS, jadi boleh dipasang bersama produksi (tetap bukan gerbang). Keputusan pemilik 23 Des: **bucket dan token bersama** dengan aplikasi lain, awalan `cuan-dashboard/produksi`. Jangan membaca, menimpa atau menghapus awalan lain, dan jangan memakai `rclone sync`, `delete` atau `purge` pada bucket. Risiko yang diterima: token berlaku per bucket, jadi container backup yang dibobol bisa membaca atau menghapus backup aplikasi lain. Jangan salin nilai kredensial ke laporan.
 
-1. Di `env.ops.production`: hapus baris `OFFSITE_REMOTE=/backup/salinan`, buka komentar blok R2, isi `<bucket>`, `<id-akun>` dan kunci akses. `AGE_RECIPIENT` tidak berubah.
+1. Di `env.ops.production`: hapus baris `OFFSITE_REMOTE=/backup/salinan`, buka komentar blok R2, isi `<bucket>`, `<id-akun>` dan kunci akses dari env server yang sudah ada. Pastikan `OFFSITE_REMOTE` berakhir `/cuan-dashboard/produksi`. `AGE_RECIPIENT` tidak berubah.
 2. Jalankan:
 
 ```sh

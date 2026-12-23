@@ -2,7 +2,7 @@
 
 Branch `agen/paket-produksi` dari `f7b2abd`. Tanggal 23 Des 2026. Tidak ada deploy, jaringan ke penyedia asli, atau kunci nyata.
 
-Susulan (sesudah merge `main-g5fjx8` 78f33b5): R2 bukan gerbang produksi (backup terenkripsi lokal dulu, R2 di README bagian 10); `META_PURCHASE_VALUE_VALIDATED=true` di contoh env produksi; `id_scalev` divalidasi dan wajib di live.
+Susulan (sesudah merge `main-g5fjx8` 78f33b5): R2 bukan gerbang produksi (backup terenkripsi lokal dulu, R2 di README bagian 10); `META_PURCHASE_VALUE_VALIDATED=true` di contoh env produksi; `id_scalev` divalidasi dan wajib di live. Sesudah `affcb80`: R2 memakai bucket dan token bersama, awalan `cuan-dashboard/produksi`.
 
 Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md).
 

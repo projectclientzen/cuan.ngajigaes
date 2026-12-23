@@ -90,7 +90,7 @@ describe("deploy/docker-compose.production", () => {
     expect(e.APP_MODE).toBe("live");
     expect(() => loadEnv(e)).toThrow();
     expect(envFile(read("env.ops.production.example")).OFFSITE_REMOTE).toBe("/backup/salinan");
-    expect(read("env.ops.production.example")).toMatch(/^#OFFSITE_REMOTE=offsite:.+\/produksi$/m);
+    expect(read("env.ops.production.example")).toMatch(/^#OFFSITE_REMOTE=offsite:[^/]+\/cuan-dashboard\/produksi$/m);
   });
 
   it("gen-env-staging.sh production membuat rahasia yang diterima mode live", () => {
