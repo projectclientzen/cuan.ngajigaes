@@ -9,6 +9,8 @@
 limit_req_zone $binary_remote_addr zone=webhooks_produksi:10m rate=20r/s;
 # WooWa terpisah dan lebih longgar (R-36): semua balasan STOP datang dari satu IP penyedia, 503 bisa menghilangkannya.
 limit_req_zone $binary_remote_addr zone=woowa_webhooks_produksi:10m rate=100r/s;
+# Masuk: tiap percobaan menghitung scrypt. Penguncian di aplikasi per akun; banjir login acak dari satu IP ditahan di sini.
+limit_req_zone $binary_remote_addr zone=masuk_produksi:10m rate=2r/s;
 
 upstream ngajigaes_produksi_app {
   # Port loopback sesuai ports: di deploy/docker-compose.production.yml.
@@ -51,6 +53,13 @@ server {
     proxy_read_timeout 1h;
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Accel-Buffering no always;
+  }
+
+  location = /api/v1/session {
+    include /etc/nginx/snippets/proxy-headers.conf;
+    limit_req zone=masuk_produksi burst=10 nodelay;
+    limit_req_status 429;
+    proxy_pass http://ngajigaes_produksi_app;
   }
 
   location /api/webhooks/ {
