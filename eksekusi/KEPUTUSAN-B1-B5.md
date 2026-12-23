@@ -181,8 +181,10 @@ MZ: VPS Contabo milik sendiri (yang dipakai Hermes) boleh langsung dipakai untuk
 ### Keputusan MZ 23 Des 2026: pengukuran 3 lapis (menggantikan B1.3b UTM)
 
 MZ memilih pendekatan tanpa UTM:
-1. **Ringkasan (uang nyata):** omzet lunas Scalev (`gross_revenue`, tidak dipotong fee), belanja Meta, ROAS total = omzet ÷ belanja, gross profit = omzet − belanja.
+1. **Ringkasan (uang nyata):** omzet lunas Scalev (nilai barang setelah diskon, `goods_net` sesuai PRD 288; tidak dipotong fee dan tidak termasuk biaya pembayaran yang dibayar pembeli, mis. Rp98.000 tetap Rp98.000), belanja Meta, ROAS total = omzet ÷ belanja, gross profit = omzet − belanja.
 2. **Menu Iklan (optimasi):** purchase value Meta, ROAS Meta, CPA, estimasi profit menurut Meta, per campaign/ad.
 3. **Menu "Di luar iklan":** omzet Scalev − purchase value Meta per hari = sisa omzet organik dan lainnya. Nilai negatif ditampilkan sebagai peringatan "Meta mengklaim lebih dari uang masuk".
 
 UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixel Scalev apakah event Purchase terkirim saat order dibuat atau saat lunas. Dikerjakan Agen AD.
+
+> Koreksi 23 Des 2026: catatan awal orchestrator menyebut `gross_revenue`. Itu keliru. `gross_revenue` Scalev bisa memuat `other_income` seperti biaya QRIS yang dibayar pembeli. Aplikasi sejak awal memakai `goods_net`, sesuai PRD 288 dan maksud MZ (ditemukan Agen AD).
