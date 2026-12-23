@@ -202,3 +202,10 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - **R2 tidak menjadi gerbang produksi.** MZ memilih produksi laporan menyala dulu, backup luar VPS (R2) dipasang paralel. Pengganti sementara: backup harian terenkripsi di VPS (profil `ops`, tujuan lokal) dan latihan restore dari salinan lokal. Risiko yang diterima: bila VPS hilang sebelum R2 terpasang, data yang diisi manual (target, biaya, keputusan rekonsiliasi, catatan CRM, pengaturan) hilang; order Scalev dan belanja Meta bisa ditarik ulang. R2 tetap wajib sebelum WhatsApp (Fase 4).
 - **Purchase value Meta tervalidasi.** MZ mencocokkan angka Hermes 8 T4 (akun 02b, 16–22 Des 2026: 46 purchase, Rp4.999.301) dengan Ads Manager: sama. `META_PURCHASE_VALUE_VALIDATED=true` boleh diisi di env produksi.
 - Email akun owner produksi diberikan MZ langsung ke Hermes; tidak ditulis di repo.
+
+### Keputusan MZ 23 Des 2026 (lanjutan): R2 memakai bucket dan token bersama
+
+- Laporan Hermes (branch `hermes/r2-catatan-1`, 23 Des 15.22 WIB, tidak digabung karena mengubah CLAUDE.md): R2 sudah hidup di VPS, satu bucket dipakai bersama beberapa aplikasi pemilik dengan prefix masing-masing, kredensial ada di env server.
+- MZ memilih **token bersama** untuk backup dashboard, bukan bucket dan token terpisah. Dashboard memakai prefix sendiri `cuan-dashboard/produksi` (dan `cuan-dashboard/staging` bila perlu), tidak pernah membaca, menimpa atau menghapus prefix lain; retensi hanya berjalan di dalam prefix itu.
+- Risiko yang diterima MZ: token R2 berlaku per bucket, bukan per prefix. Bila container backup dashboard dibobol, backup aplikasi lain di bucket yang sama ikut bisa dibaca atau dihapus. Backup dashboard sendiri terenkripsi age.
+- Karena kredensial sudah ada, backup ke R2 bisa dipasang bersama produksi (tetap bukan gerbang).
