@@ -40,7 +40,21 @@ export const RESERVED_LOGIN_RE = /(\.|@)(test|example|invalid|localhost)$/i;
 
 const MFA_PROOF = (code: string): MfaProof => (/^\d{6}$/.test(code.trim()) ? { kind: "totp", code: code.trim() } : { kind: "recovery", code });
 
-export async function loginWithPassword(pool: Pool, input: LoginInput): Promise<LoginResult> {
+// Percobaan per akun berjalan satu per satu: tanpa antrean, permintaan serentak membaca bucket sebelum satu kegagalan
+// pun tercatat. shortcut: per proses; bila web dijalankan lebih dari satu replika, pindahkan hitungan ke database.
+const antrean = new Map<string, Promise<unknown>>();
+
+export function loginWithPassword(pool: Pool, input: LoginInput): Promise<LoginResult> {
+  const key = normLogin(input.login);
+  const giliran = (antrean.get(key) ?? Promise.resolve()).then(() => cobaLogin(pool, input));
+  const ekor: Promise<unknown> = giliran.catch(() => undefined).finally(() => {
+    if (antrean.get(key) === ekor) antrean.delete(key);
+  });
+  antrean.set(key, ekor);
+  return giliran;
+}
+
+async function cobaLogin(pool: Pool, input: LoginInput): Promise<LoginResult> {
   const now = input.now ?? new Date();
   const login = normLogin(input.login);
   const acctBucket = `login:acct:${hmacId("login", login)}`;

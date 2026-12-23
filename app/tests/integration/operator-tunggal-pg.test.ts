@@ -9,6 +9,8 @@ import { emergencyMfaReset } from "../../scripts/lib/mfa-reset";
 import { seedTestData, SEED_USERS } from "../../scripts/lib/seed";
 import { confirmEnrollment, startEnrollment } from "../../src/server/auth-mfa";
 import { loginWithPassword } from "../../src/server/auth-login";
+import { confirmMfaCode, type AuthContext } from "../../src/server/auth";
+import { ACCOUNT_POLICY, MFA_POLICY } from "../../src/server/auth-ratelimit";
 import { withDatabase } from "../../src/server/db/url";
 import { withTx } from "../../src/server/db/tx";
 import type { ApiError, ReconListResponse, ReconRowDto } from "../../src/types/api";
@@ -152,6 +154,51 @@ describe("rekonsiliasi: operator tunggal", () => {
     const res = await reviewReq(row.id, { mfa_code: await freshCode() });
     expect(await code(res)).toBe("SAME_USER");
     await expect(pool.query("update ad_reconciliations set status = 'matched', reviewer_id = created_by, reviewed_at = now(), evidence_ref = 'abc' where id = $1", [row.id])).rejects.toThrow(/four_eyes/);
+  });
+});
+
+describe("batas dan pemakaian ulang kode MFA pada tinjau sendiri", () => {
+  const clear = () => pool.query("delete from auth_attempts where bucket = $1", [`mfa:${ownerId}`]);
+
+  it("kode yang sudah dipakai untuk verifikasi masuk ditolak saat tinjau sendiri", async () => {
+    await setFinance(false);
+    await loginOwner();
+    const row = await create();
+    const used = await freshCode();
+    const { POST: verify } = await import("../../src/app/api/v1/auth/mfa/verify/route");
+    expect((await verify(send("POST", "/auth/mfa/verify", { code: used }))).status).toBe(200);
+    expect(await code(await reviewReq(row.id, { mfa_code: used }))).toBe("INVALID_CODE");
+    await setFinance(true);
+    await clear();
+  });
+
+  it("R-40: tebakan serentak berhenti di ambang bucket yang sama dengan verifikasi masuk", async () => {
+    const sid = await loginOwner();
+    await clear();
+    const ctx = { user: { id: ownerId }, sessionId: sid, storeUuid: null } as unknown as AuthContext;
+    const good = await freshCode();
+    const bad = good === "000000" ? "111111" : "000000";
+    const res = await Promise.all(Array.from({ length: 12 }, () => withTx((tx) => confirmMfaCode(tx, ctx, bad), pool)));
+    expect(res.filter((r) => !r.ok && r.retryAfter === null)).toHaveLength(MFA_POLICY.threshold);
+    const { POST: verify } = await import("../../src/app/api/v1/auth/mfa/verify/route");
+    expect((await verify(send("POST", "/auth/mfa/verify", { code: good }))).status).toBe(429);
+    await clear();
+  });
+
+  it("R-40: login serentak tidak melewati ambang penguncian akun (sandi maupun kode MFA)", async () => {
+    const coba = (password: string, extra: { code?: string } = {}) => loginWithPassword(pool, { login: OWNER, password, ip: null, userAgent: "vitest", mfaKey: MFA_KEY, ...extra });
+    const serentak = async (f: () => ReturnType<typeof coba>) => {
+      await pool.query("delete from auth_attempts");
+      const r = await Promise.all(Array.from({ length: 20 }, f));
+      return [r.filter((x) => x.status === "invalid").length, r.filter((x) => x.status === "blocked").length];
+    };
+    const terkunci = [ACCOUNT_POLICY.threshold, 20 - ACCOUNT_POLICY.threshold];
+    expect(await serentak(() => coba("sandi-salah-123456"))).toEqual(terkunci);
+    await pool.query("update users set mfa_required = true where id = $1", [ownerId]);
+    const good = await freshCode();
+    expect(await serentak(() => coba(passwords[OWNER]!, { code: good === "000000" ? "111111" : "000000" }))).toEqual(terkunci);
+    await pool.query("update users set mfa_required = false where id = $1", [ownerId]);
+    await pool.query("delete from auth_attempts");
   });
 });
 

@@ -250,6 +250,8 @@ export type MfaConfirm = { ok: true } | { ok: false; retryAfter: number | null }
  */
 export async function confirmMfaCode(q: Queryable, ctx: AuthContext, code: string, now: Date = new Date()): Promise<MfaConfirm> {
   const bucket = `mfa:${ctx.user.id}`;
+  // Tebakan serentak antre per pengguna, supaya ambang dibaca sesudah kegagalan sebelumnya tercatat.
+  await q.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [bucket]);
   const wait = await retryAfterSec(q, [bucket], now);
   if (wait > 0) return { ok: false, retryAfter: wait };
   const trimmed = code.trim();

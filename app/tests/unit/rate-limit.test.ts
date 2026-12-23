@@ -7,6 +7,9 @@ describe("rateClass", () => {
   it("sinkron katalog Scalev memakai kelas impor", () => {
     expect(cls("POST", "/api/v1/products/sync")).toBe("import");
   });
+  it("R-42: audit pixel (ratusan permintaan Scalev) memakai kelas impor", () => {
+    expect(cls("POST", "/api/v1/ads/outside/pixel-audit")).toBe("import");
+  });
   it.each([
     ["POST", "/api/v1/decisions", "mutation"],
     ["DELETE", "/api/v1/contacts/x/tags", "mutation"],

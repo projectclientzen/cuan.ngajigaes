@@ -18,8 +18,10 @@ export interface PixelRow {
 
 export const pixelTime = (r: PixelRow): number => (typeof r.draft_time === "string" ? Date.parse(r.draft_time) : NaN);
 
-const rupiah = (v: unknown): number | null =>
-  typeof v === "number" && v >= 0 && Number.isFinite(v) ? v : typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v) ? Number(v) : null;
+const rupiah = (v: unknown): number | null => {
+  const n = typeof v === "number" || (typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v)) ? Number(v) : NaN;
+  return n >= 0 && n <= 1e15 ? n : null;
+};
 
 export function pixelAudit(rows: readonly PixelRow[], now: Date, o: { truncated: boolean; simulated: boolean }): PixelAudit {
   const from = new Date(now.getTime() - PIXEL_WINDOW_DAYS * 86_400_000);

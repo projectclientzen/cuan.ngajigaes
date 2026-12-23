@@ -62,7 +62,8 @@ export function purchaseOf(actions: unknown, actionValues: unknown): { purchases
   const num = (l: typeof counts): number | null => {
     const v = l.find((x) => x.action_type === type)?.value;
     const n = typeof v === "number" || (typeof v === "string" && /^\d+(\.\d+)?$/.test(v)) ? Number(v) : NaN;
-    return Number.isFinite(n) && n >= 0 ? n : null;
+    // Batas 1e15: di atas itu melewati numeric(20,4) dan akan menggagalkan seluruh jendela sinkron.
+    return n >= 0 && n <= 1e15 ? n : null;
   };
   const count = num(counts);
   const value = num(values);
