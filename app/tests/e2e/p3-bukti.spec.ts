@@ -48,7 +48,7 @@ test.describe("Bukti P3 keuangan (demo)", () => {
     await ambil(page, "keuangan-pencairan", "/keuangan?tab=pencairan", () => expect(page.getByText(/Dana tidak ditebak dari omzet/)).toBeVisible());
   });
   test("target", async ({ page }) => {
-    await ambil(page, "target", "/target", () => expect(page.getByText("Rp1.749.563").first()).toBeVisible());
+    await ambil(page, "target", "/target", () => expect(page.getByText("Kurang Rp27.993.000").first()).toBeVisible());
   });
   test("akses ditolak", async ({ page }) => {
     await loginAs(page, "Customer Service");

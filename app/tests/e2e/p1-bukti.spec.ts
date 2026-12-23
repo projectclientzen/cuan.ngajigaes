@@ -57,7 +57,7 @@ test.describe("Bukti P1", () => {
       async () => {
         const dialog = page.getByRole("dialog", { name: "Target Desember 2026" });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByText("Rp499.563")).toBeVisible();
+        await expect(dialog.getByText("Rp7.993.000")).toBeVisible();
       },
       async (p) => {
         await p.goto("/target");

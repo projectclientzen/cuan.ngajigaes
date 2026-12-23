@@ -138,6 +138,17 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
       await expect(ringkasan).toContainText(angka, { useInnerText: true });
     }
     await expect(page.getByText("Belum ada data. Hubungkan Scalev")).toHaveCount(0);
+    await expect(ringkasan).toContainText("Kurang Rp24.850.000", { useInnerText: true }); // Rp25.000.000 − omzet Rp150.000
+    await expect(ringkasan).not.toContainText("/ hari");
+    await buka("/target", lebar);
+    await expect(page.locator("main")).toContainText("Kurang Rp24.850.000", { useInnerText: true });
+    const pnl = page.getByRole("table", { name: "PnL harian per tanggal WIB" });
+    // Baris teratas = hari ini (WIB): omzet Rp150.000, Meta Rp50.000, gross profit Rp100.000.
+    const hariIni = pnl.getByRole("row").nth(1);
+    await expect(hariIni).toContainText("berjalan");
+    await expect(hariIni.getByRole("cell").nth(1)).toHaveText("Rp150.000");
+    await expect(hariIni.getByRole("cell").nth(2)).toHaveText("Rp50.000");
+    await expect(hariIni.getByRole("cell").nth(3)).toHaveText("Rp100.000");
     await buka("/iklan", lebar);
     await expect(page.locator("main")).toContainText("Iklan Uji Live");
     await expect(page.locator("main")).not.toContainText(/Contoh memakai|sintetis|1–15 Des/);

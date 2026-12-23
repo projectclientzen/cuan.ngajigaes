@@ -217,15 +217,18 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
           title={`Tren ${metric.noun}`}
           className={t ? undefined : styles.wide}
           action={
-            <MetricPicker
-              options={metrics}
-              value={metricKey}
-              onChange={(v) => {
-                const next = new URLSearchParams(sp.toString());
-                next.set("metric", v);
-                router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-              }}
-            />
+            <>
+              {t && roleCan("finance.read") ? <Button variant="link" href="/target#pnl">PnL harian</Button> : null}
+              <MetricPicker
+                options={metrics}
+                value={metricKey}
+                onChange={(v) => {
+                  const next = new URLSearchParams(sp.toString());
+                  next.set("metric", v);
+                  router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+                }}
+              />
+            </>
           }
         >
           <TrendChart points={points} format={metric.format} metricLabel={metric.noun} />
@@ -239,7 +242,6 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
               basisLabel={t.basis === "gross_profit" ? "gross profit" : undefined}
               provisional={t.actual_state !== "complete"}
               pct={t.pct}
-              dailyNeed={t.daily_need === null ? null : Number(t.daily_need)}
               canEdit={t.can_edit}
               onEdit={() => setGoalOpen(true)}
             />

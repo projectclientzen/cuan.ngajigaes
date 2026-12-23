@@ -10,6 +10,7 @@ import { metaHold } from "./meta-hold";
 import { currentMonth, isMonthId, monthWindow } from "./month";
 import { parseBody, queryObject } from "./params";
 import { getPlanStore, type PlanVersion } from "./plans";
+import { buildTargetPnl } from "./target-pnl";
 
 export { currentMonth } from "./month";
 
@@ -58,7 +59,6 @@ export async function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoS
     pct: known ? (c.pct ?? 0) : null,
     remaining: maybe(c.remaining),
     days_left: c.daysLeft,
-    daily_need: maybe(c.dailyNeed),
     can_edit: ctxCan(ctx, "targets.write"),
     revision: plan?.version ?? 0,
     days_in_month: m.daysInMonth,
@@ -91,10 +91,12 @@ const revisionView = (h: PlanVersion) => ({
 async function respond(ctx: AuthContext, monthId: string, init?: ResponseInit): Promise<Response> {
   const { ds, st } = await loadContext(ctx);
   const m = monthWindow(monthId, getClock().now());
+  const env = buildEnvelope(ctx, ds, st, { from: m.start, to: m.closed });
   const body: TargetResponse = {
-    ...buildEnvelope(ctx, ds, st, { from: m.start, to: m.closed }),
+    ...env,
     target: await buildTargetDetail(ctx, ds, st, monthId),
     history: (await getPlanStore(ctx).history(ctx, monthId)).map(revisionView),
+    pnl: await buildTargetPnl(ctx, env, ds, st, m),
   };
   return json(body, init);
 }

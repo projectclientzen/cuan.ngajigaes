@@ -18,8 +18,6 @@ export interface GoalCardProps {
   provisional?: boolean;
   /** Bila tidak diberikan dihitung dari actual / goal. */
   pct?: number | null;
-  /** Kebutuhan per hari (dibulatkan ke atas). null = belum bisa dihitung. */
-  dailyNeed: number | null;
   /** true bila pengguna berizin mengubah target. */
   canEdit?: boolean;
   /** Dipakai dari komponen klien. */
@@ -32,12 +30,11 @@ export interface GoalCardProps {
 }
 
 /** Kartu target bulanan hijau berilustrasi masjid. Tinggi awal 337 px (306 px di ponsel). */
-export function GoalCard({ monthLabel, goal, actual, basisLabel, provisional = false, pct, dailyNeed, canEdit = false, onEdit, editHref, decorativeEdit = false, className }: GoalCardProps) {
+export function GoalCard({ monthLabel, goal, actual, basisLabel, provisional = false, pct, canEdit = false, onEdit, editHref, decorativeEdit = false, className }: GoalCardProps) {
   const headingId = useId();
   const cls = [styles.goal, className ?? ""].filter(Boolean).join(" ");
   const hasGoal = goal != null && goal > 0;
   const value = pct ?? goalPct(actual, goal);
-  const done = hasGoal && value != null && value >= 100;
   const editable = canEdit && (onEdit || editHref);
   // Target ada tetapi aktual belum diketahui (mis. belanja iklan belum tersinkron): jangan tampil 0%.
   const unknown = hasGoal && actual == null;
@@ -99,21 +96,19 @@ export function GoalCard({ monthLabel, goal, actual, basisLabel, provisional = f
           </div>
           <div className={styles.daily}>
             <Target size={16} aria-hidden="true" />
-            {done ? (
-              <b>Target tercapai</b>
-            ) : dailyNeed != null ? (
-              <>
-                Perlu <b>{rp(dailyNeed)}</b> / hari
-              </>
+            {actual == null ? (
+              <>Sisa target belum tersedia</>
             ) : (
-              <>Kebutuhan harian belum tersedia</>
+              <>
+                {actual >= (goal as number) ? "Lebih" : "Kurang"} <b>{rp(Math.abs((goal as number) - actual))}</b>
+              </>
             )}
           </div>
         </>
       ) : (
         <div className={styles.empty}>
           <div className={styles.emptyTitle}>Target belum ditetapkan</div>
-          <p>Tetapkan target omzet bulanan untuk melihat laju dan kebutuhan harian.</p>
+          <p>Tetapkan target omzet bulanan untuk melihat laju dan sisa target.</p>
           {canEdit && (onEdit || editHref) ? (
             editHref && !onEdit ? (
               <Link href={editHref} className={styles.set}>

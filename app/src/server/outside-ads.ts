@@ -2,7 +2,7 @@
 import { classifyDay, wibDay, type StatusInput } from "@/domain/data-status";
 import { clampToData, dailySeries, dayToDate, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
 import { outsideDay, outsideTotals } from "@/domain/outside-ads";
-import type { OutsideAdsDay, OutsideAdsResponse } from "@/types/api";
+import type { Envelope, OutsideAdsDay, OutsideAdsResponse } from "@/types/api";
 import type { AuthContext } from "./auth";
 import { buildEnvelope, loadContext } from "./dataset";
 import { getEnv } from "./env";
@@ -11,12 +11,10 @@ import { purchaseValueStatus } from "./meta/config";
 import { getRepository } from "./repo";
 import { bacaAuditPixel } from "./scalev/pixel-audit";
 
-export async function buildOutsideAds(ctx: AuthContext, p: ResolvedPeriod): Promise<OutsideAdsResponse> {
-  const { ds, st } = await loadContext(ctx);
-  const env = buildEnvelope(ctx, ds, st, { from: p.from, to: p.to, compare: p.compare });
-  const prev = p.previous && clampToData(p.previous);
-  const status = await getRepository().getMetaStatus(ctx.storeId, { from: dayToDate((prev ?? p.range).from), to: p.to, level: "ad" });
-  const delay: StatusInput = {
+/** Masukan classifyDay untuk angka yang bergantung pada Meta pada rentang tanggal. */
+export async function metaDelay(ctx: AuthContext, env: Envelope, from: string, to: string): Promise<StatusInput> {
+  const status = await getRepository().getMetaStatus(ctx.storeId, { from, to, level: "ad" });
+  return {
     today: wibDay(env.as_of),
     usesMeta: true,
     metaState: env.sources.meta.status,
@@ -24,6 +22,13 @@ export async function buildOutsideAds(ctx: AuthContext, p: ResolvedPeriod): Prom
     missingDays: status?.sync.daily.missing_days,
     todayPartial: status?.sync.daily.today_partial,
   };
+}
+
+export async function buildOutsideAds(ctx: AuthContext, p: ResolvedPeriod): Promise<OutsideAdsResponse> {
+  const { ds, st } = await loadContext(ctx);
+  const env = buildEnvelope(ctx, ds, st, { from: p.from, to: p.to, compare: p.compare });
+  const prev = p.previous && clampToData(p.previous);
+  const delay = await metaDelay(ctx, env, dayToDate((prev ?? p.range).from), p.to);
   const never = adSpendStateOf(ds, st) === "unavailable";
 
   // Satu hari tanpa nilai pada satu iklan pun = klaim hari itu tidak diketahui.

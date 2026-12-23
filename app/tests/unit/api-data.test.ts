@@ -63,7 +63,7 @@ describe("GET /overview", () => {
     expect(o.series).toHaveLength(30);
     expect(o.sources.meta.status).toBe("live");
     expect(o.recommendations).toEqual({ enabled: true, reasons: [] });
-    expect(o.target).toMatchObject({ goal: "80000000", actual: "52007000", daily_need: "1749563", days_left: 16, can_edit: true, revision: 1 });
+    expect(o.target).toMatchObject({ goal: "80000000", actual: "52007000", remaining: "27993000", days_left: 16, can_edit: true, revision: 1 });
     expect(o.target!.pct).toBeCloseTo(65, 1);
     expect(o.top_products).toHaveLength(4);
     expect(o.priorities.map((p) => [p.kind, p.href])).toEqual([

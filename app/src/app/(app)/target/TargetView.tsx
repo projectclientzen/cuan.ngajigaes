@@ -10,10 +10,11 @@ import { useApi } from "@/features/api";
 import { qs } from "@/features/period";
 import { TargetDialog, monthLabel } from "@/features/target/TargetDialog";
 import { LoadError } from "@/features/ui";
+import { PnlPanel } from "./PnlPanel";
 import styles from "./target.module.css";
 
 export function TargetView() {
-  const { data, error, reload } = useApi<TargetResponse>("/api/v1/targets", { revalidateOn: ["target", "order", "payment", "refund"] });
+  const { data, error, reload } = useApi<TargetResponse>("/api/v1/targets", { revalidateOn: ["target", "order", "payment", "refund", "ad", "source"] });
   const [open, setOpen] = useState(false);
   const t = data?.target;
   const month = t ? monthLabel(t.month) : "Desember";
@@ -49,6 +50,7 @@ export function TargetView() {
               action={t.can_edit ? <Button variant="primary" onClick={() => setOpen(true)}>Atur target</Button> : undefined}
             />
           </Panel>
+          {data.pnl ? <PnlPanel pnl={data.pnl} target={t} /> : null}
           <TargetDialog open={open} onClose={() => setOpen(false)} target={t} onSaved={reload} />
         </>
       ) : (
@@ -106,13 +108,13 @@ export function TargetView() {
                 basisLabel={isGross ? "gross profit" : undefined}
                 provisional={t.actual_state !== "complete"}
                 pct={t.pct}
-                dailyNeed={t.daily_need === null ? null : Number(t.daily_need)}
                 canEdit={t.can_edit}
                 decorativeEdit
                 onEdit={() => setOpen(true)}
               />
             </div>
           </div>
+          {data.pnl ? <PnlPanel pnl={data.pnl} target={t} /> : null}
           <TargetDialog open={open} onClose={() => setOpen(false)} target={t} onSaved={reload} />
         </>
       )}

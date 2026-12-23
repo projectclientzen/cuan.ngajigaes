@@ -363,19 +363,19 @@ describe("target berversi di database", () => {
   it("bulan tanpa rencana: 'Atur target'; POST membuat revisi 1, kedua kali 409; bulan lalu wajib beralasan; 422 untuk input buruk", async () => {
     as("owner");
     const jan = await tgt("?month=2027-01");
-    expect(jan.target).toMatchObject({ month: "2027-01", configured: false, goal: "0", revision: 0, pct: 0, daily_need: null, status: null, days_closed: 0, days_in_month: 31 });
+    expect(jan.target).toMatchObject({ month: "2027-01", configured: false, goal: "0", revision: 0, pct: 0, remaining: "0", status: null, days_closed: 0, days_in_month: 31 });
     expect(jan.history).toEqual([]);
-    expect(jan.target.daily_need).toBeNull();
+    expect(jan.target).not.toHaveProperty("daily_need");
     const mk = (b: unknown) => postTargets(send("POST", "/targets", b));
     const created = await mk({ month: "2027-01", goal: 100_000_000, spend_limit: 20_000_000 });
     expect(created.status).toBe(201);
     const c = await body<TargetResponse>(created);
-    expect(c.target).toMatchObject({ configured: true, revision: 1, goal: "100000000", days_closed: 0, daily_need: "3225807" }); // ceil(100jt / 31)
+    expect(c.target).toMatchObject({ configured: true, revision: 1, goal: "100000000", days_closed: 0, remaining: "100000000" });
     expect((await mk({ month: "2027-01", goal: 50_000_000 })).status).toBe(409);
     expect((await mk({ month: "2026-10", goal: 50_000_000 })).status).toBe(422); // bulan berakhir tanpa alasan
     const past = await mk({ month: "2026-10", goal: 50_000_000, reason: "Koreksi periode" });
     expect(past.status).toBe(201);
-    expect((await body<TargetResponse>(past)).target).toMatchObject({ days_closed: 31, days_left: 0, daily_need: null, goal: "50000000" }); // bulan final: tanpa pembagian nol
+    expect((await body<TargetResponse>(past)).target).toMatchObject({ days_closed: 31, days_left: 0, remaining: "50000000", goal: "50000000" }); // bulan final
     for (const bad of [{ goal: 50_000_000 }, { month: "2027-13", goal: 50_000_000 }, { month: "2027-02", goal: 5 }, { month: "2027-02", goal: 50_000_000, day_weights: Array(28).fill(100) }]) {
       expect((await mk(bad)).status, JSON.stringify(bad)).toBe(422);
     }

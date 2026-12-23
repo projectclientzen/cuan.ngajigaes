@@ -2,3 +2,5 @@
 .col{display:grid;gap:var(--gap);min-width:0}
 @media(max-width:1100px){.layout{grid-template-columns:minmax(0,1.72fr) minmax(290px,1fr)}}
 @media(max-width:767px){.layout{display:flex;flex-direction:column;align-items:stretch}.goal{order:-1}}
+.pnl{margin-top:var(--gap)}
+.scroll{overflow-x:auto}

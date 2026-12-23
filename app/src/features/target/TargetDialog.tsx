@@ -140,11 +140,7 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
       <div className={shared.sub}>
         <Row label="Realisasi" value={actual !== null ? rp(actual) : comparable ? "Belum tersedia" : "Dihitung setelah disimpan"} />
         <Row label="Pencapaian" value={calc?.pct != null ? pct(calc.pct) : "—"} />
-        <Row
-          label="Perlu per hari"
-          sub={calc ? `${calc.daysLeft} hari tersisa` : undefined}
-          value={calc ? (calc.dailyNeed === null ? "—" : rp(calc.dailyNeed)) : "—"}
-        />
+        <Row label={calc?.exceeded ? "Lebih" : "Kurang"} value={calc && actual !== null ? rp(Math.abs(value - actual)) : "—"} />
       </div>
       <fieldset className={shared.fieldset} style={{ marginTop: 16 }}>
         <legend>Dasar pengukuran</legend>

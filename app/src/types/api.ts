@@ -105,8 +105,6 @@ export interface TargetSummary {
   pct: number | null;
   remaining: Money | null;
   days_left: number;
-  /** Dibulatkan ke atas. null bila tak ada sisa hari atau data belum lengkap. */
-  daily_need: Money | null;
   can_edit: boolean;
   revision: number;
 }
@@ -589,9 +587,31 @@ export interface TargetUpdateRequest {
   day_weights?: number[] | null;
 }
 
+/** Satu hari WIB di PnL harian. null pada kolom yang tampil = data sumber tertunda (bukan nol). */
+export interface TargetPnlDay {
+  date: IsoDate;
+  revenue: Money | null;
+  ad_spend: Money | null;
+  gross_profit: Money | null;
+  /** Gross profit kumulatif sejak tanggal 1; null mulai dari hari pertama yang tertunda. */
+  cumulative: Money | null;
+  /** Hari berjalan: angka masih bisa berubah. */
+  today: boolean;
+}
+
+export interface TargetPnl {
+  /** Omzet lunas, gross profit dan akumulasi (finance.read). */
+  show_finance: boolean;
+  /** Belanja Meta (ads.read). */
+  show_spend: boolean;
+  days: TargetPnlDay[];
+}
+
 export interface TargetResponse extends Envelope {
   target: TargetDetail;
   history: TargetRevision[];
+  /** PnL harian bulan yang diminta; null bila peran tidak boleh melihat kolom mana pun. */
+  pnl: TargetPnl | null;
 }
 
 // ---------- /exports ----------

@@ -31,7 +31,6 @@ describe("targets", () => {
       actual: "52007000",
       remaining: "27993000",
       days_left: 16,
-      daily_need: "1749563",
       revision: 1,
       days_closed: 15,
       days_in_month: 31,
@@ -60,18 +59,18 @@ describe("targets", () => {
     const r = await putGoal({ goal: 60_000_000, revision: 1, reason: "  Turunkan  " });
     expect(r.status).toBe(200);
     const t = await body<TargetResponse>(r);
-    expect(t.target).toMatchObject({ goal: "60000000", daily_need: "499563", revision: 2 });
+    expect(t.target).toMatchObject({ goal: "60000000", remaining: "7993000", revision: 2 });
     expect(t.revision).toBe("demo-2");
     expect(t.history.map((h) => [h.revision, h.goal, h.reason])).toEqual([[2, "60000000", "Turunkan"], [1, "80000000", "Target awal bulan (data simulasi)"]]);
     expect(t.history[0]!.changed_by).toBe("Mas Zen");
     const o = await body<OverviewResponse>(await getOverview(get("/overview")));
-    expect(o.target).toMatchObject({ goal: "60000000", daily_need: "499563" });
+    expect(o.target).toMatchObject({ goal: "60000000", remaining: "7993000" });
+    expect(o.target).not.toHaveProperty("daily_need");
   });
 
-  it("goal string digit diterima; terlampaui menghasilkan kebutuhan 0", async () => {
+  it("goal string digit diterima; terlampaui menghasilkan sisa 0", async () => {
     const t = await body<TargetResponse>(await putGoal({ goal: "40000000", revision: 1 }));
     expect(t.target.goal).toBe("40000000");
-    expect(t.target.daily_need).toBe("0");
     expect(t.target.remaining).toBe("0");
     expect(t.target.pct).toBeGreaterThan(100);
   });

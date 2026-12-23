@@ -4,13 +4,12 @@ import { computeTarget, dailyTargets, expectedByDay, splitTarget, WEIGHT_TOTAL, 
 const base = { daysInMonth: 30 };
 
 describe("computeTarget: kasus batas (P3)", () => {
-  it("U09/F03: Rp90 juta, aktual Rp42 juta, hari 15/30 → 46,67%, tertinggal Rp3 juta, Rp3,2 juta per hari, 40 order per hari", () => {
+  it("U09/F03: Rp90 juta, aktual Rp42 juta, hari 15/30 → 46,67%, tertinggal Rp3 juta, 40 order per hari", () => {
     const c = computeTarget({ ...base, goal: 90_000_000, actual: 42_000_000, orders: 525, daysClosed: 15 }); // rata-rata Rp80.000
     expect(c.pct).toBeCloseTo(46.67, 2);
     expect(c.gap).toBe(-3_000_000);
     expect(c.status).toBe("behind");
     expect(c.remaining).toBe(48_000_000);
-    expect(c.dailyNeed).toBe(3_200_000);
     expect(c.projection).toBe(84_000_000);
     expect(c.ordersPerDayNeeded).toBe(40);
   });
@@ -24,40 +23,33 @@ describe("computeTarget: kasus batas (P3)", () => {
     expect(Number.isNaN(c.pct!)).toBe(false);
   });
 
-  it("target belum diatur: tidak ada persen, kebutuhan harian, status atau kebutuhan order", () => {
+  it("target belum diatur: tidak ada persen, status atau kebutuhan order", () => {
     const c = computeTarget({ ...base, goal: 0, actual: 5_000_000, orders: 50, daysClosed: 10 });
-    expect(c).toMatchObject({ pct: null, dailyNeed: null, status: null, ordersPerDayNeeded: null, remaining: 0 });
+    expect(c).toMatchObject({ pct: null, status: null, ordersPerDayNeeded: null, remaining: 0 });
   });
 
-  it("belum ada hari tutup: proyeksi kosong, laju target nol, kebutuhan harian memakai seluruh hari", () => {
+  it("belum ada hari tutup: proyeksi kosong, laju target nol, seluruh hari tersisa", () => {
     const c = computeTarget({ ...base, goal: 30_000_000, actual: 0, orders: 0, daysClosed: 0 });
     expect(c.projection).toBeNull();
     expect(c.expectedToDate).toBe(0);
     expect(c.daysLeft).toBe(30);
-    expect(c.dailyNeed).toBe(1_000_000);
+    expect(c.remaining).toBe(30_000_000);
   });
 
-  it("akhir bulan: sisa hari nol tidak membagi nol; kebutuhan harian kosong bila masih kurang", () => {
+  it("akhir bulan: sisa hari nol tidak membagi nol; sisa tetap tampil", () => {
     const short = computeTarget({ ...base, goal: 90_000_000, actual: 80_000_000, orders: 1000, daysClosed: 30 });
     expect(short.daysLeft).toBe(0);
-    expect(short.dailyNeed).toBeNull();
     expect(short.ordersPerDayNeeded).toBeNull();
     expect(short.remaining).toBe(10_000_000);
     expect(short.projection).toBe(80_000_000);
     const met = computeTarget({ ...base, goal: 90_000_000, actual: 95_000_000, orders: 1000, daysClosed: 30 });
-    expect(met.dailyNeed).toBe(0);
+    expect(met.remaining).toBe(0);
   });
 
-  it("target terlampaui: persen asli (> 100), sisa dan kebutuhan harian nol", () => {
+  it("target terlampaui: persen asli (> 100), sisa nol", () => {
     const c = computeTarget({ ...base, goal: 50_000_000, actual: 60_000_000, orders: 600, daysClosed: 20 });
     expect(c.pct).toBeCloseTo(120, 5);
-    expect(c).toMatchObject({ remaining: 0, dailyNeed: 0, exceeded: true, ordersPerDayNeeded: 0 });
-  });
-
-  it("kebutuhan harian dibulatkan ke atas, bukan ke bawah atau terdekat", () => {
-    const c = computeTarget({ ...base, goal: 100, actual: 0, orders: 0, daysClosed: 27 });
-    expect(c.dailyNeed).toBe(34); // 100 / 3 = 33,33 → 34
-    expect(computeTarget({ ...base, goal: 1_000_001, actual: 0, orders: 0, daysClosed: 20 }).dailyNeed).toBe(100_001); // 1.000.001 / 10
+    expect(c).toMatchObject({ remaining: 0, exceeded: true, ordersPerDayNeeded: 0 });
   });
 
   it("jumlah hari selesai di luar batas dipotong ke 0..hari dalam bulan", () => {
