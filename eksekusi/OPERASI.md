@@ -392,7 +392,7 @@ Cara membaca lapis 3:
 
 ## 15. Koneksi Scalev dan Meta dari Pengaturan, rekonsiliasi harian (teruji lokal dengan sumber tiruan; belum dengan akun nyata)
 
-Pemilik mengatur koneksi di **Pengaturan**, tanpa terminal dan tanpa SQL. Bagian ini menggantikan langkah SQL manual di `deploy/README-produksi.md` bagian 8a (koneksi dan backfill) dan 8b langkah 3, serta catatan di sana bahwa rekonsiliasi harian belum ada. Aplikasi hanya menyimpan **nama** variabel rahasia. Nilainya ditaruh Hermes di berkas env server, lalu kontainer `web` dan `worker` dibuat ulang (env baru tidak terbaca tanpa itu).
+Pemilik mengatur koneksi di **Pengaturan**, tanpa terminal dan tanpa SQL. Urutan produksi beserta gerbang keamanannya ada di `deploy/README-produksi.md` bagian 8 dan 9. Aplikasi hanya menyimpan **nama** variabel rahasia. Nilainya ditaruh Hermes di berkas env server, lalu kontainer `web` dan `worker` dibuat ulang (env baru tidak terbaca tanpa itu).
 
 ### Urutan menyambungkan Scalev (live)
 

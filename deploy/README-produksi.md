@@ -260,7 +260,7 @@ $DCO up -d backup
 $DC ps -a                                             # roles dan migrate Exited (0), app healthy
 ```
 
-**7. Verifikasi**: jalankan bagian 9 butir 12, lalu:
+**7. Verifikasi**: jalankan bagian 9 butir 17, lalu:
 
 ```sh
 curl -s http://127.0.0.1:3130/api/v1/health           # "status":"ok"
@@ -294,14 +294,16 @@ Minta pemilik masuk dan membuka Ringkasan. Semua lulus: hapus URL superuser lama
 
 ## 8. Menyalakan konektor (dokumen saja; jangan dijalankan tanpa izin tertulis pemilik per langkah)
 
-**BERHENTI dulu**: gerbang bagian 9 harus terisi, termasuk butir 12 (R-01).
+**BERHENTI dulu**: semua butir bagian 9 kolom "Sebelum" harus lulus.
 
-Urutan: Scalev, lalu Meta. **WooWa tetap mati** (Fase 4): `WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`.
+Urutan: Scalev, lalu Meta. **WooWa tetap mati** (Fase 4): `WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY` dan `WOOWA_WEBHOOK_TOKEN`.
+
+Koneksi diatur pemilik di **Pengaturan > Integrasi**, bukan dengan SQL (rincian: [OPERASI.md](../eksekusi/OPERASI.md) bagian 15). Hermes hanya mengisi env dan membuat ulang kontainer. Aplikasi menyimpan nama variabel, bukan nilainya.
 
 Sebelum tiap langkah: backup manual (`$DCO run --rm --no-deps --entrypoint /srv/deploy-scripts/backup-offsite.sh backup`).
 
 ```sh
-PSQL="$DC exec -T db psql -v ON_ERROR_STOP=1 -U ngajigaes -d ngajigaes_prod"   # SQL diberikan lewat: $PSQL <<'SQL' ... SQL
+PSQL="$DC exec -T db psql -v ON_ERROR_STOP=1 -U ngajigaes -d ngajigaes_prod"   # hanya untuk membaca bukti
 EG="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml -f docker-compose.egress.yml --profile ops"
 ```
 
@@ -309,87 +311,73 @@ Selama konektor menyala, **setiap** `up` memakai `$EG`; `$DC up -d` memutus jala
 
 ### 8a. Scalev
 
-1. Isi `SCALEV_API_KEY` (tipe Restricted, awalan `rk_`; bila `sk_`, BERHENTI) dan `SCALEV_WEBHOOK_SIGNING_SECRET` (minimal 16 karakter) di `env.production`.
-2. Buat koneksi (database hanya menyimpan referensi rahasia). Ganti `<KODE_TOKO>`:
+1. Hermes mengisi `env.production`: `SCALEV_API_KEY` (tipe Restricted, awalan `rk_`; bila `sk_`, BERHENTI), `SCALEV_WEBHOOK_SIGNING_SECRET` (minimal 16 karakter), `CONNECTORS_ENABLED=true`. `SCALEV_API_BASE_URL` tetap `https://api.scalev.com/v3`; host lain ditolak aplikasi. Lalu `$EG up -d`.
+2. Di dashboard Scalev, simpan webhook `https://<subdomain>/api/webhooks/orderscalev`. Event uji harus dibalas 200.
+3. Pemilik membuka **Pengaturan > Integrasi > Koneksi Scalev**: isi ID toko Scalev (satu ID), `env:SCALEV_WEBHOOK_SIGNING_SECRET`, `env:SCALEV_API_KEY`, centang aktif, simpan (diminta kode authenticator). Kedua baris "di server" harus **Ada**.
+4. **Satu koneksi Scalev aktif saja** di produksi (KEAMANAN R-58). Toko kedua menunggu bukti bahwa kunci API satu toko tidak mengembalikan order toko lain.
+5. Panel **Tarik ulang order Scalev**: biarkan 90 hari terakhir, tekan **Tarik ulang**, lalu "Muat ulang status" sampai "Selesai". Tarik ulang tidak membuat pesan pascapembelian. Sesudahnya rekonsiliasi berjalan sendiri pukul 02.30 WIB; selisih lebih dari 0 memunculkan alarm.
+6. **Bukti**: status tarik ulang "Selesai", gagal 0; omzet dan jumlah order 7 hari sama dengan laporan Scalev; satu order tes yang lunas tampil **≤ 10 detik**:
 
-```sql
-insert into connections (store_id, provider, secret_ref, webhook_secret_ref, mode, status)
-select id, 'scalev', 'env:SCALEV_API_KEY', 'env:SCALEV_WEBHOOK_SIGNING_SECRET', 'live', 'pending_validation'
-  from stores where code = '<KODE_TOKO>';
-```
-
-   Harus `INSERT 0 1`. Hanya boleh ada satu koneksi Scalev live (lebih dari satu = webhook ditolak 409).
-3. `CONNECTORS_ENABLED=true`, lalu `$EG up -d`. Katalog dan audit pixel Scalev ikut terjadwal harian.
-4. Di dashboard Scalev, isi URL webhook `https://<subdomain>/api/webhooks/orderscalev`. Event uji harus dibalas 200.
-5. Backfill 90 hari (sekali):
-
-```sql
-insert into jobs (store_id, queue, kind, payload, dedupe_key)
-select store_id, 'reconcile', 'orders.sync',
-       jsonb_build_object('connectionId', id, 'kind', 'backfill',
-         'from', to_char(now() at time zone 'utc' - interval '90 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
-       'backfill:' || id || ':90d'
-  from connections where provider = 'scalev' and mode = 'live';
-```
-
-```sql
-select kind, status, row_count, page_count, started_at, finished_at, errors from sync_runs order by started_at desc limit 3;
-```
-
-6. **Bukti**: `sync_runs` `succeeded`; omzet dan jumlah order 7 hari di aplikasi sama dengan laporan Scalev; satu order baru yang lunas tampil **≤ 10 detik**:
-
-```sql
+```sh
+$PSQL <<'SQL'
+select kind, status, row_count, page_count, result from sync_runs order by started_at desc limit 3;
 select kind, state, signature_valid, applied_at - occurred_at as jeda from event_inbox order by received_at desc limit 5;
+SQL
 ```
 
-7. **Mundur**: hapus URL webhook di Scalev, `CONNECTORS_ENABLED=false`, `$DC up -d` (tanpa berkas egress). Data yang sudah masuk tetap ada. Bila data salah: pulihkan dari backup ke database baru (bagian 6), jangan menghapus baris dengan tangan.
-
-Belum ada: rekonsiliasi order harian otomatis. Aplikasi hanya menjalankan backfill di atas dan menerima webhook. Order yang webhooknya hilang baru terambil bila backfill diulang (ganti akhiran `dedupe_key`).
+   Semua event asli `signature_valid = f` atau webhook dibalas 401 = skema tanda tangan tidak cocok (belum tervalidasi): BERHENTI dan lapor.
+7. **Mundur**: pemilik menghilangkan centang "aktif" (webhook dijawab 503, Scalev mengulang; rekonsiliasi dan pekerjaan antre tidak memanggil Scalev), hapus URL webhook di Scalev, `CONNECTORS_ENABLED=false`, `$DC up -d`. `CONNECTORS_ENABLED=false` **sendiri tidak menghentikan penerimaan webhook**. Data yang sudah masuk tetap ada. Bila data salah: pulihkan dari backup ke database baru (bagian 6), jangan menghapus baris dengan tangan.
 
 ### 8b. Meta (setelah Scalev terbukti)
 
-1. Isi `META_ACCESS_TOKEN` (`ads_read` saja), `META_GRAPH_VERSION`, `META_AD_ACCOUNT_IDS` (angka tanpa `act_`) di `env.production`, lalu `$EG up -d`.
-2. Baca identitas akun (token tidak muncul di baris perintah):
+1. Hermes mengisi `META_ACCESS_TOKEN` (`ads_read` saja), `META_GRAPH_VERSION`, `META_AD_ACCOUNT_IDS` (angka tanpa `act_`, dipisah koma), `META_SYNC_ENABLED=true`, lalu `$EG up -d`.
+2. Baca identitas akun (token tidak muncul di baris perintah). Mata uang harus `IDR`:
 
 ```sh
 $EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,META_ACCESS_TOKEN:t}=process.env;fetch('https://graph.facebook.com/'+v+'/act_'+a.split(',')[0]+'?fields=account_id,name,currency,timezone_name',{headers:{Authorization:'Bearer '+t}}).then(r=>r.json()).then(console.log)"
 ```
 
-3. Daftarkan koneksi, akun dan toko:
+3. Pemilik membuka panel **Akun iklan Meta**, isi `act_<angka>`, simpan. Status "Menunggu validasi" sampai sinkron pertama berhasil. Akun di luar `META_AD_ACCOUNT_IDS` ditandai dan tidak disinkronkan.
+4. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED=true` sudah terisi dari contoh (pemilik mencocokkan dengan Ads Manager 23 Des). Cocokkan lagi satu rentang di produksi; bila beda, ubah ke `false` dan lapor.
+5. **Mundur**: `META_SYNC_ENABLED=false`, `$EG up -d`. Cabut token di Meta bila dicurigai bocor.
 
-```sql
-insert into connections (store_id, provider, external_account, secret_ref, mode, status)
-select id, 'meta', '<ID_AKUN>', 'env:META_ACCESS_TOKEN', 'live', 'pending_validation' from stores where code = '<KODE_TOKO>';
-insert into ad_accounts (connection_id, account_ext, name, timezone_name, currency)
-select id, '<ID_AKUN>', '<NAMA_AKUN>', '<ZONA_WAKTU>', '<MATA_UANG>' from connections where provider = 'meta' and external_account = '<ID_AKUN>';
-insert into ad_store_links (account_id, store_id, starts_on)
-select a.id, s.id, '<TANGGAL_MULAI>' from ad_accounts a, stores s where a.account_ext = '<ID_AKUN>' and s.code = '<KODE_TOKO>';
-```
+## 9. Gerbang keamanan live (daftar periksa final, KESIAPAN butir 11)
 
-4. `META_SYNC_ENABLED=true`, `$EG up -d`. Worker menjalankan backfill 30 hari lalu sinkron tiap 30 menit.
-5. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED=true` sudah terisi dari contoh (pemilik mencocokkan dengan Ads Manager 23 Des). Cocokkan lagi satu rentang di produksi; bila beda, ubah ke `false` dan lapor.
-6. **Mundur**: `META_SYNC_ENABLED=false`, `$EG up -d`. Cabut token di Meta bila dicurigai bocor.
+Jalankan dari `/srv/ngajigaes-produksi/deploy` dengan `DC`, `DCO`, `EG`, `PSQL` (bagian 2 dan 8) dan `PROD_HOST` terisi. Tulis hasil tiap baris di laporan. **Satu baris "Sebelum" gagal = konektor tidak dinyalakan. Satu baris "Sesudah" gagal = mundur (bagian 8) dan lapor.**
 
-## 9. Gerbang keamanan live (tinjauan akhir KESIAPAN butir 11)
-
-Isi hasil tiap baris di laporan. Satu baris gagal = konektor tidak dinyalakan.
+### Sebelum menyalakan
 
 | # | Periksa | Perintah | Lulus bila |
 |---|---|---|---|
-| 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED META_PURCHASE_VALUE_VALIDATED` | baris pertama `live`; `true` hanya `META_PURCHASE_VALUE_VALIDATED` dan flag konektor yang sudah diizinkan |
-| 2 | Rahasia berbeda dari staging (termasuk tiga sandi peran), berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
-| 3 | Header | `curl -sI https://$PROD_HOST/masuk` | CSP dengan `nonce-`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; HSTS tepat satu |
-| 4 | Cookie | bagian 7 | `__Host-`, `Secure`, `HttpOnly`, `SameSite=lax` |
-| 5 | Port | dari komputer di luar VPS: `nc -vz <ip> 5432 3100 3120 3130` | semua gagal |
-| 6 | Egress | perintah `fetch` bagian 3 di `worker`, `worker-crm`, `worker-woowa` | tanpa konektor: semua `GAGAL`. Dengan `$EG`: hanya `worker-crm` `GAGAL` |
-| 7 | Rahasia tidak di image | `for i in web worker ops; do docker run --rm --entrypoint sh ngajigaes-$i:produksi -c 'find / -xdev \( -name "env.production*" -o -name "env.staging*" -o -name "env.ops*" -o -name ".env*" \) 2>/dev/null; env'; done` | tidak ada berkas env tercetak; `env` tanpa nilai rahasia |
-| 8 | Rahasia tidak di log | perulangan di bawah tabel | tidak ada `BOCOR` |
-| 9 | Backup terenkripsi (lokal; R2 menyusul bagian 10), restore lulus | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
-| 10 | Tanpa akun uji dan data uji | query bagian 4 | `1\|0` |
-| 11 | Dependensi | di checkout rilis: `cd app && npm audit --omit=dev` | tanpa temuan tinggi atau kritis |
-| 12 | **R-01: web dan worker bukan superuser PostgreSQL** | perintah "Butir 12" di bawah tabel | `ngajigaes_app\|f` dan `ngajigaes_worker\|f`; daftar koneksi hanya `ngajigaes_app` dan `ngajigaes_worker`, keduanya muncul, tanpa `ngajigaes` |
+| 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED` | `live`, lalu `false` empat kali (atau `true` hanya untuk konektor yang sudah diizinkan) |
+| 2 | WooWa mati | `$DC exec -T worker sh -c 'echo "$WOOWA_SEND_ENABLED,${WOOWA_API_KEY:+ADA},${WOOWA_WEBHOOK_TOKEN:+ADA}"'`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$PROD_HOST/api/webhooks/woowa/x` | `false,,`; `404` |
+| 3 | Rahasia beda dari staging, berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
+| 4 | Header | `curl -sI https://$PROD_HOST/masuk` | CSP dengan `nonce-`, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; `Strict-Transport-Security` tepat satu |
+| 5 | Cookie | bagian 7 | `__Host-ng_session`, `Secure`, `HttpOnly`, `SameSite=lax` |
+| 6 | Port (dari komputer di luar VPS) | `for p in 5432 3100 3120 3130; do nc -vz -w5 <ip> $p; done` | semua gagal |
+| 7 | Tanpa sesi ditolak | `for u in integrations orders overview events; do curl -s -o /dev/null -w '%{http_code} ' --max-time 10 https://$PROD_HOST/api/v1/$u; done; echo`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -H "Origin: https://$PROD_HOST" -d '{}' https://$PROD_HOST/api/v1/demo/crm` | `401 401 401 401`; `404` |
+| 8 | CSRF | `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -H 'Origin: https://lain.example' -d '{}' https://$PROD_HOST/api/v1/session` | `403` |
+| 9 | Batas laju masuk di nginx | `for i in $(seq 30); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H 'Content-Type: application/json' -H "Origin: https://$PROD_HOST" -d '{}' https://$PROD_HOST/api/v1/session; done; echo` (isi kosong: tidak mengunci akun) | awalnya `422`, lalu muncul `429`. Semua `422` = server block lama: jalankan "Butir 9, pasang ulang" |
+| 10 | Webhook menolak yang tidak sah | `W=https://$PROD_HOST/api/webhooks/orderscalev; curl -s -o /dev/null -w '%{http_code} ' -H 'Content-Type: text/plain' -d x $W; head -c 600000 /dev/zero \| curl -s -o /dev/null -w '%{http_code} ' -H 'Content-Type: application/json' --data-binary @- $W; curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -H 'x-scalev-hmac-sha256: salah' -d '{}' $W` | `415 413`, lalu `503` (belum ada koneksi) |
+| 11 | Jalan keluar worker tertutup | `for s in worker worker-crm worker-woowa; do echo -n "$s "; $DC exec -T $s node -e "fetch('https://api.scalev.com',{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),()=>console.log('GAGAL'))"; done` | tiga `GAGAL` |
+| 12 | Backup tidak memegang rahasia konektor | `$DCO run --rm --no-deps --entrypoint sh backup -c 'printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY \| grep -c .'` | `0` |
+| 13 | Rahasia tidak di image | `for i in web worker ops; do docker run --rm --entrypoint sh ngajigaes-$i:produksi -c 'find / -xdev \( -name "env.production*" -o -name "env.staging*" -o -name "env.ops*" -o -name ".env*" \) 2>/dev/null; env'; done` | tidak ada berkas env tercetak; `env` tanpa nilai rahasia |
+| 14 | Backup terenkripsi, restore lulus (R2 menyusul, bagian 10) | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
+| 15 | Tanpa akun uji | query bagian 4 | `1\|0` |
+| 16 | Dependensi | di checkout rilis: `cd app && npm audit --omit=dev` | tanpa temuan tinggi atau kritis |
+| 17 | **R-01: web dan worker bukan superuser** | perintah "Butir 17" di bawah | `ngajigaes_app\|f` dan `ngajigaes_worker\|f`; koneksi hanya dari dua peran itu, keduanya muncul, tanpa `ngajigaes` |
+| 18 | Akun pemilik ber-MFA | `$PSQL -Atc "select count(*) from users u where 'owner' = any(u.roles) and not exists (select 1 from user_mfa m where m.user_id = u.id and m.confirmed_at is not null)"` | `0` |
 
-Butir 12. `POSTGRES_USER` (`ngajigaes`) memang tetap superuser; yang diperiksa adalah peran yang dipakai aplikasi. `curl` membuat web membuka koneksi (ditutup lagi setelah sekitar 10 detik menganggur), jadi jalankan kedua baris berurutan:
+Butir 9, pasang ulang (bila server block di host masih lama). Cek 5 situs sebelum dan sesudah:
+
+```sh
+cp /etc/nginx/sites-available/ngajigaes-produksi /root/arsip-hapus/ngajigaes-produksi.$(date +%Y%m%d%H%M)
+PROD_HOST=$PROD_HOST envsubst '${PROD_HOST}' < nginx/host-production.conf.example > /etc/nginx/sites-available/ngajigaes-produksi
+nginx -t && systemctl reload nginx                    # nginx -t gagal = salin kembali arsip, jangan reload
+cek5
+```
+
+Butir 17. `POSTGRES_USER` (`ngajigaes`) memang tetap superuser; yang diperiksa adalah peran yang dipakai aplikasi. `curl` membuat web membuka koneksi (ditutup lagi setelah sekitar 10 detik menganggur), jadi jalankan berurutan:
 
 ```sh
 curl -s http://127.0.0.1:3130/api/v1/health; echo
@@ -398,14 +386,35 @@ $DC exec -T db psql -U ngajigaes -d ngajigaes_prod -At \
   -c "select usename, count(*) from pg_stat_activity where datname = 'ngajigaes_prod' and backend_type = 'client backend' and pid <> pg_backend_pid() group by 1 order by 1"
 ```
 
-Perulangan butir 8:
+### Sesudah menyalakan tiap konektor
+
+| # | Periksa | Perintah | Lulus bila |
+|---|---|---|---|
+| 19 | Jalan keluar hanya worker yang perlu | perulangan butir 11 dengan `$EG exec` | `worker` dan `worker-woowa` membalas angka status; `worker-crm` `GAGAL` |
+| 20 | Tanda tangan salah ditolak | baris `curl` terakhir butir 10 | `401` `SIGNATURE_INVALID` |
+| 21 | Satu koneksi Scalev aktif, tanpa order ganda antar toko | `$PSQL -Atc "select count(*) from connections where provider='scalev' and mode='live' and enabled" -c "select count(*) from (select external_id from orders group by 1 having count(distinct store_id) > 1) x"` | `1` lalu `0` |
+| 22 | Kirim ulang event tidak menggandakan | kirim ulang satu event dari dashboard Scalev | balasan `duplikat`; jumlah order dan omzet tetap |
+| 23 | Rahasia tidak di log, log proksi atau database | perulangan di bawah | tidak ada `BOCOR` |
 
 ```sh
 for k in NG_MIGRATE_DB_PASSWORD NG_APP_DB_PASSWORD NG_WORKER_DB_PASSWORD SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY POSTGRES_PASSWORD SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN; do
-  v=$(grep "^$k=" env.production | cut -d= -f2-); [ -n "$v" ] && $DCO logs --no-color 2>&1 | grep -qF -- "$v" && echo "BOCOR $k"; done
+  v=$(grep "^$k=" env.production | cut -d= -f2-); [ -n "$v" ] || continue
+  $EG logs --no-color 2>&1 | grep -qF -- "$v" && echo "BOCOR log $k"
+  cat /var/log/nginx/*.log 2>/dev/null | grep -qF -- "$v" && echo "BOCOR nginx $k"
+  $DC exec -T db pg_dump -U ngajigaes ngajigaes_prod | grep -qF -- "$v" && echo "BOCOR db $k"
+done; echo selesai
 ```
 
-Belum pernah dilakukan: uji penetrasi eksternal.
+### Disarankan, bukan gerbang
+
+- **Jalan keluar kontainer** tidak dibatasi per host (KEAMANAN R-59). Host yang benar-benar dipakai: `api.scalev.com:443`, `graph.facebook.com:443` (web dan worker) dan endpoint R2 `<id-akun>.r2.cloudflarestorage.com:443` (backup). Periksa dari `app` bahwa layanan situs lain di host tidak terjangkau; bila terjangkau, tutup dengan UFW atau rantai `DOCKER-USER` ([README.md](README.md) "Jalur keluar worker").
+- **Uji penetrasi eksternal** belum pernah dilakukan.
+
+### Bila sesi atau sandi pemilik dicurigai dicuri
+
+1. `$DC exec -T worker npm run aktivasi:atur-sandi -- --login <email> --sementara` (tambah `--reset-mfa` bila authenticator juga dicurigai). Ini mencabut semua sesi.
+2. Pemilik masuk, mengganti sandi, dan memeriksa Pengaturan > Integrasi (nama referensi, koneksi aktif).
+3. Ganti `SCALEV_API_KEY`, `SCALEV_WEBHOOK_SIGNING_SECRET` dan `META_ACCESS_TOKEN` di penyedia bila server ikut dicurigai, lalu `$EG up -d`.
 
 ## 10. Pasang R2 (saat kredensial tersedia; wajib sebelum WhatsApp)
 

@@ -214,6 +214,27 @@ Uji lokal dari sisi penyerang di internet. Bukan uji penetrasi. Rincian dan tabe
 
 Prosedur operator: [catatan/agen-AL-peran-db.md](catatan/agen-AL-peran-db.md).
 
+## 3l. Tinjauan akhir sebelum konektor live (Agen AN, `agen/keamanan-live`)
+
+Cakupan: webhook Scalev, tarik API Scalev, sinkron Meta, Pengaturan > Integrasi, proksi, kontainer produksi, backup. Sudut pandang: penyerang dari internet dan sesi owner yang dicuri. WooWa hanya diperiksa agar tidak bisa aktif tanpa sengaja. Tidak ada temuan Critical atau High. Diperiksa dari kode, tes dan berkas deploy; **belum di server, belum terhadap Scalev atau Meta nyata, tanpa uji penetrasi eksternal**.
+
+| ID | Temuan | Tingkat | Status |
+|---|---|---|---|
+| R-53 | Tujuan dan nama rahasia kunci API bisa dibelokkan: `capabilities.api_base` atau `SCALEV_API_BASE_URL` menerima host https mana pun, dan `secret_ref` di DB bisa menunjuk env lain (mis. `SESSION_SECRET`) yang lalu terkirim sebagai header Bearer. Prasyarat: akses tulis DB atau env (skema Pengaturan sudah membatasi awalan). | Sedang | **Diperbaiki**: host terkunci `api.scalev.com` tanpa port atau userinfo; referensi wajib `env:SCALEV_*` dan `env:META_*` (`keamanan-live.test.ts`). |
+| R-54 | Koneksi Scalev yang dimatikan masih dipanggil pekerjaan yang sudah antre. | Rendah | **Diperbaiki**. |
+| R-55 | ID toko Scalev berisi daftar dipisah koma melewati cek toko ganda. | Rendah | **Diperbaiki**: koma ditolak. |
+| R-56 | Kontainer `backup` (punya jalan keluar) memegang rahasia Scalev, Meta dan WooWa lewat `env_file`. | Rendah | **Diperbaiki**: dikosongkan di compose produksi (`deploy-compose.test.ts`). Bukti server: README-produksi bagian 9 butir 12. |
+| R-57 | Proksi produksi tidak membatasi laju `POST /api/v1/session`. Login acak serentak memaksa banyak hitungan scrypt di VPS bersama. | Sedang | **Diperbaiki di repo** (`host-production.conf.example`, 2/dtk burst 10, diuji sebagai teks). `nginx -t` belum dijalankan. **Harus dipasang di server**: bagian 9 butir 9. |
+| R-58 | Dua toko dengan kunci API akun Scalev yang sama: tarik ulang dan rekonsiliasi memasukkan semua order akun ke tiap toko (tidak ada penyaring toko; contoh tersanitasi tidak memuat field toko; belum diverifikasi). Omzet bisa terhitung dua kali antar toko. Perluasan R-44. | Sedang | **Terbuka**: syarat satu koneksi Scalev aktif di produksi (bagian 9 butir 21). Toko kedua menunggu bukti. |
+| R-59 | Kontainer dengan jalan keluar (`app`, worker dengan `$EG`, `backup`) tidak dibatasi per host. Yang dibutuhkan hanya `api.scalev.com:443`, `graph.facebook.com:443`, `<id-akun>.r2.cloudflarestorage.com:443`. `worker-woowa` mendapat egress yang belum dipakai. | Rendah | **Terbuka** (server): firewall `DOCKER-USER` bila diinginkan, dan periksa layanan situs lain tidak terjangkau dari kontainer. |
+| R-60 | Kode balasan webhook (503 belum ada koneksi atau rahasia, 409 multi koneksi, 401) memberi tahu keadaan konfigurasi. Tanpa data atau rahasia. | Info | **Diterima**: 503 membuat Scalev mengulang sehingga event tidak hilang. |
+| R-61 | Sesi owner curian membaca semua data sampai 60 menit menganggur atau 12 jam; dalam jendela kode authenticator juga bisa mengubah pengaturan dan mengekspor. Tidak ada tombol cabut sesi di UI. | Info | **Diterima**: ganti sandi di `/masuk/sandi` (mencabut sesi lain) atau `aktivasi:atur-sandi` (README-produksi bagian 9). |
+| R-62 | `backup` masih memegang rahasia aplikasi (`SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY`) sambil punya jalan keluar dan token R2 bucket bersama. Belum diperiksa apakah skrip ops membutuhkannya. | Rendah | **Terbuka**: kandidat pengosongan sesudah backup dan uji restore diuji tanpanya. |
+
+Untuk Hermes: jalankan `deploy/README-produksi.md` bagian 9 (mencakup R-56, R-57, R-58 dan langkah konektor). `CONNECTORS_ENABLED=false` tidak menghentikan penerimaan webhook; untuk itu pemilik menghilangkan centang "aktif" di Pengaturan atau menghapus URL di Scalev. Skema tanda tangan webhook (HMAC-SHA256 base64, header `x-scalev-hmac-sha256`) masih **asumsi** sampai satu event nyata lolos; bisa diubah lewat `NG_SCALEV_SIG_HEADER`, `NG_SCALEV_SIG_ENCODING`, `NG_SCALEV_SIG_PREFIX`.
+
+Sudah diperiksa dan tidak diubah: tanda tangan dibandingkan timing-safe atas isi mentah; isi maksimal 256 KB; 415 untuk jenis lain; dedupe `unique_id` (replay tidak menimpa status lebih baru); karantina dibatasi 500 per jam; `redirect: "error"` pada klien Scalev dan Meta; galat disaring dari token; status integrasi hanya ada atau tidak; rute integrasi memakai toko dari sesi, butuh `settings.write` dan kode authenticator segar; tarik ulang dibatasi 10 per jam dan 90 hari, satu berjalan; order unik per toko dan `external_id`; ekspor CSV menolak rumus; CSP, frame, HSTS dan cookie `__Host-`; peran DB aplikasi tanpa DDL; WooWa butuh mode live, `WOOWA_SEND_ENABLED`, `CONNECTORS_ENABLED`, kunci dan saklar per alur, webhook masuknya 404 tanpa token kuat; awalan R2 dijaga; berkas env tidak masuk image; `npm audit --omit=dev` 0 temuan.
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [x] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE` (bagian 3k, di berkas compose; periksa di server sesudah naik).
@@ -253,7 +274,7 @@ npm audit --omit=dev
 
 ## 6. Gerbang sebelum konektor nyata aktif
 
-Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yang belum terpenuhi.
+Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yang belum terpenuhi. Untuk produksi, urutan perintah dan hasil yang diharapkan ada di `deploy/README-produksi.md` bagian 9 (bagian 3l di atas).
 
 **Semua konektor**
 - [ ] Bagian 4 terpenuhi, terutama peran database terpisah dan aplikasi bukan superuser (R-01). Kode dan compose staging siap (bagian 3k); centang setelah `select rolname, rolsuper from pg_roles` dan `pg_stat_activity` di server membuktikannya.
