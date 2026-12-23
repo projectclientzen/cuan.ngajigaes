@@ -32,6 +32,9 @@ describe("audit pixel (domain)", () => {
   it("satu nilai tak terbaca membuat jumlah nilai tidak diketahui, bukan lebih kecil", () => {
     expect(pixelAudit([row("unpaid", true), row("unpaid", true, 1, null)], NOW, flags)).toMatchObject({ unpaid_purchase: 2, unpaid_purchase_value: null });
   });
+  it("R-41: nilai order raksasa membuat jumlah tidak diketahui, bukan Infinity", () => {
+    for (const v of ["9".repeat(400), 1e300]) expect(pixelAudit([row("unpaid", true, 1, v)], NOW, flags).unpaid_purchase_value).toBeNull();
+  });
   it("fixture demo berada di atas batas peringatan", () => {
     const a = pixelAudit(demoPixelRows(NOW), NOW, { ...flags, simulated: true });
     expect(a).toMatchObject({ paid_purchase: 72, unpaid_purchase: 11, unknown: 0 });
@@ -78,6 +81,11 @@ describe("nilai pembelian Meta live", () => {
   it("satu jenis per baris: pixel didahulukan, purchase cadangan, tidak pernah dijumlahkan", () => {
     expect(purchaseOf([a("purchase", "5"), a(PIXEL, "3")], [a("purchase", "900000"), a(PIXEL, "450000.5")])).toEqual({ purchases: 3, purchaseValue: "450000.5000" });
     expect(purchaseOf([a("purchase", "5"), a("link_click", "9")], [a("purchase", "900000")])).toEqual({ purchases: 5, purchaseValue: "900000.0000" });
+  });
+  it("R-41: angka di luar jangkauan kolom = belum diketahui, tidak menggagalkan sinkron belanja", () => {
+    const buy = (value: unknown) => purchaseOf([{ action_type: "purchase", value }], [{ action_type: "purchase", value }]);
+    for (const v of ["9".repeat(400), "1" + "0".repeat(16), "1" + "0".repeat(30), 1e22]) expect(buy(v)).toEqual({ purchases: null, purchaseValue: null });
+    expect(buy("999999999999.5")).toEqual({ purchases: null, purchaseValue: "999999999999.5000" });
   });
   it("tanpa aksi pembelian = nol; bentuk asing atau nilai hilang = belum diketahui", () => {
     expect(purchaseOf(undefined, undefined)).toEqual({ purchases: 0, purchaseValue: "0" });

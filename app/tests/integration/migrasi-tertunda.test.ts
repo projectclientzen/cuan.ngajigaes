@@ -9,7 +9,7 @@ import { GET } from "../../src/app/api/v1/health/route";
 import { RecordingNotifier } from "../../src/server/alerts/notifier";
 import { runPgAlertCycle } from "../../src/server/alerts/service";
 import { migrationStatus, warnPendingMigrations } from "../../src/server/db/migration-status";
-import { closePool } from "../../src/server/db/pool";
+import { closePool, getPool } from "../../src/server/db/pool";
 import { loadEnv } from "../../src/server/env";
 import { useTestMode } from "./auth-helpers";
 import { tempDatabase } from "./helpers";
@@ -80,6 +80,15 @@ describe("migrasi tertunda", () => {
     expect([h.kode, JSON.parse(h.teks)]).toEqual([503, { status: "degraded", migrations: null }]);
     await closePool();
     useTestMode(db.url);
+  });
+
+  it("R-43: banjir permintaan serentak berbagi satu pemeriksaan database", async () => {
+    const q = vi.spyOn(getPool(), "query");
+    const res = await Promise.all(Array.from({ length: 20 }, () => GET()));
+    expect(res.every((r) => r.status === 200)).toBe(true);
+    expect(q.mock.calls.length).toBe(2); // to_regclass + daftar migrasi
+    q.mockRestore();
+    expect((await GET()).status).toBe(200); // sesudah selesai, permintaan berikutnya memeriksa lagi
   });
 
   it("folder migrasi hilang tidak dilaporkan sebagai 0 tertunda", async () => {
