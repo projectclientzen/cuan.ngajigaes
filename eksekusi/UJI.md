@@ -97,3 +97,5 @@ Data nyata: H01, H03, H04, H06 lulus; H02 dan U25 bersyarat (ulang 19 Des). Simu
 `cd app && npm run db:up && npm run build && npm run test:e2e:live-kosong`
 
 Tes membuat database `ngajigaes_kosong` di cluster uji lokal dengan tiga peran, mengimpor berkas satu pemilik, lalu menjalankan web dan tiga worker dengan `APP_MODE=live`. Pemilik masuk lewat sandi sementara, ganti sandi dan daftar MFA; menyimpan target, koneksi Scalev dan satu biaya; lalu membuka semua halaman di desktop dan ponsel. Gagal bila ada galat server (log, API 400 ke atas, halaman galat) atau galat klien. Hanya peran pemilik, tanpa data order atau iklan.
+
+Live berisi data diuji terpisah: `npm run test:integration` memuat `tests/integration/repo-live-pg.test.ts` (order, insight Meta tiruan dan target di tabel asli).

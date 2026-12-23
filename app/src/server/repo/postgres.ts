@@ -1,5 +1,5 @@
 import { demoClock } from "@/domain/clock";
-import { dateToDay, defaultPeriod, toWibIso } from "@/domain/metrics";
+import { dateToDay, defaultPeriod, toWibIso, wibDate } from "@/domain/metrics";
 import { freezeOrders } from "@/domain/order-index";
 import { loadMetaConfig } from "@/server/meta/config";
 import { getPool } from "@/server/db/pool";
@@ -67,6 +67,17 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
     const r = await maybeOne<{ payload: T }>(db(), "select payload from sim_fixtures where store_id = $1 and kind = $2", [id, kind]);
     if (!r) throw new NotAvailableError(`Data ${kind} untuk toko ${storeCode}`);
     return r.payload;
+  }
+
+  /** Target/pagu bulan WIB berjalan dari versi rencana terbaru; belum diisi = 0 (layar mengarahkan ke Target). */
+  async function livePlan(storeCode: string, col: "revenue_goal" | "spend_limit"): Promise<number> {
+    const month = `${wibDate((opts.now ?? (() => new Date()))()).slice(0, 7)}-01`;
+    const r = await maybeOne<{ v: string | null }>(
+      db(),
+      `select ${col}::int8 as v from monthly_plans where store_id = $1 and product_id is null and month = $2::date order by version desc limit 1`,
+      [await sid(storeCode), month],
+    );
+    return r?.v ? toSafeInt(r.v) : 0;
   }
 
   async function productRows(storeId: string) {
@@ -260,8 +271,8 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
       if (opts.live) return (await sid(s), n);
       return n > 0 ? n : fixture<number>(s, "pipeline_count");
     },
-    getGoalBase: async (s) => fixture<number>(s, "goal_base"),
-    getAdBudget: async (s) => fixture<number>(s, "ad_budget"),
+    getGoalBase: async (s) => (opts.live ? livePlan(s, "revenue_goal") : fixture<number>(s, "goal_base")),
+    getAdBudget: async (s) => (opts.live ? livePlan(s, "spend_limit") : fixture<number>(s, "ad_budget")),
 
     async getSourcesBase(storeCode) {
       const storeId = await sid(storeCode);

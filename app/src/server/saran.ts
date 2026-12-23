@@ -2,7 +2,7 @@
 // mengumpulkan masukan (periode matang, ekonomi per order, pagu, kesehatan Meta, PIC, keputusan terdahulu)
 // dan membentuk respons API. Tidak ada tulis ke platform iklan.
 import { adApiId, adPeriodStats, type AdPeriodStats } from "@/domain/ads";
-import { dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange, defaultPeriod } from "@/domain/metrics";
+import { dataWindow, dateToDay, dayToDate, money, toWibIso, wibDate, type DayRange, defaultPeriod } from "@/domain/metrics";
 import { netProductEconomy } from "@/domain/produk-ekonomi";
 import { paidDays } from "@/domain/order-index";
 import {
@@ -126,7 +126,10 @@ export function ruleInfo(r: LoadedRule): SuggestionRuleInfo {
 const FIXTURE_CUR: DayRange = { from: 15, to: 29 };
 const FIXTURE_PREV: DayRange = { from: 0, to: 14 };
 const same = (a: DayRange, b: DayRange) => a.from === b.from && a.to === b.to;
-const inData = (r: DayRange) => r.from >= 0 && r.to <= 29 && r.from <= r.to;
+const inData = (r: DayRange) => {
+  const w = dataWindow();
+  return r.from >= w.from && r.to <= w.to && r.from <= r.to;
+};
 
 function toStat(s: AdPeriodStats, range: DayRange, frequency: number | null): PeriodStat {
   return { range, spend: s.spend, impressions: s.impressions, clicks: s.clicks, paid: s.paid, revenue: s.revenue, cpa: s.cpa, ctr: s.ctr, frequency };
