@@ -67,20 +67,22 @@ Sama caranya dengan `hermes-meta-validasi-3.md` bagian 3: sinkron nyata akun ikl
 - `SCALEV_API_KEY` env staging: awalan `rk_` (kunci Restricted, bukan `sk_`).
 - 5 situs produksi sebelum mulai: 307/307/200/307/307 (dashboard-ngajigaes, labbaika-reporting, munaja-app, zen-workspace, zenprojectspace).
 
-**T1 · Perbarui staging**
-- Cadangan DB staging: `/root/arsip-hapus/ngajigaes_staging-h8-20261223114357.dump` (983 KB, izin 600, 861 entri TOC, `pg_restore -l` terbaca).
-- Hash baru: `14052e9` (`14052e96438da374ebf495de6dbf532796fd13c5`).
-- Build image web/worker/ops dengan `nice -n 10`; beban host selama build aman (load ~3,0), 5 situs produksi tidak terganggu.
-- Stack dinaikkan TANPA `docker-compose.egress.yml`. Migrasi baru: 1110, 1111, 1120, 1130. `migrate` Exited (0).
+**T1 · Perbarui staging (ulang ke `f4e6bab`)**
+- Cadangan DB staging: `/root/arsip-hapus/ngajigaes_staging-h8b-20261223132845.dump` (986 KB, izin 600, `pg_restore -l` terbaca).
+- Hash terbaru: `f4e6bab` (`f4e6bab0e909453052d5da08a45f5571ae1ff1d4`).
+- Build image web/worker/ops dengan `nice -n 10`; 5 situs produksi tidak terganggu.
+- Stack dinaikkan TANPA `docker-compose.egress.yml`. Migrasi baru: 1140 (`sandi_sementara`). `migrate` Exited (0).
 - Flag tetap: `APP_MODE=test`, `CONNECTORS_ENABLED=false`, `META_SYNC_ENABLED=false`, `WOOWA_SEND_ENABLED=false`, `ALERTS_ENABLED=false`. `META_PURCHASE_VALUE_VALIDATED` tidak diisi.
-- Periksa: web healthy (healthcheck `/api/v1/health`); `curl https://…/api/v1/health` → status `ok`, migrasi tertunda 0, applied 1130; `/manifest.webmanifest` 200; `/sw.js` 200; gerbang integrasi **492/492 lulus** (basis repo 492).
+- Periksa: web healthy; `curl https://…/api/v1/health` → status `ok`, migrasi tertunda 0, applied 1140; `/manifest.webmanifest` 200; `/sw.js` 200; gerbang integrasi **514/514 lulus** (basis 514).
 - 5 situs produksi sesudah: 307/307/200/307/307.
 
 **T2 · Login pemilik dengan sandi sementara**
-- **Dilewati**: fitur `aktivasi:atur-sandi -- --sementara` belum ada di `origin/main-g5fjx8` (cek `app/scripts/aktivasi/cli.ts` — belum memuat `--sementara`). Menunggu fitur sandi sementara. Tidak memakai cara lain untuk mengatur sandi.
+- Login yang dipakai: `owner@ngajigaes.test`.
+- Jam terbit: 23 Des 2026, 13.49 WIB.
+- **Sandi sementara sudah dikirim ke pemilik** (sekali, lewat chat). Tidak ditulis ke repo/laporan/berkas/log. Pemilik wajib ganti sandi saat masuk pertama, lalu daftar MFA.
 
 **T3 · Uji beban 100k pada hash baru (HANYA 00.00–05.00 WIB)**
-- Job cron `ad618db8b3f5` akan diubah agar memakai hash T1 (`14052e9`), bukan `19a1ec1`. Prosedur uji tetap seperti T3 di `hermes-5.md`; hasil ditulis di `hermes-5.md` bagian T3 dan di-push ke `hermes/kinerja-3`. (Catatan: T3 belum dieksekusi di berkas ini — jadwal 00:30 WIB.)
+- Job cron `ad618db8b3f5` diubah agar memakai hash T1 (`f4e6bab`), bukan `19a1ec1`. Prosedur uji tetap seperti T3 di `hermes-5.md`; hasil ditulis di `hermes-5.md` bagian T3 dan di-push ke `hermes/kinerja-3`. (Catatan: T3 belum dieksekusi di berkas ini — jadwal 00:30 WIB.)
 
 **T4 · Bentuk `action_values` Meta (baca saja, DB terpisah)**
 - DB terpisah `ngajigaes_meta_v4` dibuat, migrasi + seed, lalu sinkron nyata akun `02b` rentang 2026-12-16..22.
@@ -99,4 +101,4 @@ Sama caranya dengan `hermes-meta-validasi-3.md` bagian 3: sinkron nyata akun ikl
 - Simpulan: bentuk `action_values` terbukti; total purchase value v4 = API langsung. Tulis **usul nyalakan `META_PURCHASE_VALUE_VALIDATED`** — JANGAN dinyalakan sendiri, pemilik yang memutuskan.
 - DB `ngajigaes_meta_v4` **sudah dihapus** setelah selesai (berisi nama kampanye asli).
 
-**Status: SELESAI (T0, T1, T4; T2 dilewati; T3 terjadwal).** Tidak ada host/IP/token/ID ditulis ke repo.
+**Status: SELESAI (T0, T1, T2, T4; T3 terjadwal).** Tidak ada host/IP/token/ID ditulis ke repo.
