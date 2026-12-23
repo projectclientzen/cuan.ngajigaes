@@ -57,4 +57,33 @@ Perlu token Scalev dengan izin `product:list` dan `product:read` saja, disimpan 
 
 ## Hasil
 
-(Diisi Hermes.)
+Hash uji: `19a1ec108432e91dacc015d31c14bf7d84a65ff5` (origin/main-g5fjx8 terbaru saat dikerjakan).
+
+### T1 · Agregat harian — TIDAK SIAP (penyebab ditemukan: migrasi belum diterapkan)
+
+- Log `[agregat]` di app + 3 worker: **0 baris** (tidak ada pesan gagal maupun sukses pembangunan).
+- Tabel `agg_*`: **tidak ada sama sekali** sebelum T2. DB staging hanya sampai migrasi 0960; `0970_agregat_harian.sql` dan `0971_urutan_kunci_agregat.sql` **belum diterapkan**.
+- `statement_timeout` peran aplikasi (`ngajigaes`): `0` (default, tidak diset). `rolconfig` kosong.
+- Kesimpulan: agregat gagal tersedia karena **skema agregat tidak pernah dibuat** (migrasi 0970/0971 belum jalan), bukan karena hak peran. Jatuh ke jalur mentah → kueri omzet/HPP lambat (p95 10.217 ms kemarin).
+- Perbaikan tidak butuh ubah hak: cukup migrasi (dikerjakan di T2). Agregat dibangun lazy saat `ensureAggregates` dipanggil.
+
+### T2 · Perbarui staging + migrasi — SELESAI
+
+- Backup DB staging sebelum rilis: `pg_dump -Fc` sukses, **933.749 byte**, izin 600, `pg_restore -l` terbaca (755 TOC entries), di `/root/arsip-hapus/`.
+- Checkout `67f43db` → `19a1ec1`. Migrasi diterapkan: **9 baru** (0970, 0971, 0990, 1000, 1030, 1050, 1080, 1090, 1091), 34 sudah ada. `db:migrate` keluar 0.
+- Tabel `agg_*` kini ada (agg_days, agg_sales_daily, agg_missing_daily, agg_cost_gen), pemilik `ngajigaes` (superuser, hak tulis penuh).
+- Build ulang image web/worker/ops sukses. Stack naik: db healthy, app healthy, 3 worker running.
+- Flag aman: `APP_MODE=test`, `CONNECTORS_ENABLED=false`, `WOOWA_SEND_ENABLED=false`, `META_SYNC_ENABLED=false`, `ALERTS_ENABLED=false`.
+- Gerbang integrasi: **466/466 lulus** (46 file). Perlu `npm ci` (dep `yaml` baru) + migrasi+seed `ngajigaes_test` dulu.
+- 5 situs produksi: **307 sebelum dan sesudah** (tidak terganggu).
+
+### T3 · Uji beban 100k — MENUNGGU JENDELA 00.00–05.00 WIB
+
+Dijadwalkan malam nanti. Prosedur sama T3 Hermes 4, hash `19a1ec1`. Akan dipastikan agregat terbangun sebelum ukur (dipicu endpoint ringkasan) dan skenario `PERF_WRITE_MS=500` dijalankan bila tersedia. Hasil diisi setelah run.
+
+### T4 · Katalog Scalev — GAGAL (API 400, bukan "menunggu token")
+
+- Token `SCALEV_API_KEY` **ada** di server (bukan "menunggu token").
+- `katalog:scalev -- --sumber=scalev` (APP_MODE=test, baca saja): kedua toko `GAGAL. DetailUnavailableError: API baca Scalev membalas 400`. Bentuk respons tercetak `{}` (kosong, tanpa nilai).
+- Dugaan: token tidak punya scope `product:list`/`product:read`, atau base URL/otorisasi belum cocok. Perlu token baca Scalev yang benar dari pemilik.
+- Tidak ada yang ditulis ke Scalev (perintah menolak tulis di luar live).
