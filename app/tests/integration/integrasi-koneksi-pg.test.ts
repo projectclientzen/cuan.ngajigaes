@@ -61,6 +61,7 @@ describe("koneksi Scalev", () => {
     expect(scalevSchema.safeParse({ ...form, api_key_ref: "env:MFA_ENCRYPTION_KEY" }).success).toBe(false);
     expect(scalevSchema.safeParse({ ...form, store_id_scalev: "toko saya" }).success).toBe(false);
     expect(scalevSchema.safeParse({ ...form, secret: "x" }).success).toBe(false);
+    expect(scalevSchema.safeParse({ ...form, store_id_scalev: "12345,678" }).success).toBe(false);
     expect(scalevSchema.parse({ ...form, webhook_secret_ref: "" }).webhook_secret_ref).toBeNull();
   });
 

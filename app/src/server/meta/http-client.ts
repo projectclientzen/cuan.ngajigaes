@@ -184,6 +184,8 @@ export function createMetaClientForConnection(
   if (env.mode === "demo") throw new ConnectorDisabledError("Mode demo tidak memakai Meta.");
   if (conn.mode === "simulation") return simulation();
   if (env.mode !== "live" || !env.connectorsEnabled) throw new ConnectorDisabledError();
+  // Referensi dari database tidak boleh menunjuk rahasia bagian lain server. fetchImpl hanya datang dari kode (uji).
+  if (!opts.fetchImpl && !/^env:META_[A-Z0-9_]+$/.test(conn.secret_ref ?? "")) throw new ConnectorDisabledError("Referensi token Meta harus env:META_*.");
   return new HttpMetaReadClient({
     version: opts.version ?? (typeof conn.capabilities.graph_version === "string" ? conn.capabilities.graph_version : process.env.META_GRAPH_VERSION ?? ""),
     token: resolveSecret(conn.secret_ref) ?? "",

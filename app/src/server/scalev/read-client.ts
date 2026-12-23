@@ -114,12 +114,22 @@ function ringkasGalat(text: string, apiKey: string): string {
   return scrub(isi.split(apiKey).join("<token>").replace(/(["'`])(?:(?!\1).)*\1/g, "<nilai>")).slice(0, 200);
 }
 
+const API_HOST = "api.scalev.com";
+
+/** Host persis (tanpa port, tanpa userinfo): kunci API tidak boleh keluar ke tujuan lain. */
+const isScalevUrl = (v: string): boolean => {
+  const u = URL.canParse(v) ? new URL(v) : null;
+  return !!u && u.protocol === "https:" && u.host === API_HOST && !u.username && !u.password;
+};
+
 export class HttpScalevReadClient implements ScalevReadClient {
   private readonly f: typeof fetch;
   constructor(private readonly o: HttpClientOptions) {
     if (!o.enabled) throw new ConnectorDisabledError("Konektor Scalev terkunci (CONNECTORS_ENABLED=false).");
     if (!/^https:\/\//.test(o.baseUrl)) throw new ConnectorDisabledError("Basis URL API Scalev harus https.");
     if (!o.apiKey) throw new ConnectorDisabledError("API key Scalev belum tersedia.");
+    // fetchImpl hanya datang dari kode (uji dengan sumber tiruan); jaringan nyata terkunci ke host Scalev.
+    if (!o.fetchImpl && !isScalevUrl(o.baseUrl)) throw new ConnectorDisabledError(`Basis URL API Scalev harus https://${API_HOST}/...`);
     this.f = o.fetchImpl ?? fetch;
   }
 
@@ -200,6 +210,8 @@ export interface ConnectionForClient {
   mode: "simulation" | "live";
   secret_ref: string | null;
   capabilities: Record<string, unknown>;
+  /** false = dimatikan di Pengaturan. */
+  enabled?: boolean;
 }
 
 /** Pemilih klien baca per koneksi. Simulasi selalu sumber sintetis; live hanya bila konektor diaktifkan. */
@@ -211,6 +223,9 @@ export function createReadClientForConnection(
   if (env.mode === "demo") throw new ConnectorDisabledError("Mode demo tidak memakai API baca.");
   if (conn.mode === "simulation") return simulationSource();
   if (env.mode !== "live" || !env.connectorsEnabled) throw new ConnectorDisabledError();
+  if (conn.enabled === false) throw new ConnectorDisabledError("Koneksi Scalev dimatikan di Pengaturan.");
+  // Referensi dari database (bisa diubah di luar Pengaturan) tidak boleh menunjuk rahasia bagian lain server.
+  if (!opts.fetchImpl && !/^env:SCALEV_[A-Z0-9_]+$/.test(conn.secret_ref ?? "")) throw new ConnectorDisabledError("Referensi kunci API Scalev harus env:SCALEV_*.");
   const apiKey = resolveSecret(conn.secret_ref);
   const baseUrl = opts.apiBaseUrl ?? (typeof conn.capabilities.api_base === "string" ? conn.capabilities.api_base : process.env.SCALEV_API_BASE_URL || "https://api.scalev.com/v3");
   return new HttpScalevReadClient({ baseUrl, apiKey: apiKey ?? "", enabled: true, fetchImpl: opts.fetchImpl });

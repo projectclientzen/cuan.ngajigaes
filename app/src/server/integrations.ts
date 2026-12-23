@@ -26,7 +26,8 @@ const scalevRef = z
   .regex(/^env:SCALEV_[A-Z0-9_]{1,57}$/, "Isi nama referensi seperti env:SCALEV_WEBHOOK_SIGNING_SECRET, bukan nilai rahasianya.");
 
 export const scalevSchema = z.object({
-  store_id_scalev: z.string().trim().max(200).regex(STORE_ID_RE, "ID toko Scalev berupa angka atau store_xxx."),
+  // Satu koneksi satu toko: daftar berkoma melewati pemeriksaan "ID toko sudah dipakai".
+  store_id_scalev: z.string().trim().max(200).regex(STORE_ID_RE, "ID toko Scalev berupa angka atau store_xxx.").refine((v) => !v.includes(","), "Isi satu ID toko Scalev saja."),
   webhook_secret_ref: z.union([scalevRef, z.literal("").transform(() => null), z.null()]),
   api_key_ref: scalevRef.default(SCALEV_API_KEY_REF),
   enabled: z.boolean(),

@@ -19,7 +19,7 @@ import { applyInboxEvent, applySnapshot, type ApplyDeps } from "../src/server/sc
 import { sinkronSemuaToko } from "../src/server/scalev/catalog-sync";
 import { auditPixelSemuaToko } from "../src/server/scalev/pixel-audit";
 import { DetailUnavailableError } from "../src/server/scalev/errors";
-import { createReadClientForConnection, type ScalevReadClient } from "../src/server/scalev/read-client";
+import { createReadClientForConnection, type ConnectionForClient, type ScalevReadClient } from "../src/server/scalev/read-client";
 import { runScalevReconcile, type SyncKind } from "../src/server/scalev/reconcile";
 import { enqueuePostpurchase } from "../src/server/woowa/pg-outbound";
 import { registerHandler } from "./registry";
@@ -30,8 +30,8 @@ export interface ScalevWorkerConfig {
 }
 
 async function defaultReadClientFor(connectionId: string): Promise<ScalevReadClient> {
-  const c = await maybeOne<{ id: string; mode: "simulation" | "live"; secret_ref: string | null; capabilities: Record<string, unknown> }>(
-    getPool(), "select id::text, mode, secret_ref, capabilities from connections where id = $1 and provider = 'scalev'", [connectionId]);
+  const c = await maybeOne<ConnectionForClient>(
+    getPool(), "select id::text, mode, secret_ref, capabilities, enabled from connections where id = $1 and provider = 'scalev'", [connectionId]);
   if (!c) throw new Error("Koneksi Scalev tidak ditemukan.");
   return createReadClientForConnection(c, getEnv());
 }

@@ -16,3 +16,13 @@ describe.each(["staging.conf.template", "host-staging.conf.example"])("deploy/ng
     expect(conf).toContain(`zone=${other}:10m rate=20r/s;`);
   });
 });
+
+describe("deploy/nginx/host-production.conf.example", () => {
+  const conf = readFileSync(new URL("../../../deploy/nginx/host-production.conf.example", import.meta.url), "utf8");
+
+  it("masuk dan webhook dibatasi lajunya di proksi", () => {
+    expect(conf).toMatch(/location = \/api\/v1\/session \{[^}]*limit_req zone=masuk_produksi burst=10 nodelay;/);
+    expect(conf).toContain("zone=masuk_produksi:10m rate=2r/s;");
+    expect(conf).toMatch(/location \/api\/webhooks\/ \{[^}]*limit_req zone=webhooks_produksi/);
+  });
+});

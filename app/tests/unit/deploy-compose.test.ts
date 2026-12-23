@@ -86,6 +86,12 @@ describe("deploy/docker-compose.production", () => {
     for (const n of Object.keys(egress.services)) expect(prod.services[n], n).toBeDefined();
   });
 
+  it("backup (punya jalan keluar) tidak memegang rahasia konektor", () => {
+    for (const k of ["SCALEV_API_KEY", "SCALEV_WEBHOOK_SIGNING_SECRET", "META_ACCESS_TOKEN", "WOOWA_API_KEY", "WOOWA_WEBHOOK_TOKEN", "WOOWA_WEBHOOK_TOKEN_PREVIOUS"]) {
+      expect(prod.services.backup!.environment![k], k).toBe("");
+    }
+  });
+
   it("layanan yang jalan terus dibatasi CPU dan RAM", () => {
     for (const n of nama.filter((x) => x !== "migrate" && x !== "roles")) {
       expect(prod.services[n]!.cpus, n).toBeDefined();
