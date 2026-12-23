@@ -28,13 +28,15 @@ Urutan untuk Hermes: [deploy/README-produksi.md](../../deploy/README-produksi.md
 | Uji | Hasil |
 |---|---|
 | lint, typecheck | lulus |
-| `npm test` | 882 lulus |
+| `npm test` | 883 lulus |
 | `test:integration` | 517 lulus |
 | build | lulus (2 peringatan Turbopack "dynamic filesystem access") |
 | e2e demo | 175 lulus, 7 dilewati |
 | e2e P4 | 13 lulus |
 | `docker compose config` produksi dan produksi + egress | lulus |
 | Latihan backup di stack produksi uji: lokal saja, lalu pindah ke S3 tiruan dengan awalan `cuan-dashboard/produksi` | terenkripsi, alarm ok, restore `VERIFIKASI LULUS`, root bucket ditolak |
+
+Klon bersih dari origin (`9090426`): `npm ci`, lint, typecheck, unit 883, integrasi 517 lulus. Sebelumnya `keputusan.satu-owner.contoh.yaml` terabaikan `.gitignore` dan tidak ter-commit.
 
 Latihan lokal runbook (Docker, penyimpanan S3 tiruan, data sintetis): stack sehat, hanya app membuka port, tiga worker tanpa jalan keluar, impor satu pemilik, sandi sementara, cookie `__Host-` + `Secure`, kunci age di `/dev/shm`, backup terenkripsi, restore `VERIFIKASI LULUS`, blok SQL bagian 8 (di-rollback), tidak ada rahasia di log atau image.
 
