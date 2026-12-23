@@ -57,7 +57,7 @@ Perlu token Scalev dengan izin `product:list` dan `product:read` saja, disimpan 
 
 ## Hasil
 
-Hash uji: `19a1ec108432e91dacc015d31c14bf7d84a65ff5` (origin/main-g5fjx8 terbaru saat dikerjakan).
+Hash uji: `19a1ec108432e91dacc015d31c14bf7d84a65ff5` (T1/T2/T4; origin/main-g5fjx8 terbaru saat dikerjakan). T3 diulang di `f4e6bab0e909453052d5da08a45f5571ae1ff1d4` (Hermes 8 T1) sesuai PIN terbaru — `19a1ec1` dan `14052e9` tidak diuji lagi.
 
 ### T1 · Agregat harian — TIDAK SIAP (penyebab ditemukan: migrasi belum diterapkan)
 
@@ -77,9 +77,33 @@ Hash uji: `19a1ec108432e91dacc015d31c14bf7d84a65ff5` (origin/main-g5fjx8 terbaru
 - Gerbang integrasi: **466/466 lulus** (46 file). Perlu `npm ci` (dep `yaml` baru) + migrasi+seed `ngajigaes_test` dulu.
 - 5 situs produksi: **307 sebelum dan sesudah** (tidak terganggu).
 
-### T3 · Uji beban 100k — MENUNGGU JENDELA 00.00–05.00 WIB
+### T3 · Uji beban 100k — SELESAI (hash `f4e6bab`, Hermes 8 T1)
 
-Dijadwalkan malam nanti. Prosedur sama T3 Hermes 4, hash `19a1ec1`. Akan dipastikan agregat terbangun sebelum ukur (dipicu endpoint ringkasan) dan skenario `PERF_WRITE_MS=500` dijalankan bila tersedia. Hasil diisi setelah run.
+Dijalankan 24 Des 2026 00.32–00.43 WIB via `scripts/t3-beban-vps-h5.sh` (PIN `f4e6bab`). Agregat siap, sasaran p95 ≤ 3.000 ms untuk 10 pengguna **LULUS**.
+
+- **Hash PIN:** `f4e6bab0e909453052d5da08a45f5571ae1ff1d4` cocok. `19a1ec1`/`14052e9` tidak diuji.
+- **Seed:** `PERF_ORDERS=100000` → **100.040 order** (order awal 995 + 99.005), **61.392 credit**, lama 209 dtk.
+- **Agregat:** `agg_days` = **40 baris** setelah trigger (endpoint ringkasan dipanggil 2×). **SIAP** — beda dari T1 (skema agregat belum ada karena migrasi 0970/0971 belum jalan). Jalur omzet/HPP mentah kini tidak lagi dipakai.
+- **5 situs produksi:** **307 sebelum dan sesudah** uji (tidak terganggu).
+- **Pulihkan:** app dikembalikan ke `ngajigaes_staging` (DATABASE_URL `postgres://…@db:5432/ngajigaes_staging`), healthy.
+
+Tabel hasil (skenario `ringkasan` 1/10, `campuran` 10, + `tulisan tiap 500 ms`):
+
+| skenario | pengguna | permintaan | p50 | p95 | p99 | maks | galat | rps |
+|---|---|---|---|---|---|---|---|---|
+| ringkasan, 1 pengguna (dasar) | 1 | 30 | 224 | 297 | 316 | 316 | 0 | 4.3 |
+| ringkasan | 10 | 300 | 724 | 1009 | 1120 | 1300 | 0 | 13.3 |
+| campuran | 10 | 300 | 675 | 1033 | 1164 | 1392 | 0 | 14.5 |
+| ringkasan + tulisan tiap 500 ms | 10 | 300 | 5809 | 7456 | 7996 | 8988 | 0 | 1.8 |
+| campuran + tulisan tiap 500 ms | 10 | 300 | 5630 | 7847 | 8523 | 10140 | 0 | 1.8 |
+
+- **Sasaran p95 ≤ 3.000 ms untuk 10 pengguna:** **LULUS** (`ringkasan` p95 1009, `campuran` p95 1033).
+- **Pembanding kemarin (hash `67f43db`):** ringkasan 10 = **10.217 → 1.009 ms** (~10×), campuran 10 = **8.026 → 1.033 ms** (~7,8×). Perbaikan dari agregat harian (T1/T2) terbukti.
+- **Skenario tulisan 500 ms** (`PERF_WRITE_MS=500`, 321/320 tulisan): p95 7.456/7.847 ms — kelas beban tulis, bukan sasaran baca; belum ada pembanding sebelumnya.
+- **CPU/RAM maks selama uji:** app CPU 166,9% (rata 105,1%), RAM 357,7 MiB; db CPU 487,6% (rata 151,4%), RAM 369,4 MiB. Host RAM maks 5.061 MB dari 11.960 MB (~42%).
+- **Kueri lambat (> 2.000 ms, `log_min_duration_statement`):** 20 baris, didominasi proses seed (truncate/insert massal/`COMMIT` 116 dtk/`analyze`). Kueri baca mentah omzet/HPP `with ord as` (dari 22 Des) **tidak muncul lagi** di jendela uji — agregat terpakai.
+
+Bukti mentah: `/root/.hermes/logs/t3-beban-h5/run-20261224-003253/` (`perf-run.out`, `stats-samples.txt`, `slow-queries.txt`, `hash.txt`).
 
 ### T4 · Katalog Scalev — SELESAI (baca saja, tanpa token gagal; dengan store_id berhasil)
 
