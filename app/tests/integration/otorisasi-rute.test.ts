@@ -323,8 +323,23 @@ describe("R-10: otorisasi negatif", () => {
       const dibatasi = terlindung.filter((r) => !/ auth\/(mfa|password)/.test(r.key));
       expect(terlindung.length - dibatasi.length).toBe(5);
       for (const r of dibatasi) await ditolak(await call(r.key, { params: r.params }), r.label, [403], /^PASSWORD_CHANGE_REQUIRED$/);
+      await ditolak(await call("GET alerts", { query: "?peek" }), "GET alerts?peek", [403], /^PASSWORD_CHANGE_REQUIRED$/);
     } finally {
       await tandai(false);
+    }
+  });
+
+  it("pemilik yang belum lolos authenticator: setiap rute terlindung 403 kecuali rute MFA (R-48)", async () => {
+    await as("owner@ngajigaes.test");
+    const sid = sessions.get("owner@ngajigaes.test")!.sid;
+    await pool.query("update auth_sessions set mfa_verified_at = null where id = $1", [sid]);
+    try {
+      const dibatasi = terlindung.filter((r) => !/ auth\/mfa/.test(r.key));
+      expect(terlindung.length - dibatasi.length).toBe(4);
+      for (const r of dibatasi) await ditolak(await call(r.key, { params: r.params }), r.label, [403], /^MFA_ENROLL_REQUIRED$/);
+      await ditolak(await call("GET alerts", { query: "?peek" }), "GET alerts?peek", [403], /^MFA_ENROLL_REQUIRED$/);
+    } finally {
+      await pool.query("update auth_sessions set mfa_verified_at = now() + interval '1 hour' where id = $1", [sid]);
     }
   });
 

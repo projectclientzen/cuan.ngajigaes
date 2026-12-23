@@ -14,7 +14,7 @@ import { ACCOUNT_POLICY } from "../../src/server/auth-ratelimit";
 import { resolveSession } from "../../src/server/auth-session";
 import { hashPassword } from "../../src/server/db/password";
 import { withDatabase } from "../../src/server/db/url";
-import { codeAt, fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
+import { lolosMfa, codeAt, fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("@/server/session", () => ({ getSession: async () => sess.current }));
@@ -200,8 +200,10 @@ describe("POST /api/v1/auth/password", () => {
     const ok = await ganti(sandi, baru);
     // Pemilik belum punya MFA: diarahkan mendaftar.
     expect(ok.body).toEqual({ ok: true, mfa_enroll_required: true });
-    expect(await baris(u.id)).toMatchObject({ password_must_change: false, temp_password_expires_at: null, temp_password_used_at: null });
+    expect((await http("me", get("/me"))).body.error?.code).toBe("MFA_ENROLL_REQUIRED");
+    await lolosMfa(pool, s.sid as string);
     expect((await http("me", get("/me"))).res.status).toBe(200);
+    expect(await baris(u.id)).toMatchObject({ password_must_change: false, temp_password_expires_at: null, temp_password_used_at: null });
     expect(await resolveSession(pool, s.sid as string)).not.toBeNull();
 
     expect((await masuk(u.login, sandi)).status).toBe("invalid");
@@ -233,7 +235,7 @@ describe("POST /api/v1/auth/password", () => {
 
   it("tebakan sandi lama serentak berhenti di ambang penguncian", async () => {
     const u = await pengguna();
-    await sesiHttp(u.login, "sandi-lama-uji-123");
+    await lolosMfa(pool, (await sesiHttp(u.login, "sandi-lama-uji-123")).sid as string);
     const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => ganti(`tebakan-salah-${i}-xx`, "sandi-baru-yang-sah-1")));
     const status = rs.map((r) => r.res.status);
     expect(status.filter((x) => x === 422)).toHaveLength(ACCOUNT_POLICY.threshold);

@@ -24,7 +24,7 @@ export function changePassword(pool: Pool, ctx: AuthContext, input: { current: s
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [bucket]);
     const wait = await retryAfterSec(tx, [bucket], now);
     if (wait > 0) return { status: "blocked", retryAfterSec: wait };
-    const u = (await tx.query<{ password_hash: string | null; mfa_required: boolean }>("select password_hash, mfa_required from users where id = $1 for update", [userId])).rows[0];
+    const u = (await tx.query<{ password_hash: string | null; mfa_required: boolean; roles: string[] }>("select password_hash, mfa_required, roles from users where id = $1 for update", [userId])).rows[0];
     if (!u || !(await verifyPassword(input.current, u.password_hash))) {
       await recordFailure(tx, bucket, ACCOUNT_POLICY, now);
       await audit(tx, { ...event, action: "auth.password_change_failed", reason: "Sandi lama salah" });
@@ -43,6 +43,6 @@ export function changePassword(pool: Pool, ctx: AuthContext, input: { current: s
     const revoked = await revokeAllSessions(tx, userId, "password_changed", { exceptId: ctx.sessionId!, now });
     await audit(tx, { ...event, action: "auth.password_changed", after: { sessions_revoked: revoked } });
     await clearBucket(tx, bucket);
-    return { status: "ok", mfaEnrollRequired: u.mfa_required && !enrolled };
+    return { status: "ok", mfaEnrollRequired: (u.mfa_required || u.roles.includes("owner")) && !enrolled };
   }, pool);
 }

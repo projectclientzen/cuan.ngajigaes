@@ -23,6 +23,12 @@ export const params = (id: string) => ({ params: Promise.resolve({ id }) });
 /** Kode TOTP valid untuk rahasia base32 pada waktu tertentu. */
 export const codeAt = (secretB32: string, nowMs = Date.now()) => totp(base32Decode(secretB32), nowMs);
 
+/**
+ * Sesi yang lolos authenticator saat masuk tetapi sudah tidak segar: gerbang sesi pemilik (R-48) terbuka, aksi sensitif
+ * tetap menuntut verifikasi baru.
+ */
+export const lolosMfa = (pool: Pool, sessionId: string) => pool.query("update auth_sessions set mfa_verified_at = now() - interval '1 day' where id = $1", [sessionId]);
+
 export interface FakeSession {
   [k: string]: unknown;
   save(): Promise<void>;

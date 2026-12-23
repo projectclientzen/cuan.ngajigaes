@@ -54,7 +54,9 @@ afterAll(async () => {
 });
 
 async function loginOwner(): Promise<string> {
-  const r = await loginWithPassword(pool, { login: OWNER, password: passwords[OWNER]!, ip: null, userAgent: "vitest", mfaKey: MFA_KEY });
+  // Pemilik ber-MFA selalu diminta kode saat masuk (R-48).
+  const code = secret ? await freshCode() : undefined;
+  const r = await loginWithPassword(pool, { login: OWNER, password: passwords[OWNER]!, code, ip: null, userAgent: "vitest", mfaKey: MFA_KEY });
   if (r.status !== "ok") throw new Error("login gagal: " + r.status);
   const s = fakeSession();
   s.sid = r.sessionId;

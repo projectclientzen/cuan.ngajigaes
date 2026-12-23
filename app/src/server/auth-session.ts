@@ -36,6 +36,8 @@ export interface AuthOpts {
   touch?: boolean;
   /** true hanya pada rute ganti sandi dan MFA: tetap melayani sesi yang wajib ganti sandi. */
   gantiSandi?: boolean;
+  /** true hanya pada rute MFA: tetap melayani pemilik yang belum lolos kode authenticator. */
+  alurMfa?: boolean;
 }
 
 export interface ResolvedSession {

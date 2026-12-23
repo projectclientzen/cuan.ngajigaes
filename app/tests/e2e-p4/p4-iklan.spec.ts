@@ -23,6 +23,8 @@ async function resetMeta() {
 async function login(request: APIRequestContext, who = "owner@ngajigaes.test") {
   const r = await request.post("/api/v1/session", { data: { login: who, password: creds[who] } });
   expect(r.ok()).toBeTruthy();
+  // Sesi pemilik harus lolos authenticator (R-48); ditandai lolos tetapi tidak segar.
+  await pool.query("update auth_sessions set mfa_verified_at = now() - interval '1 day' where mfa_verified_at is null and revoked_at is null and user_id in (select id from users where login = $1)", [who]);
 }
 
 async function open(page: Page, who?: string) {

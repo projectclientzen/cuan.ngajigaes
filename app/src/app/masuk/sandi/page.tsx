@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: "Ganti sandi" };
 export default async function SandiPage() {
   const ctx = await currentContext();
   if (!ctx) redirect("/masuk");
+  if (!ctx.mustChangePassword && ctx.mustVerifyMfa) redirect("/masuk/mfa");
   const demo = getEnv().mode === "demo";
   const mfa = demo ? null : await mfaStatus(getPool(), ctx.user.id);
 

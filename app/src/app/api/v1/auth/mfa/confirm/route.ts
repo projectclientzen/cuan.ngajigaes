@@ -15,7 +15,7 @@ const body = z.object({ code: z.string().trim().regex(/^\d{6}$/, "Kode harus 6 d
 export async function POST(req: Request) {
   const bad = checkMutation(req);
   if (bad) return bad;
-  const a = await requireSession(undefined, { gantiSandi: true });
+  const a = await requireSession(undefined, { gantiSandi: true, alurMfa: true });
   if (!a.ok) return a.response;
   const env = getEnv();
   if (env.mode === "demo" || !a.ctx.sessionId) return errorJson(404, "NOT_AVAILABLE", "MFA tidak dipakai pada mode demo.");

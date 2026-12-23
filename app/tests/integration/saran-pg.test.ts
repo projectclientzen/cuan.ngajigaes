@@ -11,7 +11,7 @@ import { loginWithPassword } from "../../src/server/auth-login";
 import { pgSettings } from "../../src/server/ops/settings";
 import type { AdDetailResponse, DecisionResponse } from "../../src/types/api";
 import type { SuggestionsResponse } from "../../src/types/saran";
-import { fakeSession, get, MFA_KEY, newPool, send, useTestMode } from "./auth-helpers";
+import { lolosMfa, fakeSession, get, MFA_KEY, newPool, send, useTestMode } from "./auth-helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("@/server/session", () => ({ getSession: async () => sess.current }));
@@ -55,6 +55,7 @@ async function loginAs(login: string, mfa = false): Promise<void> {
   const s = fakeSession();
   s.sid = r.sessionId;
   sess.current = s;
+  await lolosMfa(pool, r.sessionId);
   if (mfa) await pool.query("update auth_sessions set mfa_verified_at = now() where id = $1", [r.sessionId]);
 }
 

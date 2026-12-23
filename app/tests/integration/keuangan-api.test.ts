@@ -25,7 +25,7 @@ import { loginWithPassword } from "../../src/server/auth-login";
 import { withDatabase } from "../../src/server/db/url";
 import { resetDemoState } from "../../src/server/demo-state";
 import type { ApiError, FinanceCostsResponse, FinanceExpense, FinanceExpensesResponse, FinanceFundsResponse, FinanceResponse, OverviewResponse, TargetResponse } from "../../src/types/api";
-import { MFA_KEY, get, newPool, params, send, useTestMode } from "./auth-helpers";
+import { lolosMfa, MFA_KEY, get, newPool, params, send, useTestMode } from "./auth-helpers";
 
 const serverUrl = inject("serverUrl");
 const dbName = `ng_it_fin_${process.pid}_${randomBytes(3).toString("hex")}`;
@@ -57,6 +57,7 @@ beforeAll(async () => {
     const r = await loginWithPassword(pool, { login: u.login, password: pw[u.login]!, ip: null, userAgent: "vitest", mfaKey: MFA_KEY });
     if (r.status !== "ok") throw new Error(`login ${k}: ${r.status}`);
     sessions[k] = r.sessionId;
+    await lolosMfa(pool, r.sessionId);
   }
 }, 90_000);
 afterAll(async () => {
@@ -382,7 +383,7 @@ describe("target berversi di database", () => {
   });
 
   it("tanpa MFA segar perubahan target ditolak; CS tidak bisa membaca; pengamat hanya membaca", async () => {
-    await pool.query("update auth_sessions set mfa_verified_at = null where id = $1", [sessions.owner]);
+    await lolosMfa(pool, sessions.owner!);
     as("owner");
     const r = await put({ goal: 80_000_000, revision: (await tgt()).target.revision, reason: "tanpa mfa" });
     expect(r.status).toBe(403);

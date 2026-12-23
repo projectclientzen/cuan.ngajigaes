@@ -52,7 +52,7 @@ export function PasswordLoginForm({ next }: { next: string }) {
   }
 
   return (
-    <form className={styles.form} onSubmit={submit} noValidate>
+    <form className={styles.form} method="post" onSubmit={submit} noValidate>
       <div className={styles.field}>
         <label htmlFor="login">Login</label>
         <input id="login" name="login" type="text" className={styles.input} autoComplete="username" autoCapitalize="none" spellCheck={false} required readOnly={pending} />

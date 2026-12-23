@@ -26,7 +26,7 @@ export default async function MfaPage() {
         {demo || !st ? (
           <p>Mode simulasi tidak memakai verifikasi dua langkah (tidak ada akun nyata). Fitur ini aktif pada mode uji dan produksi.</p>
         ) : (
-          <MfaPanel enrolled={st.enrolled} verifiedAt={ctx.mfaVerifiedAt?.toISOString() ?? null} recoveryLeft={st.recoveryLeft} />
+          <MfaPanel enrolled={st.enrolled} verifiedAt={ctx.mfaVerifiedAt?.toISOString() ?? null} recoveryLeft={st.recoveryLeft} wajib={ctx.mustVerifyMfa === true} />
         )}
       </main>
     </div>

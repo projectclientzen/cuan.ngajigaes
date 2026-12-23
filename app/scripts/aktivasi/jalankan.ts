@@ -4,6 +4,7 @@ import { audit } from "../../src/server/audit";
 import { revokeAllSessions } from "../../src/server/auth-session";
 import { hashPassword, SANDI_MIN } from "../../src/server/db/password";
 import { loadEnv } from "../../src/server/env";
+import { emergencyMfaReset } from "../lib/mfa-reset";
 import { assertSafeDatabaseUrl, redactUrl, resolveDatabaseUrl } from "../../src/server/db/url";
 import { maybeOne, type Queryable } from "../../src/server/db/tx";
 import { prosesKeputusan, type Hasil } from "./rencana";
@@ -58,12 +59,19 @@ export const sandiAcak = (): string => Array.from({ length: 4 }, () => Array.fro
 
 /**
  * Sandi sementara sekali pakai, wajib diganti saat masuk. Mengembalikan sandi ke pemanggil (CLI mencetaknya sekali);
- * yang disimpan hanya hash. Semua sesi pengguna dicabut.
+ * yang disimpan hanya hash. Semua sesi pengguna dicabut. `resetMfa` juga menghapus authenticator (R-50):
+ * satu-satunya jalan pulih tanpa terminal bila HP hilang atau orang lain lebih dulu mendaftarkan authenticator.
+ * Panggil di dalam transaksi.
  */
-export async function sandiSementara(q: Queryable, login: string, now: Date = new Date()): Promise<{ sandi: string; berlakuSampai: Date; mfaTerdaftar: boolean }> {
-  const u = await maybeOne<{ id: string; mfa: boolean }>(
+export async function sandiSementara(
+  q: Queryable,
+  login: string,
+  now: Date = new Date(),
+  opsi: { resetMfa?: boolean } = {},
+): Promise<{ sandi: string; berlakuSampai: Date; mfaSejak: Date | null }> {
+  const u = await maybeOne<{ id: string; mfa_sejak: Date | null }>(
     q,
-    "select id, exists(select 1 from user_mfa m where m.user_id = users.id and m.confirmed_at is not null) as mfa from users where login = $1 and active",
+    "select id, (select confirmed_at from user_mfa m where m.user_id = users.id) as mfa_sejak from users where login = $1 and active",
     [login.trim().toLowerCase()],
   );
   if (!u) throw new Ditolak("Pengguna aktif dengan login itu tidak ditemukan.");
@@ -74,6 +82,7 @@ export async function sandiSementara(q: Queryable, login: string, now: Date = ne
     [u.id, await hashPassword(sandi), berlakuSampai],
   );
   await revokeAllSessions(q, u.id, "revoked_admin", { now });
+  if (opsi.resetMfa) await emergencyMfaReset(q, login);
   await audit(q, { action: "auth.temp_password_issued", entity: "user", entityId: u.id, reason: "Diterbitkan lewat CLI di server", after: { expires_at: berlakuSampai.toISOString() } });
-  return { sandi, berlakuSampai, mfaTerdaftar: u.mfa };
+  return { sandi, berlakuSampai, mfaSejak: opsi.resetMfa ? null : u.mfa_sejak };
 }

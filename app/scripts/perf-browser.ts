@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium, type BrowserContext } from "@playwright/test";
+import { lolosMfaPemilik } from "./lib/perf-mfa";
 
 const USERS = Number(process.env.PERF_USERS ?? 10);
 const ITER = Number(process.env.PERF_ITER ?? 5);
@@ -60,6 +61,7 @@ async function main() {
       if (!r.ok()) throw new Error(`login ${who}: ${r.status()}`);
       contexts.push(ctx);
     }
+    await lolosMfaPemilik(dbUrl);
     await visit(contexts[0]!); // pemanasan
     const run = async (cs: BrowserContext[]) => {
       const kpi: number[] = [];

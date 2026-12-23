@@ -3,7 +3,7 @@
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { loginWithPassword } from "../../src/server/auth-login";
-import { fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
+import { lolosMfa, fakeSession, get, MFA_KEY, newPool, send, useTestMode, type FakeSession } from "./auth-helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("@/server/session", () => ({ getSession: async () => sess.current }));
@@ -32,6 +32,7 @@ async function loginAs(login: string): Promise<FakeSession> {
   const s = fakeSession();
   s.sid = r.sessionId;
   sess.current = s;
+  await lolosMfa(pool, r.sessionId);
   return s;
 }
 

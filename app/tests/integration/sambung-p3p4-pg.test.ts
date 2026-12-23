@@ -13,7 +13,7 @@ import { withDatabase } from "../../src/server/db/url";
 import { loginWithPassword } from "../../src/server/auth-login";
 import type { AdCsvImportsResponse, FinanceResponse } from "../../src/types/api";
 import type { ExperimentDetailResponse, ExperimentListResponse, ProductDetailResponse, ProductListResponse } from "../../src/types/produk";
-import { fakeSession, get, MFA_KEY, newPool, send, useTestMode } from "./auth-helpers";
+import { lolosMfa, fakeSession, get, MFA_KEY, newPool, send, useTestMode } from "./auth-helpers";
 
 const sess = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("@/server/session", () => ({ getSession: async () => sess.current }));
@@ -53,6 +53,7 @@ async function loginAs(login: string): Promise<void> {
   const s = fakeSession();
   s.sid = r.sessionId;
   sess.current = s;
+  await lolosMfa(pool, r.sessionId);
 }
 
 const routes = async () => ({

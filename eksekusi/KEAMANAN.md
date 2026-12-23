@@ -184,7 +184,19 @@ Diperiksa dan dinilai cukup:
 |---|---|---|---|
 | R-47 | Sandi sementara lewat chat Hermes (dan bisa tertinggal di riwayat chat atau log agen). Siapa pun yang membacanya sebelum pemilik bisa masuk. | Sedang | **Dikurangi**: hanya satu kali masuk (login kedua ditolak "sudah dipakai", jadi pemakaian oleh orang lain ketahuan), kedaluwarsa 24 jam (sesi yang belum mengganti ikut berakhir), sesi hanya bisa ganti sandi, MFA dan keluar, sesi lama dicabut, audit tanpa sandi. Akun yang sudah ber-MFA tetap butuh kode authenticator. Bukti: `sandi-sementara.test.ts`, `otorisasi-rute.test.ts`, `p4-sandi-sementara.spec.ts`. |
 
-**Sisa risiko R-47:** akun yang **belum** ber-MFA (login pertama) bisa diambil alih penuh oleh pembaca sandi yang lebih cepat, termasuk mendaftarkan authenticator miliknya; memulihkannya butuh `--sementara` lagi ditambah `ops:mfa-reset` di terminal. Karena itu pemilik menunggu di depan layar saat sandi dikirim, langsung mengganti dan mendaftarkan MFA, lalu menghapus pesan chat. Hermes punya akses shell dan database, jadi ia bagian dari lingkup tepercaya; mekanisme ini tidak melindungi dari Hermes yang disalahgunakan.
+**Sisa risiko R-47:** akun yang **belum** ber-MFA (login pertama) bisa diambil alih oleh pembaca sandi yang lebih cepat, termasuk mendaftarkan authenticator miliknya. Ketahuan karena pemilik ditolak masuk; dipulihkan dengan `--sementara --reset-mfa` (R-50), tanpa terminal. Karena itu pemilik menunggu di depan layar saat sandi dikirim, langsung mengganti dan mendaftarkan MFA, lalu menghapus pesan chat. Hermes punya akses shell dan database, jadi ia bagian dari lingkup tepercaya; mekanisme ini tidak melindungi dari Hermes yang disalahgunakan.
+
+## 3j. Audit serangan sandi sementara (Agen AJ, `agen/sandi-sementara`)
+
+Uji lokal dari sisi penyerang di internet. Bukan uji penetrasi. Rincian dan tabel serangan: [catatan/agen-AJ-audit-sandi.md](catatan/agen-AJ-audit-sandi.md).
+
+| ID | Temuan | Tingkat | Status dan bukti |
+|---|---|---|---|
+| R-48 | Sesi pemilik tanpa MFA bisa membaca keuangan, kontak dan order: izin baca bukan aksi sensitif, jadi sandi saja cukup untuk mengambil data dari internet. Login juga tidak meminta kode bila `users.mfa_required=false` walau authenticator terdaftar. | Tinggi | **Diperbaiki**: pemilik selalu wajib MFA. Sesi pemilik tanpa bukti MFA tanpa izin; hanya rute MFA (dan ganti sandi bila sementara) yang dilayani, halaman dialihkan ke `/masuk/mfa`. `serangan-sandi.test.ts`, sapuan semua rute di `otorisasi-rute.test.ts`, `p4-sandi-sementara.spec.ts`. Peran lain tidak berubah. Demo tidak memakai MFA. |
+| R-49 | Login dengan sandi lama yang sedang berjalan saat sandi diganti atau sandi sementara diterbitkan tetap membuat sesi sesudah semua sesi dicabut. | Sedang | **Diperbaiki**: baris pengguna dikunci dan hash dicocokkan lagi di transaksi pembuatan sesi. `serangan-sandi.test.ts`. |
+| R-50 | Authenticator yang didaftarkan penyerang bertahan pada penerbitan ulang sandi; pemilik terkunci, dan `ops:mfa-reset` butuh terminal yang tidak dipakai pemilik. | Sedang | **Diperbaiki**: `--sementara --reset-mfa` (audit `mfa.emergency_reset`); tanpa bendera itu CLI menampilkan sejak kapan MFA terdaftar. `serangan-sandi.test.ts`. Sisa: siapa pun yang bisa menyuruh Hermes dan membaca chatnya bisa mengambil alih akun. |
+| R-51 | Form masuk dan ganti sandi tanpa `method`: submit sebelum JavaScript siap menjadi GET, sandi masuk URL (log proksi, riwayat browser). | Sedang | **Diperbaiki**: `method="post"`. Terbukti merah lalu hijau di `p4-sandi-sementara.spec.ts`. |
+| R-52 | Siapa pun yang tahu login bisa terus mengunci akun itu dengan sandi salah (penguncian sampai 15 menit per putaran). Satu-satunya pengguna adalah pemilik. | Rendah | **Terbuka**, konsekuensi penguncian per akun. Login pemilik jangan dipublikasikan; bila terjadi, batasi alamat penyerang di proksi. |
 
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 

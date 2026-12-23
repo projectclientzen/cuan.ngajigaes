@@ -73,7 +73,7 @@ export function SandiForm({ login, forced, needCode, min }: Props) {
           ? "Anda masuk dengan sandi sementara. Buat sandi sendiri untuk melanjutkan. Sandi sementara ini tidak bisa dipakai masuk lagi."
           : "Sesudah diganti, sesi Anda di perangkat lain dikeluarkan."}
       </p>
-      <form className={styles.form} onSubmit={submit} noValidate>
+      <form className={styles.form} method="post" onSubmit={submit} noValidate>
         <input type="text" name="username" autoComplete="username" value={login} readOnly hidden />
         <div className={styles.field}>
           <label htmlFor="current">{forced ? "Sandi sementara" : "Sandi lama"}</label>

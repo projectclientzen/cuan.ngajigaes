@@ -233,12 +233,13 @@ Pemilik tidak memakai SSH, dan sandi pilihan pemilik tidak boleh lewat chat. Unt
    Compose: `$DC run --rm --no-deps -T worker npm run aktivasi:atur-sandi -- --login <login> --sementara`
 2. Sandi tercetak sekali di keluaran perintah. Hermes mengirimnya ke pemilik **satu kali** lewat chat, tanpa menyalinnya ke laporan, berkas, log atau Git.
 3. Pemilik **segera** masuk (berlaku 24 jam, hanya satu kali masuk), lalu mengganti sandi di layar yang muncul (minimal 12 karakter). Sebelum diganti, semua halaman dan API lain tertutup.
-4. Akun yang belum punya MFA diarahkan mendaftar authenticator sesudah ganti sandi. Simpan kode cadangan. Akun yang sudah punya MFA diminta kode saat masuk dan sekali lagi saat ganti sandi (kode berikutnya, bukan kode yang sama).
+4. **Pemilik wajib MFA.** Sesudah ganti sandi ia diarahkan mendaftar authenticator, dan dashboard serta API tertutup sampai kodenya benar. Simpan kode cadangan. Akun yang sudah punya MFA diminta kode saat masuk dan sekali lagi saat ganti sandi (kode berikutnya, bukan kode yang sama). Peran lain tidak berubah.
 
 Bila layar berkata:
 - "sudah pernah dipakai": bila pemilik sendiri (tab tertutup atau sesi menganggur 1 jam), jalankan ulang langkah 1. Bila **bukan** pemilik, anggap bocor: jalankan ulang langkah 1, lalu periksa audit `auth.login`, `auth.password_changed` dan `mfa.enroll_confirm` untuk akun itu.
 - "kedaluwarsa": jalankan ulang langkah 1.
-- "Login atau sandi salah" padahal sandi baru diterbitkan: bila orang lain sudah mengganti sandinya, langkah 1 mengambil alih lagi. Bila ia juga mendaftarkan MFA, reset MFA darurat (di atas) wajib sebelum pemilik bisa masuk.
+- "Login atau sandi salah" padahal sandi baru diterbitkan: bila orang lain sudah mengganti sandinya, langkah 1 mengambil alih lagi.
+- Diminta kode authenticator yang tidak dipunyai pemilik (orang lain mendaftarkannya, atau HP hilang dan kode cadangan habis): langkah 1 ditambah `--reset-mfa` di belakang `--sementara`. Menghapus authenticator lama dan mencabut semua sesi; pemilik mendaftar ulang segera sesudah ganti sandi. Jalankan hanya atas permintaan pemilik sendiri.
 - "Terlalu banyak percobaan": tunggu (paling lama 15 menit).
 
 Menjalankan `--sementara` mencabut semua sesi pengguna itu dan mencatat audit `auth.temp_password_issued` tanpa sandi. Ditolak di `APP_MODE=demo`. Ganti sandi biasa: menu profil atau Pengaturan > Akun > Ganti sandi.

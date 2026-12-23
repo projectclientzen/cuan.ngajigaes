@@ -13,7 +13,7 @@ import { getEnv } from "@/server/env";
 export async function POST(req: Request) {
   const bad = checkMutation(req);
   if (bad) return bad;
-  const a = await requireSession(undefined, { gantiSandi: true });
+  const a = await requireSession(undefined, { gantiSandi: true, alurMfa: true });
   if (!a.ok) return a.response;
   const env = getEnv();
   if (env.mode === "demo") return errorJson(404, "NOT_AVAILABLE", "MFA tidak dipakai pada mode demo.");
