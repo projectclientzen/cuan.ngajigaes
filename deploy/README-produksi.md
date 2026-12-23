@@ -343,7 +343,7 @@ $EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,MET
 
 ### 8c. Batasi jalan keluar per host (R-59, disarankan; satu langkah, bisa dicabut)
 
-**Jangan pasang sebelum `rilis-produksi.sh` mengenal berkas ini.** Skrip itu sekarang memilih `docker-compose.egress.yml` saat konektor menyala, sehingga rilis berikutnya membuka lagi jalan keluar (atau gagal saat jaringan `edge` berbeda).
+`rilis-produksi.sh` dan `cek-produksi.sh` mengenali pemasangan dari kontainer `proksi-keluar` (ada, hidup atau mati): selama ada, keduanya memakai berkas ini, termasuk saat mundur. Pasang hanya bila checkout produksi sudah memuat skrip versi itu (`grep -c batas-egress deploy/scripts/rilis-produksi.sh` lebih dari 0).
 
 `docker-compose.batas-egress.yml` **menggantikan** `docker-compose.egress.yml`. `worker` dan `backup` hanya di jaringan internal; `app` kehilangan NAT keluar. Ketiganya hanya bisa keluar lewat `proksi-keluar`, yang meneruskan HTTPS ke `api.scalev.com`, `graph.facebook.com` dan host `RCLONE_CONFIG_OFFSITE_ENDPOINT` di `env.ops.production`. Host lain (mis. `notifapi.com` di Fase 4): tulis `EGRESS_HOSTS_TAMBAHAN=...` di `env.ops.production`, lalu `up -d` lagi.
 
@@ -354,7 +354,7 @@ EG="docker compose --env-file env.production --env-file env.ops.production -f do
 $EG down && $EG up -d      # down sekali karena jaringan edge dibuat ulang. JANGAN pakai -v (menghapus data). Aplikasi mati kira-kira 1 menit.
 ```
 
-Sesudah terpasang, `$EG` di atas yang dipakai untuk **setiap** `up` (termasuk rilis). `up` tanpa berkas ini membuka kembali jalan keluar.
+Sesudah terpasang, `$EG` di atas yang dipakai untuk **setiap** `up` manual; `rilis-produksi.sh` memilihnya sendiri. `up` tanpa berkas ini membuka kembali jalan keluar (`cek-produksi.sh` menandainya `worker lewat proksi GAGAL`).
 
 Periksa (butir 11 bagian 9 tidak berlaku lagi; pakai ini):
 
@@ -366,7 +366,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$PROD_HOST/masuk   # 200: nginx
 $EG logs --tail 20 proksi-keluar                                    # "tolak <host>:443" = ada yang mencoba keluar ke host lain
 ```
 
-Cabut: `$EG down`, lalu `up -d` dengan susunan sebelumnya (`$DC` atau `docker-compose.egress.yml`).
+Cabut: `$EG down` (ikut menghapus kontainer `proksi-keluar`, sehingga skrip kembali ke perilaku lama), lalu `up -d` dengan susunan sebelumnya (`$DC` atau `docker-compose.egress.yml`). Rilis ke hash yang tidak memuat berkas ini ditolak selama masih terpasang.
 
 Yang **tidak** dibatasi: akses kontainer ke layanan di VPS itu sendiri dan situs lain di VPS. Periksa terpisah.
 
@@ -482,9 +482,9 @@ Checkout yang belum memuat skripnya (rilis pertama yang membawa skrip): jalankan
 cd /srv/ngajigaes-produksi && git fetch && git show <hash>:deploy/scripts/rilis-produksi.sh | NG_REPO=$PWD bash -s -- <hash>
 ```
 
-Urutan `rilis-produksi.sh`: tolak bila pohon git kotor, hash tidak ada atau daftar situs hilang; backup manual; tag image `:sebelum`; cek5; checkout; bangun tiga image; `up -d` (berkas egress ikut otomatis bila salah satu `CONNECTORS_ENABLED`, `META_SYNC_ENABLED`, `WOOWA_SEND_ENABLED` bernilai `true`); tunggu health; status migrasi; cek5. Bila build, `up` atau health gagal: kode, tag `:produksi` dan kontainer dikembalikan ke versi sebelumnya dan baris `MUNDUR` tercetak. Keluar 0 hanya bila berhasil dan cek5 sama. `MUNDUR GAGAL` atau situs `BERUBAH` = BERHENTI dan lapor.
+Urutan `rilis-produksi.sh`: tolak bila pohon git kotor, hash tidak ada atau daftar situs hilang; backup manual; tag image `:sebelum`; cek5; checkout; bangun tiga image; `up -d` (bila batas-egress bagian 8c terpasang: `docker-compose.batas-egress.yml`; bila tidak, `docker-compose.egress.yml` ikut otomatis saat salah satu `CONNECTORS_ENABLED`, `META_SYNC_ENABLED`, `WOOWA_SEND_ENABLED` bernilai `true`); tunggu health; status migrasi; cek5. Bila build, `up` atau health gagal: kode, tag `:produksi` dan kontainer dikembalikan ke versi sebelumnya dan baris `MUNDUR` tercetak. Keluar 0 hanya bila berhasil dan cek5 sama. `MUNDUR GAGAL` atau situs `BERUBAH` = BERHENTI dan lapor.
 
-`cek-produksi.sh` hanya membaca: hash, flag env, status kontainer, health, butir 12 dan 17 bagian 9, umur backup, jumlah order dan insight 7 hari, sinkron Meta terakhir. Keluar 1 bila ada `GAGAL`.
+`cek-produksi.sh` hanya membaca: hash, flag env, status kontainer, health, status batas-egress, butir 12 dan 17 bagian 9, umur backup, jumlah order dan insight 7 hari, sinkron Meta terakhir. Keluar 1 bila ada `GAGAL`.
 
 **Cadangan manual** (bila skrip tidak bisa dipakai):
 

@@ -36,7 +36,7 @@ mundur() {
   # Tag :produksi dikembalikan agar `up` berikutnya tidak menaikkan image rilis yang gagal.
   for i in web worker ops; do docker tag "ngajigaes-$i:sebelum" "ngajigaes-$i:produksi" >>"$LOG" 2>&1 || ok=0; done
   # --no-deps: `migrate` versi lama menolak database yang sudah memuat migrasi baru.
-  "${DC[@]}" up -d --no-deps app worker worker-crm worker-woowa </dev/null >>"$LOG" 2>&1 || ok=0
+  "${DC[@]}" up -d --no-deps "${PROKSI[@]}" app worker worker-crm worker-woowa </dev/null >>"$LOG" 2>&1 || ok=0
   "${DC[@]}" up -d --no-deps backup </dev/null >>"$LOG" 2>&1 || ok=0
   if [ "$ok" = 1 ] && sehat; then echo "MUNDUR: kembali ke ${LAMA:0:7}, health ok"; else echo "MUNDUR GAGAL: periksa tangan (README bagian rilis), log $LOG"; fi
 }
@@ -83,8 +83,21 @@ main() {
 
   unset NG_TAG
   DC=(docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml)
+  # Batas-egress (README 8c) terpasang = kontainer proksi-keluar ada. `up` tanpa berkasnya membuka lagi jalan keluar.
+  local proksi h
+  proksi="$(docker ps -aq --filter label=com.docker.compose.project=ngajigaes-produksi --filter label=com.docker.compose.service=proksi-keluar)" \
+    || tolak "docker ps gagal; status batas-egress tidak diketahui"
+  PROKSI=()
+  if [ -n "$proksi" ]; then
+    for h in "$BARU" "$LAMA"; do
+      git cat-file -e "$h:deploy/docker-compose.batas-egress.yml" 2>/dev/null \
+        || tolak "batas-egress terpasang tetapi hash ${h:0:7} tidak memuat berkasnya (cabut dulu: README 8c)"
+    done
+    DC+=(-f docker-compose.batas-egress.yml); PROKSI=(proksi-keluar)
   # Konektor menyala = setiap `up` wajib memakai berkas egress (README bagian 8), kalau tidak worker terputus.
-  grep -qE '^(CONNECTORS_ENABLED|META_SYNC_ENABLED|WOOWA_SEND_ENABLED)=true' env.production && DC+=(-f docker-compose.egress.yml)
+  elif grep -qE '^(CONNECTORS_ENABLED|META_SYNC_ENABLED|WOOWA_SEND_ENABLED)=true' env.production; then
+    DC+=(-f docker-compose.egress.yml)
+  fi
   DC+=(--profile ops)
 
   LOG="$(mktemp "${TMPDIR:-/tmp}/rilis-produksi.XXXXXX")" || tolak "tidak bisa membuat log"

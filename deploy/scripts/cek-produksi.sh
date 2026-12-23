@@ -8,7 +8,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 unset NG_TAG
 DC=(docker compose --env-file env.production)
 [ -f env.ops.production ] && DC+=(--env-file env.ops.production)
-DC+=(-f docker-compose.production.yml --profile ops)
+DC+=(-f docker-compose.production.yml)
+proksi="$(docker ps -aq --filter label=com.docker.compose.project=ngajigaes-produksi --filter label=com.docker.compose.service=proksi-keluar)" && ada=ya || ada=tidak-diketahui
+[ -z "$proksi" ] || DC+=(-f docker-compose.batas-egress.yml)
+DC+=(--profile ops)
 GAGAL=0
 
 nilai() { grep "^$1=" env.production | tail -1 | cut -d= -f2-; }
@@ -36,18 +39,28 @@ echo "rahasia:$baris"
 
 echo "kontainer: $("${DC[@]}" ps -a --format '{{.Service}}={{.State}}({{.ExitCode}}){{if .Health}}/{{.Health}}{{end}}' </dev/null 2>/dev/null | tr '\n' ' ')"
 
+# Kontainer proksi bisa tertinggal setelah `up` tanpa berkasnya, jadi periksa worker benar-benar lewat proksi.
+if [ "$ada" != ya ]; then
+  echo "egress: status batas-egress tidak terbaca GAGAL"; GAGAL=1
+elif [ -z "$proksi" ]; then
+  echo "egress: batas-egress tidak terpasang"
+else
+  vonis test "$("${DC[@]}" exec -T worker printenv HTTPS_PROXY </dev/null 2>/dev/null)" = "http://proksi-keluar:3128"
+  echo "egress: batas-egress terpasang, worker lewat proksi $VONIS"
+fi
+
 # Sekaligus membuat web membuka koneksi database untuk butir 17.
 h="$(curl -s --max-time 10 http://127.0.0.1:3130/api/v1/health 2>/dev/null)"
 vonis grep -qE '"status" *: *"ok"' <<<"$h"
 echo "health: $VONIS"
 
 b="$("${DC[@]}" run --rm --no-deps -T --entrypoint sh backup -c '
-echo "rahasia $(printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY | grep -c .)"
+echo "rahasia $(printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY | grep -c .)"
 f=$(ls -t /backup/*.dump.age 2>/dev/null | head -1)
 [ -z "$f" ] || echo "umur $(( ($(date +%s) - $(stat -c %Y "$f")) / 3600 ))"' </dev/null 2>/dev/null)"
 n="$(awk '$1=="rahasia"{print $2}' <<<"$b")"
 vonis test "$n" = 0
-echo "butir 12 (backup tanpa rahasia konektor): ${n:-?} $VONIS"
+echo "butir 12 (backup tanpa rahasia konektor/aplikasi): ${n:-?} $VONIS"
 u="$(awk '$1=="umur"{print $2}' <<<"$b")"
 maks="$(nilai OPS_BACKUP_MAX_AGE_HOURS)"; maks="${maks:-26}"
 vonis test -n "$u" -a "${u:-999999}" -le "$maks"
