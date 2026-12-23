@@ -343,6 +343,8 @@ $EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,MET
 
 ### 8c. Batasi jalan keluar per host (R-59, disarankan; satu langkah, bisa dicabut)
 
+**Jangan pasang sebelum `rilis-produksi.sh` mengenal berkas ini.** Skrip itu sekarang memilih `docker-compose.egress.yml` saat konektor menyala, sehingga rilis berikutnya membuka lagi jalan keluar (atau gagal saat jaringan `edge` berbeda).
+
 `docker-compose.batas-egress.yml` **menggantikan** `docker-compose.egress.yml`. `worker` dan `backup` hanya di jaringan internal; `app` kehilangan NAT keluar. Ketiganya hanya bisa keluar lewat `proksi-keluar`, yang meneruskan HTTPS ke `api.scalev.com`, `graph.facebook.com` dan host `RCLONE_CONFIG_OFFSITE_ENDPOINT` di `env.ops.production`. Host lain (mis. `notifapi.com` di Fase 4): tulis `EGRESS_HOSTS_TAMBAHAN=...` di `env.ops.production`, lalu `up -d` lagi.
 
 Butuh `docker compose version` 2.24 ke atas dan `docker run --rm ngajigaes-worker:produksi node -v` 22.21 ke atas. Kurang dari itu: jangan pasang.
