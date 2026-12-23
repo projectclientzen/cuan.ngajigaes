@@ -14,6 +14,7 @@ import { getEnv, type Env } from "./env";
 import { loadMetaConfig } from "./meta/config";
 import { registerAdAccount } from "./meta/accounts";
 import { STORE_ID_RE } from "./scalev/read-client";
+import { KUNCI_BERSAMA, kunciDipakaiTokoLain } from "./scalev/reconcile";
 import { resolveSecret } from "./secrets";
 
 export const MAX_SYNC_DAYS = 90;
@@ -171,6 +172,7 @@ export async function saveScalevConnection(ctx: AuthContext, input: z.output<typ
         return errorJson(409, "WEBHOOK_CONNECTION_EXISTS", "Sudah ada koneksi live lain yang menerima webhook Scalev. Kosongkan referensi webhook atau matikan koneksi itu lebih dulu.");
       }
     }
+    if (mode === "live" && input.enabled && (await kunciDipakaiTokoLain(tx, storeUuid, input.api_key_ref))) return errorJson(409, "SHARED_API_KEY", KUNCI_BERSAMA);
     // Database melarang referensi kunci API pada koneksi simulasi.
     const values = [mode === "live" ? input.api_key_ref : null, input.webhook_secret_ref, JSON.stringify({ store_id: input.store_id_scalev }), input.enabled];
     let id = before?.id ?? null;
@@ -280,6 +282,7 @@ export async function requestOrderSync(ctx: AuthContext, input: z.output<typeof 
     if (env.mode === "live") {
       if (!env.connectorsEnabled) return errorJson(409, "CONNECTOR_DISABLED", "CONNECTORS_ENABLED di server masih mati.");
       if (!present(conn.secret_ref)) return errorJson(409, "SECRET_MISSING", "Kunci API Scalev belum ada di server.");
+      if (await kunciDipakaiTokoLain(tx, storeUuid, conn.secret_ref, conn.id)) return errorJson(409, "SHARED_API_KEY", KUNCI_BERSAMA);
     }
     if (await syncPending(tx, conn.id)) return errorJson(409, "SYNC_BUSY", "Tarik order untuk toko ini masih berjalan.");
     const job = await enqueue(tx, {

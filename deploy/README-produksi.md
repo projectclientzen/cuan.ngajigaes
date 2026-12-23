@@ -392,7 +392,7 @@ $DC exec -T db psql -U ngajigaes -d ngajigaes_prod -At \
 |---|---|---|---|
 | 19 | Jalan keluar hanya worker yang perlu | perulangan butir 11 dengan `$EG exec` | `worker` dan `worker-woowa` membalas angka status; `worker-crm` `GAGAL` |
 | 20 | Tanda tangan salah ditolak | baris `curl` terakhir butir 10 | `401` `SIGNATURE_INVALID` |
-| 21 | Satu koneksi Scalev aktif, tanpa order ganda antar toko | `$PSQL -Atc "select count(*) from connections where provider='scalev' and mode='live' and enabled" -c "select count(*) from (select external_id from orders group by 1 having count(distinct store_id) > 1) x"` | `1` lalu `0` |
+| 21 | Satu koneksi Scalev aktif (dua hanya bila akun Scalev berbeda, R-58), tanpa order ganda antar toko | `$PSQL -Atc "select count(*) from connections where provider='scalev' and mode='live' and enabled" -c "select count(*) from (select external_id from orders group by 1 having count(distinct store_id) > 1) x"` | `1` lalu `0` |
 | 22 | Kirim ulang event tidak menggandakan | kirim ulang satu event dari dashboard Scalev | balasan `duplikat`; jumlah order dan omzet tetap |
 | 23 | Rahasia tidak di log, log proksi atau database | perulangan di bawah | tidak ada `BOCOR` |
 

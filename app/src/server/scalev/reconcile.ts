@@ -2,7 +2,8 @@
 // dengan worker webhook, jadi tidak menggandakan omzet. Rekonsiliasi membuat satu job pascapembelian untuk order
 // yang baru lunas dalam batas usia (lihat apply.ts); backfill tidak pernah. Setiap run dicatat di sync_runs.
 import type { Pool } from "pg";
-import { maybeOne, rows, withTxRetry } from "../db/tx";
+import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
+import { resolveSecret } from "../secrets";
 import { applySnapshot, type Origin } from "./apply";
 import { DetailUnavailableError, safeErrorMessage } from "./errors";
 import type { ScalevReadClient } from "./read-client";
@@ -58,10 +59,37 @@ const DEFAULT_OVERLAP_MS = 10 * 60_000;
 /** Backfill tidak memicu apa pun selain data order. Rekonsiliasi/poll: job pascapembelian hanya dalam batas usia. */
 const originFor = (k: SyncKind): Origin => (k === "backfill" ? "backfill" : "reconcile");
 
+export const KUNCI_BERSAMA =
+  "Kunci API Scalev ini sudah dipakai koneksi toko lain. Order dari API Scalev tidak bisa dipisah per toko, jadi omzet akan terhitung dua kali. " +
+  "Pakai kunci akun Scalev lain, atau matikan koneksi salah satu toko.";
+
+const nilai = (ref: string | null): string | null => {
+  try {
+    return resolveSecret(ref);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * R-58: respons order Scalev tidak punya penyaring toko yang terbukti, jadi satu kunci hanya boleh melayani satu toko.
+ * `lebihTuaDari` = id koneksi yang sedang menarik: hanya koneksi yang lebih dulu ada yang memblokirnya.
+ */
+export async function kunciDipakaiTokoLain(q: Queryable, storeUuid: string, ref: string | null, lebihTuaDari: string | null = null): Promise<boolean> {
+  const lain = await rows<{ secret_ref: string }>(
+    q,
+    `select secret_ref from connections c where provider = 'scalev' and mode = 'live' and enabled and store_id <> $1 and secret_ref is not null
+        and ($2::uuid is null or (c.created_at, c.id) < (select created_at, id from connections where id = $2::uuid))`,
+    [storeUuid, lebihTuaDari],
+  );
+  const v = nilai(ref);
+  return lain.some((l) => l.secret_ref === ref || (v !== null && nilai(l.secret_ref) === v));
+}
+
 export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, opts: ReconcileOptions): Promise<ReconcileResult> {
   const now = opts.now ?? (() => new Date());
-  const conn = await maybeOne<{ id: string; store_id: string }>(
-    pool, "select id::text, store_id::text from connections where id = $1 and provider = 'scalev' and store_id is not null", [opts.connectionId]);
+  const conn = await maybeOne<{ id: string; store_id: string; mode: string; secret_ref: string | null }>(
+    pool, "select id::text, store_id::text, mode, secret_ref from connections where id = $1 and provider = 'scalev' and store_id is not null", [opts.connectionId]);
   if (!conn) throw new Error("Koneksi Scalev tidak ditemukan.");
 
   let from = opts.from ?? null;
@@ -124,6 +152,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   };
 
   try {
+    if (conn.mode === "live" && (await kunciDipakaiTokoLain(pool, conn.store_id, conn.secret_ref, conn.id))) throw new Error(KUNCI_BERSAMA);
     let cursor = opts.cursor ?? null;
     for (let page = 0; page < maxPages; page++) {
       const res = await client.listOrders({ updatedSince: from, updatedUntil: opts.to ?? null, cursor, limit: pageSize });
