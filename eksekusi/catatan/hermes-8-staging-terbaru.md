@@ -1,0 +1,65 @@
+# Hermes 8 · Staging ke main terbaru, akses login pemilik, uji beban di kode baru
+
+Untuk Hermes di VPS staging. Dikerjakan dari `origin/main-g5fjx8` terbaru (minimal commit yang memuat berkas ini). Laporan di bagian "Hasil" berkas ini, push ke branch baru `hermes/staging-terbaru-1`, jangan merge. Jangan tulis nama host, IP, token, ID akun iklan, ID toko atau data pelanggan ke repo.
+
+Latar:
+
+- Staging masih `19a1ec1`. Sejak itu masuk gross profit + 3 lapis pengukuran, operator tunggal + PWA + pita alarm, healthcheck `/api/v1/health`, purchase value Meta, audit pixel Scalev dan perbaikan keamanan R-40..R-43 (lihat STATUS.md 23 Des).
+- Pemilik memutuskan uji beban T3 malam ini sebaiknya mengukur kode yang akan dipakai, bukan `19a1ec1`. Jadi pembaruan staging (T1 di bawah) boleh siang ini, dan job T3 dipindah ke hash baru.
+- Subdomain dan TLS sudah terpasang (Hermes 6). Sandi akun staging belum diketahui siapa pun (temuan Hermes 6 bagian 7).
+- Hermes 7: Purchase pixel Scalev dikirim saat lunas (0,57% event Purchase dari order belum lunas). Purchase value Meta layak dipakai setelah bentuk `action_values` dibuktikan (T4 di bawah).
+
+## T0 · Prasyarat
+
+1. T4 ulang Hermes 5 (`hermes-5-t4-ulang.md`) sudah dikerjakan, atau kerjakan dulu. Laporkan hasilnya di berkas itu seperti diminta.
+2. Pastikan kunci `SCALEV_API_KEY` di env staging adalah kunci baru tipe Restricted: laporkan hanya awalan (`rk_` atau `sk_`), jangan cetak sisa kuncinya. Bila masih `sk_`, BERHENTI dan lapor; pemilik yang mengganti.
+3. Cek 5 situs produksi sebelum mulai.
+
+## T1 · Perbarui staging (boleh siang, di luar jam sibuk)
+
+Prosedur sama dengan T2 Hermes 5:
+
+1. Cadangkan DB staging (`pg_dump -Fc`, izin 600, ke `/root/arsip-hapus/`), catat ukuran dan `pg_restore -l` terbaca.
+2. `git fetch && git checkout <hash main-g5fjx8 terbaru>`; catat hash.
+3. Bangun ulang image web/worker/ops dengan prioritas rendah (`nice -n 10 docker build ...`) supaya 5 situs produksi tidak terganggu. Pantau beban host selama build.
+4. Naikkan stack TANPA `docker-compose.egress.yml` (worker tetap tanpa jalur keluar; konektor belum dinyalakan). Migrasi baru: 1110, 1111, 1120, 1130. `migrate` harus Exited (0).
+5. Flag harus tetap: `APP_MODE=test`, `CONNECTORS_ENABLED=false`, `META_SYNC_ENABLED=false`, `WOOWA_SEND_ENABLED=false`, `ALERTS_ENABLED=false`. `META_PURCHASE_VALUE_VALIDATED` tidak diisi (bawaan mati).
+6. Periksa:
+   - `docker inspect` status health container web = healthy (healthcheck kini `/api/v1/health`).
+   - `curl -s https://$STAGING_HOST/api/v1/health` → status `ok`, migrasi tertunda kosong. Jangan tempel isi lengkap bila memuat info server; cukup status dan jumlah migrasi.
+   - `https://$STAGING_HOST/manifest.webmanifest` 200 dan `/sw.js` 200.
+   - Gerbang integrasi staging lulus (catat angka; basis repo 492).
+7. 5 situs produksi setelah naik.
+
+## T2 · Siapkan login pemilik (JANGAN atur sandi sendiri)
+
+Sandi hanya diketik pemilik. Hermes tidak boleh mengetahui atau menyimpan sandi itu.
+
+1. Tentukan login akun pemilik di staging (akun seed berperan owner, mis. `owner@ngajigaes.test`). Pastikan akun itu aktif.
+2. Tulis di "Hasil" SATU baris perintah lengkap yang bisa ditempel pemilik setelah SSH ke VPS, yang menjalankan `npm run aktivasi:atur-sandi -- --login <login owner>` di container worker dengan TTY (mis. `cd <folder deploy> && docker compose <env-file dan -f yang sama dengan stack> run --rm --no-deps worker npm run aktivasi:atur-sandi -- --login <login>`). Uji perintah itu sampai prompt "Sandi baru" muncul, lalu batalkan dengan Ctrl+C tanpa mengetik sandi.
+3. Tulis juga login yang dipakai di halaman `/masuk`.
+
+## T3 · Uji beban 100k pada hash baru (HANYA 00.00–05.00 WIB)
+
+1. Ubah job `ad618db8b3f5` agar memakai hash dari T1, bukan `19a1ec1`. Prosedur uji tetap seperti T3 di `hermes-5.md`. Hasil tetap ditulis di `hermes-5.md` bagian T3 dan di-push ke `hermes/kinerja-3`.
+2. Setelah uji, pulihkan DB staging dari cadangan T1 (data seed biasa, bukan 100k), pastikan login pemilik dari T2 masih berlaku. Bila sandi pemilik ikut hilang karena restore, tulis itu di laporan.
+
+## T4 · Bentuk `action_values` Meta (baca saja, DB terpisah)
+
+Sama caranya dengan `hermes-meta-validasi-3.md` bagian 3: sinkron nyata akun iklan `02b` ke DB terpisah (`ngajigaes_meta_v4`), BUKAN DB staging utama, dengan token dari env server.
+
+1. Rentang 7 hari terakhir yang lengkap.
+2. Laporkan: jenis `action_type` yang muncul di `actions`/`action_values` (nama saja), jenis yang dipilih aplikasi (`offsite_conversion.fb_pixel_purchase` atau cadangan `purchase`), total purchase value dan jumlah purchase per hari dari DB v4, dan pembandingnya dari Ads Manager (kolom "Purchases conversion value" dan "Purchases", atribusi default akun). Selisih per hari dalam rupiah dan persen.
+3. Simpulkan: cocok (selisih ≤ 1% per hari atau hanya pembulatan) atau tidak. Bila cocok, tulis "usul nyalakan META_PURCHASE_VALUE_VALIDATED"; JANGAN nyalakan sendiri, pemilik yang memutuskan.
+4. Hapus DB `ngajigaes_meta_v4` setelah selesai (berisi nama kampanye asli), catat bahwa sudah dihapus.
+
+## Titik BERHENTI
+
+- Salah satu dari 5 situs produksi tidak menjawab seperti biasa.
+- Migrasi gagal, container web tidak healthy, atau gerbang integrasi turun. Pulihkan dari cadangan T1 dan kembali ke `19a1ec1`.
+- `SCALEV_API_KEY` masih `sk_`.
+- Perintah apa pun meminta mengirim pesan, mengubah iklan, menulis ke Scalev, atau menyalakan konektor.
+
+## Hasil
+
+(Diisi Hermes.)
