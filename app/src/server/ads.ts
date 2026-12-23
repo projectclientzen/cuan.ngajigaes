@@ -1,7 +1,7 @@
 import { fullReport } from "@/domain/rekonsiliasi";
 import { addKnown, adApiId, adPeriodStats, metaClaim, adsTotals, evaluateAd, isEvalRange, parseAdId, type AdPeriodStats } from "@/domain/ads";
 import { paidDays } from "@/domain/order-index";
-import { clampToData, dailySeries, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod } from "@/domain/metrics";
+import { clampToData, dailySeries, dayToDate, money, rangeDays, type DayRange, type ResolvedPeriod, liveToday } from "@/domain/metrics";
 import type {
   AdDetailResponse,
   AdEvaluation,
@@ -27,7 +27,10 @@ import type { PeriodMetric, RawOrder } from "./repo/types";
 const moneyOrNull = (n: number | null): string | null => (n === null ? null : money(n));
 const prevRangeOf = (r: DayRange): DayRange => ({ from: r.from - rangeDays(r), to: r.from - 1 });
 const PERIOD_NOTE = "Jangkauan dan frekuensi belum diambil untuk tingkat dan rentang ini. Nilai tidak dijumlahkan dari data harian.";
-const FREQ_NOTE = "Frekuensi dan jangkauan hanya tersedia untuk rentang penuh 1–15 Des 2026 dan tidak boleh dijumlahkan dari data harian.";
+const freqNote = (): string =>
+  liveToday()
+    ? "Frekuensi dan jangkauan hanya tersedia untuk rentang yang diambil langsung dari Meta dan tidak boleh dijumlahkan dari data harian."
+    : "Frekuensi dan jangkauan hanya tersedia untuk rentang penuh 1–15 Des 2026 dan tidak boleh dijumlahkan dari data harian.";
 
 function toPrevious(s: AdPeriodStats): AdPreviousStats {
   return {
@@ -52,6 +55,8 @@ export interface RowExtra {
   ambiguousAdIds?: ReadonlySet<number>;
   /** Reach/frequency PERSIS untuk rentang dan tingkat (kunci: ID eksternal iklan). */
   period?: ReadonlyMap<string, PeriodMetric> | null;
+  /** Live: frekuensi rentang pembanding, juga diambil langsung. */
+  prevPeriod?: ReadonlyMap<string, PeriodMetric> | null;
 }
 
 /** Iklan dengan order lunas berstatus atribusi ambigu pada rentang (indeks iklan). */
@@ -68,6 +73,12 @@ export function ambiguousAdIds(ds: Dataset, range: DayRange): Set<number> {
   return out;
 }
 
+async function livePrevPeriod(store: string, range: DayRange): Promise<ReadonlyMap<string, PeriodMetric> | null> {
+  if (!liveToday()) return null;
+  const prev = prevRangeOf(range);
+  return getRepository().getPeriodMetrics(store, "ad", dayToDate(prev.from), dayToDate(prev.to));
+}
+
 /** Satu baris iklan; pembanding untuk evaluasi selalu dihitung dari rentang sebelumnya. */
 export function adRow(ds: Dataset, index: number, range: DayRange, metaStale: boolean, extra: RowExtra = {}): AdInsightRow {
   const ad = ds.ads[index]!;
@@ -76,12 +87,14 @@ export function adRow(ds: Dataset, index: number, range: DayRange, metaStale: bo
   const evalRange = isEvalRange(range);
   const exact = ad.ext !== undefined ? extra.period?.get(ad.ext) : undefined;
   // Frekuensi hanya dari laporan yang diambil langsung; pada mode test yang belum diambil = tidak tersedia (bukan nol).
-  const freqOk = evalRange && !ad.freqMissing;
+  // Live: angka bawaan iklan berasal dari rentang fixture, jadi hanya laporan periode persis yang dipakai.
+  const live = liveToday() !== null;
+  const freqOk = !live && evalRange && !ad.freqMissing;
   const frequency = exact?.frequency ?? (freqOk ? ad.frequency : null);
-  const frequencyPrev = freqOk ? ad.prevFreq : null;
+  const frequencyPrev = freqOk ? ad.prevFreq : ((ad.ext !== undefined ? extra.prevPeriod?.get(ad.ext)?.frequency : null) ?? null);
   const { evaluation, note } = evaluateAd({
     metaStale,
-    fatigueHeld: extra.fatigueHeld || (evalRange && !!ad.freqMissing),
+    fatigueHeld: extra.fatigueHeld || (evalRange && (live ? frequency === null || frequencyPrev === null : !!ad.freqMissing)),
     attributionAmbiguous: extra.ambiguousAdIds?.has(ad.id) ?? false,
     evalRange,
     paid: cur.paid,
@@ -224,7 +237,7 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
     repo.getPeriodMetrics(ctx.storeId, level, p.from, p.to),
   ]);
   const prev = p.previous && clampToData(p.previous);
-  const extra: RowExtra = { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period: level === "ad" ? period : null };
+  const extra: RowExtra = { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period: level === "ad" ? period : null, prevPeriod: level === "ad" ? await livePrevPeriod(ctx.storeId, p.range) : null };
   const rows = level === "ad" ? adRows(ds, p.range, hold.held, extra) : groupRows(ds, p.range, level, hold.held, period);
   if (level === "ad" && ctxCan(ctx, "ads.read")) {
     // Saran P7 memakai rentang matang sendiri (bukan filter layar), jadi sama di semua periode yang dilihat.
@@ -235,7 +248,7 @@ export async function buildAdsInsights(ctx: AuthContext, p: ResolvedPeriod, leve
   const reconciliation = ctxCan(ctx, "ads.read") ? await getReconStore(ctx).summary(ctx) : null;
   const full_report = reconciliation ? fullReport({ holdReasons: hold.reasons, dailyComplete: status ? status.sync.daily.complete : null, recon: reconciliation }) : null;
   const periodComplete = status?.sync.period.complete ?? false;
-  const note = isEvalRange(p.range) || periodComplete ? null : status ? PERIOD_NOTE : FREQ_NOTE;
+  const note = (!liveToday() && isEvalRange(p.range)) || periodComplete ? null : status ? PERIOD_NOTE : freqNote();
   return {
     ...buildEnvelope(ctx, ds, st, filtersOf(p)),
     purchase_value_status: purchaseValueStatus(getEnv()),
@@ -264,9 +277,10 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
   if (!ad) return errorJson(404, "NOT_FOUND", "Iklan tidak ditemukan.");
   const hold = metaHold(ds, st);
   const period = await getRepository().getPeriodMetrics(ctx.storeId, "ad", p.from, p.to);
-  const row = adRow(ds, index, p.range, hold.held, { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period });
+  const row = adRow(ds, index, p.range, hold.held, { fatigueHeld: hold.fatigueHeld, ambiguousAdIds: ambiguousAdIds(ds, p.range), period, prevPeriod: await livePrevPeriod(ctx.storeId, p.range) });
   const prevClamped = clampToData(prevRangeOf(p.range));
-  const evalRange = isEvalRange(p.range);
+  // Estimasi jangkauan hanya untuk fixture simulasi; live menampilkan angka Meta atau kosong.
+  const estimate = !liveToday() && isEvalRange(p.range) && !ad.freqMissing;
   const c = clampToData(p.range);
   const canSeeOrders = ctxCan(ctx, "orders.read");
   const orders =
@@ -283,8 +297,8 @@ export async function getAdDetail(ctx: AuthContext, rawId: string, p: ResolvedPe
     row,
     audience: ad.audience,
     previous: prevClamped ? toPrevious(adPeriodStats(ad.id, ds.orders, ds.insights, prevClamped)) : null,
-    reach: row.reach ?? (evalRange && !ad.freqMissing && ad.frequency > 0 ? Math.round(adPeriodStats(ad.id, ds.orders, ds.insights, p.range).impressions / ad.frequency) : null),
-    reach_note: row.reach !== null && row.reach !== undefined ? "Diambil langsung dari laporan periode Meta pada tingkat iklan (data sintetis)." : evalRange && !ad.freqMissing ? "Estimasi simulasi: impresi ÷ frekuensi." : FREQ_NOTE,
+    reach: row.reach ?? (estimate && ad.frequency > 0 ? Math.round(adPeriodStats(ad.id, ds.orders, ds.insights, p.range).impressions / ad.frequency) : null),
+    reach_note: row.reach !== null && row.reach !== undefined ? `Diambil langsung dari laporan periode Meta pada tingkat iklan${liveToday() ? "" : " (data sintetis)"}.` : estimate ? "Estimasi simulasi: impresi ÷ frekuensi." : freqNote(),
     orders: orders.slice(0, 100).map((o) => ({
       id: o.id,
       date: dayToDate(o.day),

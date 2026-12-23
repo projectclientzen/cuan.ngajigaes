@@ -18,6 +18,18 @@ Direproduksi lokal (`APP_MODE=live`, database kosong, peran terpisah): log web `
 - Kontrol dan teks simulasi tidak tampil di live.
 - `plans.ts` tidak lagi memakai `FOR UPDATE`; tabrakan versi ditahan unique index.
 
+## Lanjutan: data asli harus terbaca
+
+Setelah halaman tidak galat, masih ada jalur yang membuang data asli di live. Semua sudah diperbaiki:
+
+- Saran iklan hanya dihitung untuk tanggal fixture (16 Nov sampai 15 Des 2026). Kini memakai jendela data berjalan.
+- Evaluasi dan frekuensi iklan dipaku ke 1–15 Des. Live: rentang yang berakhir minimal 8 hari lalu, frekuensi dari laporan periode Meta untuk rentang persis (saat ini dan pembanding).
+- Materi eksperimen dan keputusan saran tidak bisa menaut ke iklan di live (daftar iklan dipaksa kosong).
+- Target dan pagu iklan repository live dibaca dari `monthly_plans` versi terbaru bulan WIB berjalan; belum diisi = 0.
+- Teks "data sintetis", "estimasi simulasi" dan "di data simulasi" tidak tampil di live.
+
+Bukti: `tests/integration/repo-live-pg.test.ts` (DB tanpa seed, `APP_MODE=live`): 1 order lunas Rp150.000, insight Meta Rp50.000 hari ini dan Rp70.000 10 hari lalu (lewat `runDailySync` dengan sumber tiruan), target Rp30.000.000. Ringkasan, layar Iklan dan saran menampilkan angka itu.
+
 ## Untuk Hermes
 
 Tidak ada migrasi baru dan tidak ada GRANT baru. Naik ke commit baru dengan env yang sama (`$DC` seperti di README-produksi):
@@ -34,7 +46,11 @@ Sesudahnya:
 2. Buka halaman Target. Bila bulan berjalan "belum diatur" atau angkanya sementara, pemilik mengisi di sana.
 3. Bila masih galat: kirim `$DC logs --since 10m app`.
 
+Halaman tetap kosong selama `CONNECTORS_ENABLED=false` dan `META_SYNC_ENABLED=false`. Data Meta masuk sesudah keduanya `true`, token `META_ACCESS_TOKEN`, `META_GRAPH_VERSION` dan `META_AD_ACCOUNT_IDS` terisi, dan akun iklan didaftarkan di Pengaturan > Integrasi.
+
+Penilaian fatigue baru jalan sesudah sinkron harian berumur 14 hari (frekuensi diambil per jendela 7 hari, `META_RECHECK_DAYS=7`). Sebelum itu saran lain tetap dihitung.
+
 ## Belum diverifikasi
 
-- Mode live dengan order dan belanja iklan nyata. Kueri order dan iklan sama dengan yang diuji di mode test, tetapi belum dijalankan sebagai live berisi data. Cocokkan angka pertama sesudah Scalev dan Meta menyala.
+- Order dan belanja dari akun asli. Mode live berisi data baru diuji dengan data tiruan di tabel asli. Cocokkan angka pertama dengan dasbor Scalev dan Ads Manager sesudah konektor menyala.
 - Peran selain pemilik pada database kosong.

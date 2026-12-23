@@ -1,6 +1,7 @@
 import type { AdEvaluation, MetaClaim } from "@/types/api";
-import { clampToData, money, type DayRange, type InsightFact, type OrderFact } from "./metrics";
+import { clampToData, dateToDay, liveToday, money, type DayRange, type InsightFact, type OrderFact } from "./metrics";
 import { paidDays } from "./order-index";
+import { PRD_PARAMS } from "./saran";
 
 export interface AdFact {
   id: number;
@@ -11,11 +12,15 @@ export interface AdFact {
   prevFreq: number;
 }
 
-/** Evaluasi (dan frekuensi) hanya matang untuk 1–15 Des 2026. */
+/** Demo/test: evaluasi (dan frekuensi) fixture hanya matang untuk 1–15 Des 2026. */
 export const ADS_EVAL_RANGE: DayRange = { from: 15, to: 29 };
 export const AD_RULES = { minPaid: 10, roasOk: 3.5, cpaUp: 1.2, ctrDown: 0.8, freqUp: 1.2 } as const;
 
-export const isEvalRange = (r: DayRange): boolean => r.from === ADS_EVAL_RANGE.from && r.to === ADS_EVAL_RANGE.to;
+/** Live: rentang matang = berakhir minimal `maturityLagDays` sebelum hari selesai terakhir (sama dengan saran). */
+export function isEvalRange(r: DayRange): boolean {
+  const today = liveToday();
+  return today ? r.to <= dateToDay(today) - 1 - PRD_PARAMS.maturityLagDays : r.from === ADS_EVAL_RANGE.from && r.to === ADS_EVAL_RANGE.to;
+}
 
 /** "AD-001" untuk indeks 0. */
 export const adApiId = (index: number): string => "AD-" + String(index + 1).padStart(3, "0");
@@ -191,7 +196,12 @@ export function evaluateAd(i: EvalInput): { evaluation: AdEvaluation; note: stri
     };
   }
   if (!i.evalRange) {
-    return { evaluation: "insufficient", note: "Evaluasi hanya tersedia untuk rentang 1–15 Des 2026 (frekuensi dan pembanding matang)." };
+    return {
+      evaluation: "insufficient",
+      note: liveToday()
+        ? `Rentang belum matang: pilih rentang yang berakhir minimal ${PRD_PARAMS.maturityLagDays + 1} hari lalu. Saran per iklan memakai rentang matang sendiri.`
+        : "Evaluasi hanya tersedia untuk rentang 1–15 Des 2026 (frekuensi dan pembanding matang).",
+    };
   }
   if (i.fatigueHeld) {
     return { evaluation: "held", note: "Jangkauan dan frekuensi belum lengkap. Penilaian fatigue ditahan; belanja tetap dihitung." };

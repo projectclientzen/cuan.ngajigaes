@@ -11,7 +11,6 @@ import { getPool } from "./db/pool";
 import { maybeOne, rows, withTx } from "./db/tx";
 import { addDecision, demoState } from "./demo-state";
 import { getClock } from "./dataset";
-import { getEnv } from "./env";
 import { loadMetaConfig } from "./meta/config";
 import { createAdsReader } from "./repo/postgres-ads";
 
@@ -95,11 +94,8 @@ const pgStore: DecisionStore = {
         [storeUuid, ctx.user.id, idem.key],
       );
       if (prior) return prior.payload_hash === idem.hash ? { kind: "replay" as const, record: toRecord(prior) } : { kind: "conflict" as const };
-      // Kunci asing ke iklan bila ada akun Meta tersinkron; kosong di live (menunggu validasi) atau toko tanpa akun.
-      const adIds =
-        getEnv().mode === "live"
-          ? []
-          : await createAdsReader({ db: () => tx, now: () => getClock().now(), staleAfterMinutes: loadMetaConfig().staleAfterMinutes }).adIds(storeUuid);
+      // Kunci asing ke iklan bila ada akun Meta tersinkron; kosong untuk toko tanpa akun.
+      const adIds = await createAdsReader({ db: () => tx, now: () => getClock().now(), staleAfterMinutes: loadMetaConfig().staleAfterMinutes }).adIds(storeUuid);
       const idx = Number(d.adLabel.slice(3)) - 1;
       const id = randomUUID();
       await tx.query(

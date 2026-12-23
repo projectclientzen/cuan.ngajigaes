@@ -283,7 +283,7 @@ function LabaRugi({ data, from, to, onTab }: { data: FinanceResponse; from: stri
               </Button>
             </div>
           ) : (
-            <Notice className={styles.note}>Pencairan bank belum tersedia di data simulasi.</Notice>
+            <Notice className={styles.note}>{data.simulation ? "Pencairan bank belum tersedia di data simulasi." : "Pencairan bank belum tersedia."}</Notice>
           )}
         </Panel>
       </div>
