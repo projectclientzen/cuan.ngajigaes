@@ -23,7 +23,7 @@ const META_TOKEN_REF = "env:META_ACCESS_TOKEN";
 const scalevRef = z
   .string()
   .trim()
-  .regex(/^env:SCALEV_[A-Z0-9_]{1,57}$/, "Isi nama referensi seperti env:SCALEV_WEBHOOK_SECRET, bukan nilai rahasianya.");
+  .regex(/^env:SCALEV_[A-Z0-9_]{1,57}$/, "Isi nama referensi seperti env:SCALEV_WEBHOOK_SIGNING_SECRET, bukan nilai rahasianya.");
 
 export const scalevSchema = z.object({
   store_id_scalev: z.string().trim().max(200).regex(STORE_ID_RE, "ID toko Scalev berupa angka atau store_xxx."),

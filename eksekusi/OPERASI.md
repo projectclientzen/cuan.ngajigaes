@@ -137,7 +137,7 @@ Rahasia di database (`secret_ref`) hanya berisi rujukan; nilai rahasia ada di `E
 | Area | Yang diperiksa | Alarm bila (bawaan, dapat diubah lewat `OPS_*`) |
 |---|---|---|
 | Umum | `schema_migrations` terhadap `db/migrations` | ada migrasi tertunda; peringatan bila berkas tidak terbaca |
-| Scalev | `jobs` inbox/outbox/reconcile, `event_inbox` scalev, koneksi | pekerjaan siap tertua > 10 mnt, `running` macet > 15 mnt, ada `dead`, event belum diterapkan > 5 mnt atau `failed`; koneksi live tanpa keberhasilan > 26 jam; rekonsiliasi harian gagal atau menemukan selisih (bagian 15) |
+| Scalev | `jobs` inbox/outbox/reconcile, `event_inbox` scalev, koneksi | pekerjaan siap tertua > 10 mnt, `running` macet > 15 mnt (antrean `reconcile`: keduanya 6 jam), ada `dead`, event belum diterapkan > 5 mnt atau `failed`; koneksi live tanpa keberhasilan > 26 jam; rekonsiliasi harian gagal atau menemukan selisih (bagian 15) |
 | Meta | `ad_accounts`, `sync_runs`, koneksi | laporan lengkap terakhir > 60 mnt (PRD 18), `access_error`, percobaan `failed`; peringatan bila parsial |
 | CRM | `flow_tokens` | timer lewat jatuh tempo > 10 mnt, token `failed`; peringatan bila ada `held` |
 | WooWa | `messages` `sending`/`unknown`/`queued`, `woowa_sender` | `sending` atau `unknown` > 30 mnt; peringatan bila henti darurat aktif atau ada `unknown` |
@@ -380,13 +380,13 @@ Cara membaca lapis 3:
 
 ## 15. Koneksi Scalev dan Meta dari Pengaturan, rekonsiliasi harian (teruji lokal dengan sumber tiruan; belum dengan akun nyata)
 
-Pemilik mengatur koneksi di **Pengaturan**, tanpa terminal dan tanpa SQL. Aplikasi hanya menyimpan **nama** variabel rahasia. Nilainya ditaruh Hermes di berkas env server, lalu kontainer `web` dan `worker` dibuat ulang (env baru tidak terbaca tanpa itu).
+Pemilik mengatur koneksi di **Pengaturan**, tanpa terminal dan tanpa SQL. Bagian ini menggantikan langkah SQL manual di `deploy/README-produksi.md` bagian 8a (koneksi dan backfill) dan 8b langkah 3, serta catatan di sana bahwa rekonsiliasi harian belum ada. Aplikasi hanya menyimpan **nama** variabel rahasia. Nilainya ditaruh Hermes di berkas env server, lalu kontainer `web` dan `worker` dibuat ulang (env baru tidak terbaca tanpa itu).
 
 ### Urutan menyambungkan Scalev (live)
 
 1. Di Scalev, simpan (Save) webhook dengan URL `https://<domain>/api/webhooks/orderscalev`. Scalev hanya menerima satu URL per akun.
-2. Hermes menaruh di berkas env server: `SCALEV_WEBHOOK_SECRET` (rahasia tanda tangan webhook dari Scalev), `SCALEV_API_KEY` (kunci baca order) dan `CONNECTORS_ENABLED=true`, lalu membuat ulang `web` dan `worker`. Worker butuh jalur keluar (lihat `deploy/README.md`). `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi.
-3. Pemilik membuka Pengaturan, panel **Koneksi Scalev** (toko yang aktif): isi ID toko Scalev, `env:SCALEV_WEBHOOK_SECRET`, `env:SCALEV_API_KEY`, centang aktif, simpan (diminta kode authenticator). Kedua baris "di server" harus berstatus **Ada**.
+2. Hermes menaruh di berkas env server: `SCALEV_WEBHOOK_SIGNING_SECRET` (rahasia tanda tangan webhook dari Scalev), `SCALEV_API_KEY` (kunci baca order) dan `CONNECTORS_ENABLED=true`, lalu membuat ulang `web` dan `worker`. Worker butuh jalur keluar (`$EG up -d`, lihat `deploy/README-produksi.md` bagian 8). `CONNECTORS_ENABLED` juga membuka konektor lain yang sudah dikonfigurasi.
+3. Pemilik membuka Pengaturan, panel **Koneksi Scalev** (toko yang aktif): isi ID toko Scalev, `env:SCALEV_WEBHOOK_SIGNING_SECRET`, `env:SCALEV_API_KEY`, centang aktif, simpan (diminta kode authenticator). Kedua baris "di server" harus berstatus **Ada**.
 4. Panel **Tarik ulang order Scalev**: biarkan rentang 90 hari terakhir, tekan **Tarik ulang**. Status berubah jadi "Selesai" dengan hitungan baru/berubah/sama/gagal (tekan "Muat ulang status"). Tarik ulang tidak pernah membuat pesan WhatsApp pascapembelian.
 5. Buat satu order tes, bayar, lalu pastikan order muncul di aplikasi dan jumlahnya sama dengan Scalev.
 
@@ -402,7 +402,7 @@ Nama referensi harus `env:SCALEV_...`. Nilai rahasia dan variabel lain ditolak.
 - Order dihitung sekali saat pertama lunas; refund mengikuti waktu konfirmasi. Menjalankannya berulang aman.
 - **Selisih** = order baru atau berubah (selain pengisian fee). Selisih lebih dari 0 memunculkan alarm kritis "Rekonsiliasi order harian": kemungkinan ada webhook yang tidak sampai. Periksa log webhook di Scalev. Alarm pulih bila run malam berikutnya bersih.
 - Malam pertama setelah tersambung bisa berselisih karena order sebelum webhook dipasang. Tarik ulang lebih dulu.
-- Daftar order Scalev tidak bisa disaring di server Scalev, jadi tiap run membaca semua halaman daftar. Lama run tumbuh bersama jumlah order (perlu diukur di akun nyata). Tarik ulang di atas 15 menit bisa memunculkan peringatan "pekerjaan macet" sementara.
+- Daftar order Scalev tidak bisa disaring di server Scalev, jadi tiap run membaca semua halaman daftar. Lama run tumbuh bersama jumlah order (perlu diukur di akun nyata). Karena itu ambang "macet" dan "tertunda" antrean `reconcile` 6 jam.
 
 ### Akun iklan Meta
 

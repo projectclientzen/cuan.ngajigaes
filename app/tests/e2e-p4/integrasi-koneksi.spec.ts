@@ -29,9 +29,9 @@ test("pemilik menyimpan koneksi Scalev, akun iklan, dan meminta tarik ulang (des
   await scalev.getByLabel("Nama referensi rahasia webhook").fill("whsec_nilai_asli");
   await scalev.getByRole("button", { name: "Simpan koneksi Scalev" }).click();
   await expect(scalev.getByRole("alert")).toContainText("bukan nilai rahasianya");
-  await scalev.getByLabel("Nama referensi rahasia webhook").fill("env:SCALEV_WEBHOOK_SECRET");
+  await scalev.getByLabel("Nama referensi rahasia webhook").fill("env:SCALEV_WEBHOOK_SIGNING_SECRET");
   await scalev.getByRole("button", { name: "Simpan koneksi Scalev" }).click();
-  await expect(scalev.getByText("env:SCALEV_WEBHOOK_SECRET", { exact: true })).toBeVisible();
+  await expect(scalev.getByText("env:SCALEV_WEBHOOK_SIGNING_SECRET", { exact: true })).toBeVisible();
   await expect(scalev.getByText("Tidak ada").first()).toBeVisible();
 
   const meta = page.getByRole("region", { name: "Akun iklan Meta" });

@@ -26,7 +26,8 @@ Prosedur: [OPERASI.md](../OPERASI.md) bagian 15.
 
 - Belum diuji terhadap Scalev atau Meta nyata. Lama run dan batas permintaan Scalev belum diketahui.
 - Cek ulang fee dibatasi 200 order per malam.
-- Tarik ulang lebih dari 15 menit bisa memunculkan peringatan "pekerjaan macet" sementara; pekerjaan tidak diulang selama worker tunggal masih hidup.
+- Antrean `reconcile` memakai ambang macet dan tertunda 6 jam (satu konstanta di `ops/checks.ts`), jadi pekerjaan reconcile yang sungguh macet baru terlihat setelah 6 jam. Gagal dan mati tetap langsung.
+- `deploy/README-produksi.md` bagian 8 masih memakai SQL manual dan menyebut rekonsiliasi harian belum ada. `deploy/**` di luar batas tugas; OPERASI bagian 15 yang berlaku.
 - Bila worker dijalankan lebih dari satu, pekerjaan yang berjalan lebih dari 5 menit bisa diambil ulang (perilaku antrean lama). Penerapan order idempoten.
 - Akun iklan baru bernama "Akun iklan <4 digit>", zona `Asia/Jakarta`, mata uang IDR sampai sinkron pertama. Akun bermata uang lain akan gagal validasi.
 - Akun iklan tidak bisa dilepas dari toko lewat UI, hanya dimatikan.

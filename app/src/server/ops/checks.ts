@@ -31,6 +31,12 @@ export interface CheckThresholds {
 
 export const DEFAULT_THRESHOLDS: CheckThresholds = { jobLagMin: 10, inboxLagMin: 5, stuckMin: 15, metaStaleMin: 60, sourceSilentMin: 26 * 60, messageStuckMin: 30, crmOverdueMin: 10, heartbeatStaleMin: 3, expectedWorkers: [] };
 
+/**
+ * Antrean reconcile berisi pekerjaan latar yang bisa lama (tarik ulang 90 hari membaca semua halaman Scalev), dan yang
+ * lain antre di belakangnya. Ambang macet dan tertundanya 6 jam; gagal dan mati tetap langsung dilaporkan.
+ */
+const RECONCILE_SLACK_MIN = 6 * 60;
+
 export interface CheckItem {
   area: "scalev" | "meta" | "crm" | "woowa" | "umum";
   name: string;
@@ -60,16 +66,17 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
     `select queue,
             count(*) filter (where state = 'queued' and run_at <= $1::timestamptz)::text as ready,
             (extract(epoch from ($1::timestamptz - min(run_at) filter (where state = 'queued' and run_at <= $1::timestamptz))) / 60)::text as oldest_min,
-            count(*) filter (where state = 'running' and locked_at < $1::timestamptz - make_interval(mins => $2))::text as running_stuck,
+            count(*) filter (where state = 'running' and locked_at < $1::timestamptz - make_interval(mins => case when queue = 'reconcile' then $3::int else $2::int end))::text as running_stuck,
             count(*) filter (where state = 'dead')::text as dead,
             count(*) filter (where state = 'failed')::text as failed
        from jobs group by queue order by queue`,
-    [nowIso, t.stuckMin],
+    [nowIso, t.stuckMin, Math.max(t.stuckMin, RECONCILE_SLACK_MIN)],
   );
   if (jobs.length === 0) out.push({ area: "umum", name: "antrean jobs", level: "ok", detail: "tidak ada pekerjaan" });
   for (const j of jobs) {
     const lag = j.oldest_min === null ? 0 : Number(j.oldest_min);
-    out.push({ area: "scalev", name: `jobs.${j.queue}`, level: lvl(lag > t.jobLagMin || Number(j.running_stuck) > 0 || Number(j.dead) > 0, Number(j.failed) > 0), detail: `siap ${j.ready}, tertua ${Math.round(lag)} mnt, macet ${j.running_stuck}, gagal ${j.failed}, mati ${j.dead}` });
+    const maxLag = j.queue === "reconcile" ? Math.max(t.jobLagMin, RECONCILE_SLACK_MIN) : t.jobLagMin;
+    out.push({ area: "scalev", name: `jobs.${j.queue}`, level: lvl(lag > maxLag || Number(j.running_stuck) > 0 || Number(j.dead) > 0, Number(j.failed) > 0), detail: `siap ${j.ready}, tertua ${Math.round(lag)} mnt, macet ${j.running_stuck}, gagal ${j.failed}, mati ${j.dead}` });
   }
 
   // ----- inbox webhook (Scalev, WooWa) -----

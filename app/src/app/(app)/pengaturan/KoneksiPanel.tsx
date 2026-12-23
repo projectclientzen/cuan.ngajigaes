@@ -83,7 +83,7 @@ function ScalevPanel({ data, canWrite, reload }: Props) {
   const id = useId();
   const c = data.scalev;
   const [storeId, setStoreId] = useState(c?.store_id_scalev ?? "");
-  const [webhook, setWebhook] = useState(c ? (c.webhook_secret_ref ?? "") : "env:SCALEV_WEBHOOK_SECRET");
+  const [webhook, setWebhook] = useState(c ? (c.webhook_secret_ref ?? "") : "env:SCALEV_WEBHOOK_SIGNING_SECRET");
   const [apiKey, setApiKey] = useState(c?.api_key_ref ?? "env:SCALEV_API_KEY");
   const [enabled, setEnabled] = useState(c?.enabled ?? true);
   const { busy, error, save } = useSave(reload);
@@ -110,7 +110,7 @@ function ScalevPanel({ data, canWrite, reload }: Props) {
         <label className={styles.field} htmlFor={`${id}-w`}>
           Nama referensi rahasia webhook
           <input id={`${id}-w`} value={webhook} disabled={!canWrite} onChange={(e) => setWebhook(e.target.value)} autoComplete="off" spellCheck={false} aria-describedby={`${id}-wh`} />
-          <span className={styles.hint} id={`${id}-wh`}>Nama variabel di server, misalnya env:SCALEV_WEBHOOK_SECRET. Jangan tempel nilai rahasianya.</span>
+          <span className={styles.hint} id={`${id}-wh`}>Nama variabel di server, misalnya env:SCALEV_WEBHOOK_SIGNING_SECRET. Jangan tempel nilai rahasianya.</span>
         </label>
         <label className={styles.field} htmlFor={`${id}-k`}>
           Nama referensi kunci API

@@ -38,7 +38,7 @@ afterAll(async () => {
 });
 
 const svc = () => import("../../src/server/integrations");
-const form = { store_id_scalev: "12345", webhook_secret_ref: "env:SCALEV_WEBHOOK_SECRET", api_key_ref: "env:SCALEV_API_KEY", enabled: true };
+const form = { store_id_scalev: "12345", webhook_secret_ref: "env:SCALEV_WEBHOOK_SIGNING_SECRET", api_key_ref: "env:SCALEV_API_KEY", enabled: true };
 const body = async (r: Response) => (await r.json()) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const snap = (externalId: string, over: Partial<OrderSnapshot> = {}): OrderSnapshot => ({
@@ -68,15 +68,15 @@ describe("koneksi Scalev", () => {
     const { saveScalevConnection, integrationStatus } = await svc();
     expect((await saveScalevConnection(owner, form)).status).toBe(200);
     expect((await saveScalevConnection(ownerB, form)).status).toBe(409);
-    process.env.SCALEV_WEBHOOK_SECRET = "nilai-rahasia-yang-tidak-boleh-keluar";
+    process.env.SCALEV_WEBHOOK_SIGNING_SECRET = "nilai-rahasia-yang-tidak-boleh-keluar";
     try {
       const out = await body(await integrationStatus(owner));
-      expect(out.scalev).toMatchObject({ store_id_scalev: "12345", webhook_secret_ref: "env:SCALEV_WEBHOOK_SECRET", webhook_secret_present: true, api_key_present: false, enabled: true });
+      expect(out.scalev).toMatchObject({ store_id_scalev: "12345", webhook_secret_ref: "env:SCALEV_WEBHOOK_SIGNING_SECRET", webhook_secret_present: true, api_key_present: false, enabled: true });
       expect(JSON.stringify(out)).not.toContain("nilai-rahasia-yang-tidak-boleh-keluar");
     } finally {
-      delete process.env.SCALEV_WEBHOOK_SECRET;
+      delete process.env.SCALEV_WEBHOOK_SIGNING_SECRET;
     }
-    expect(await count(ctx, "select 1 from audit_log where action = 'connection.update' and after_redacted->>'webhook_ref' = 'env:SCALEV_WEBHOOK_SECRET'")).toBe(1);
+    expect(await count(ctx, "select 1 from audit_log where action = 'connection.update' and after_redacted->>'webhook_ref' = 'env:SCALEV_WEBHOOK_SIGNING_SECRET'")).toBe(1);
   });
 
   it("live: hanya satu koneksi aktif yang boleh menerima webhook", async () => {
@@ -189,6 +189,29 @@ describe("rekonsiliasi harian", () => {
       expect(await item()).toMatchObject({ level: "alarm", area: "scalev" });
     } finally {
       await ctx.pool.query("update connections set mode = 'simulation', secret_ref = null where id = $1", [ctx.demo.connectionId]);
+    }
+  });
+});
+
+describe("pemeriksaan antrean", () => {
+  it("tarik ulang yang lama tidak dianggap macet; lewat 6 jam baru alarm; antrean lain tetap 15 menit", async () => {
+    const { runChecks } = await import("../../src/server/ops/checks");
+    const put = (queue: string, minutes: number) =>
+      ctx.pool.query(
+        "insert into jobs (queue, kind, state, run_at, locked_at, locked_by) values ($1, 'orders.sync', 'running', now(), now() - make_interval(mins => $2), 'uji')",
+        [queue, minutes],
+      );
+    const level = async (name: string) => (await runChecks(ctx.pool)).find((i) => i.name === name)!.level;
+    try {
+      await put("reconcile", 60);
+      await ctx.pool.query("insert into jobs (queue, kind, run_at) values ('reconcile', 'catalog.sync', now() - interval '40 minutes')");
+      expect(await level("jobs.reconcile")).toBe("ok");
+      await put("reconcile", 7 * 60);
+      expect(await level("jobs.reconcile")).toBe("alarm");
+      await put("inbox", 20);
+      expect(await level("jobs.inbox")).toBe("alarm");
+    } finally {
+      await ctx.pool.query("delete from jobs where locked_by = 'uji' or (queue = 'reconcile' and kind = 'catalog.sync')");
     }
   });
 });
