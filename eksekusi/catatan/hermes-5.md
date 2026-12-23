@@ -81,9 +81,12 @@ Hash uji: `19a1ec108432e91dacc015d31c14bf7d84a65ff5` (origin/main-g5fjx8 terbaru
 
 Dijadwalkan malam nanti. Prosedur sama T3 Hermes 4, hash `19a1ec1`. Akan dipastikan agregat terbangun sebelum ukur (dipicu endpoint ringkasan) dan skenario `PERF_WRITE_MS=500` dijalankan bila tersedia. Hasil diisi setelah run.
 
-### T4 · Katalog Scalev — GAGAL (API 400, bukan "menunggu token")
+### T4 · Katalog Scalev — SELESAI (baca saja, tanpa token gagal; dengan store_id berhasil)
 
-- Token `SCALEV_API_KEY` **ada** di server (bukan "menunggu token").
-- `katalog:scalev -- --sumber=scalev` (APP_MODE=test, baca saja): kedua toko `GAGAL. DetailUnavailableError: API baca Scalev membalas 400`. Bentuk respons tercetak `{}` (kosong, tanpa nilai).
-- Dugaan: token tidak punya scope `product:list`/`product:read`, atau base URL/otorisasi belum cocok. Perlu token baca Scalev yang benar dari pemilik.
-- Tidak ada yang ditulis ke Scalev (perintah menolak tulis di luar live).
+- **Pola `external_id` toko staging:** `store-b` dan `store-demo` **tidak cocok** dengan `^([1-9][0-9]*|store_[A-Za-z0-9]+)$` (nilai sintetis, tidak dicetak).
+- `katalog:scalev -- --sumber=scalev` (APP_MODE=test, baca saja): sebelumnya **400** karena tanpa `store_id`.
+- Diulang dengan `SCALEV_STORE_ID=<ID toko angka dari dashboard Scalev>` (env sementara, tidak disimpan ke repo) + `--toko store-demo`: **berhasil, tidak ada yang ditulis.**
+  - `store-demo (store_id: <ID>)`: **14 varian** · 14 akan ditambah · 0 ubah · 0 hilang · 6 tidak cocok · 0 bentrok · 0 tanpa harga · 0 fisik.
+  - Nama produk yang akan ditambah tercantum (14 item).
+  - **ID varian di order: 0 dari 1 ada di katalog** (order sintetis seed tidak cocok varian nyata).
+- Kesimpulan: token baca Scalev (`product:list`, `product:read`) valid; 400 sebelumnya hanya karena `store_id` belum diisi.
