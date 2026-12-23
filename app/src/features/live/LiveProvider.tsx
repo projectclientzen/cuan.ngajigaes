@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useRef, useState, type ReactNode } from "react";
+import { HEADER_LATAR } from "@/domain/live";
 import { ApiRequestError, apiFetch } from "@/features/api";
 import { LiveClient, type EventSourceLike } from "./client";
 import { LiveContext } from "./context";
@@ -21,7 +22,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       open: (url) => new EventSource(url, { withCredentials: true }) as unknown as EventSourceLike,
       poll: async () => {
         try {
-          await apiFetch("/api/v1/overview");
+          await apiFetch("/api/v1/overview", { headers: { [HEADER_LATAR]: "1" } });
         } catch (e) {
           if (e instanceof ApiRequestError && e.kind === "unauthenticated") {
             routerRef.current.replace(`/masuk?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);

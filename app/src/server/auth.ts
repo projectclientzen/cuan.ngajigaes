@@ -9,6 +9,7 @@ import { loadAccess, markMfaVerified, resolveSession, revokeSession, setSessionS
 import { getPool } from "./db/pool";
 import type { Queryable } from "./db/tx";
 import { getEnv } from "./env";
+import { HEADER_LATAR } from "@/domain/live";
 import { rateLimited } from "./rate-limit";
 import { getSession } from "./session";
 
@@ -175,9 +176,10 @@ export async function guardStoreInput(ctx: AuthContext, input: Record<string, un
 }
 
 export async function requireSession(req?: Request, opts: AuthOpts = {}): Promise<Auth> {
-  const ctx = await currentContext(opts);
-  // touch=false = pemeriksaan ulang SSE oleh server sendiri, bukan permintaan klien.
-  const wait = req && opts.touch !== false ? await rateLimited(req, ctx) : null;
+  const latar = req?.headers.get(HEADER_LATAR) === "1";
+  const ctx = await currentContext(latar ? { ...opts, touch: false } : opts);
+  // touch=false = permintaan latar (pemeriksaan ulang SSE, pita alarm): tidak dihitung per pengguna; tanpa sesi tetap dibatasi.
+  const wait = req && (opts.touch !== false || !ctx) ? await rateLimited(req, ctx) : null;
   if (wait) return { ok: false, response: tooManyRequests(wait) };
   if (!ctx) return { ok: false, response: errorJson(401, "UNAUTHENTICATED", "Sesi tidak ditemukan atau sudah berakhir.") };
   // Urutannya: sandi sementara diganti dulu, baru authenticator. Rute alur masuk menyebut pengecualiannya sendiri.

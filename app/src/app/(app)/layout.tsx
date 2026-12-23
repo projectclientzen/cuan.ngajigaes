@@ -13,7 +13,8 @@ import { buildMe, getShellSources } from "@/server/me";
 const NAMES = { scalev: "Scalev", meta: "Meta Ads", woowa: "WooWa" } as const;
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const ctx = await currentContext();
+  // Render server juga dipicu event live (router.refresh), jadi tidak memperpanjang sesi (R-45); permintaan API yang melakukannya.
+  const ctx = await currentContext({ touch: false });
   if (!ctx) {
     const next = safeNext((await headers()).get("x-next-path"));
     redirect(`/masuk?next=${encodeURIComponent(next)}`);

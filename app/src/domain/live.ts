@@ -119,3 +119,6 @@ export function parseAfter(header: string | null, query: string | null): number 
   if (!/^\d{1,15}$/.test(raw.trim())) return "invalid";
   return Number(raw.trim());
 }
+
+/** Penanda permintaan otomatis (muat ulang akibat event, polling cadangan): server tidak memperpanjang sesi (R-45). */
+export const HEADER_LATAR = "x-ng-latar";
