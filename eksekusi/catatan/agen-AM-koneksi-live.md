@@ -32,3 +32,15 @@ Prosedur: [OPERASI.md](../OPERASI.md) bagian 15.
 - Akun iklan tidak bisa dilepas dari toko lewat UI, hanya dimatikan.
 
 ## Hasil uji
+
+Dijalankan 23 Des 2026 pada container kerja (PostgreSQL lokal, Chromium bawaan lewat config sementara yang tidak di-commit).
+
+| Uji | Hasil | Basis |
+|---|---|---|
+| lint, typecheck, build | lolos | |
+| `npm test` | 864 lolos | 863 |
+| `npm run test:integration` | 522 lolos | 514 |
+| e2e demo | 176 lolos, 7 dilewati | 175 + 7 |
+| e2e P4 | 14 lolos | 13 |
+
+Pengaturan diperiksa lewat screenshot 1440 dan 390 px: tanpa scroll horizontal, form dan status terbaca.
