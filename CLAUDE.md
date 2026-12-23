@@ -4,7 +4,7 @@ Pemilik sudah menyetujui desain dashboard. Bangun aplikasi web internal NgajiGae
 
 ## Mulai dan lanjutkan
 
-1. Baca [status pekerjaan](eksekusi/STATUS.md) dan [rencana teknis](eksekusi/IMPLEMENTASI.md). Periksa struktur folder, perubahan lokal dan lockfile. Jalankan `python3 eksekusi/periksa.py` dari akar proyek. Ini hanya menguji kelengkapan paket dan fixture.
+1. Baca [status pekerjaan](eksekusi/STATUS.md) dan [rencana teknis](eksekusi/IMPLEMENTASI.md). Periksa struktur folder, perubahan lokal dan lockfile. Jalankan `python3 eksekusi/periksa.py` dari akar proyek. Ini hanya menguji kelengkapan paket dan fixture. Keadaan produksi nyata per 23 Des 2026 ada di [laporan Hermes 9 untuk Claude Code](eksekusi/catatan/ke-claude-code-hermes-9.md) — baca itu sebelum menganggap sesuatu belum terpasang.
 2. Buka [BRIEF-DESIGN.md](BRIEF-DESIGN.md) dan gambar desktop serta ponsel untuk layar yang ditangani. Lihat `prototype/src/` dan `prototype/index.html` untuk interaksi. Pertahankan `prototype/` dan `eksekusi/layar/` sebagai pembanding.
 3. Mulai dari tahap pertama yang belum selesai dan prasyaratnya tersedia. Untuk permintaan pertama selesaikan **P0 dan P1** sampai login demo, ringkasan, detail order, iklan dan simulasi Meta terlambat bisa didemokan. Jika diminta semua, lanjutkan pekerjaan lokal berikutnya menurut dependensi. Jangan berhenti pada daftar tugas, inisialisasi proyek atau gambar statis.
 4. Baca bagian PRD dan ERD yang dirujuk untuk tahap tersebut. Selesaikan fitur dari UI sampai pengujian. Jalankan build, pemeriksaan tipe, lint dan tes terkait. Periksa UI di browser. Perbaiki kegagalan yang bisa ditangani.
