@@ -196,3 +196,9 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - Database, rahasia (`SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY`, sandi PostgreSQL) dan akun produksi terpisah dari staging. Akun seed `.test` tidak ada di produksi; akun owner memakai email asli MZ (diberikan MZ ke Hermes, tidak ditulis di repo).
 - Koreksi orchestrator: backup terenkripsi ke luar VPS (R2) dan latihan restore menjadi **syarat sebelum data asli masuk**, bukan baru sebelum WhatsApp.
 - MZ tidak memakai terminal: kunci backup age dibuat Hermes di VPS, kunci pribadi ditampilkan sekali ke MZ untuk disimpan di dua tempat di luar VPS, lalu dihapus dari VPS (`shred -u`). Risiko: kunci sempat berada di VPS dan lewat chat Hermes; ditutup dengan penghapusan segera dan kunci akses R2 terbatas satu bucket.
+
+### Keputusan MZ 23 Des 2026 (lanjutan): live dulu, R2 paralel; purchase value Meta tervalidasi
+
+- **R2 tidak menjadi gerbang produksi.** MZ memilih produksi laporan menyala dulu, backup luar VPS (R2) dipasang paralel. Pengganti sementara: backup harian terenkripsi di VPS (profil `ops`, tujuan lokal) dan latihan restore dari salinan lokal. Risiko yang diterima: bila VPS hilang sebelum R2 terpasang, data yang diisi manual (target, biaya, keputusan rekonsiliasi, catatan CRM, pengaturan) hilang; order Scalev dan belanja Meta bisa ditarik ulang. R2 tetap wajib sebelum WhatsApp (Fase 4).
+- **Purchase value Meta tervalidasi.** MZ mencocokkan angka Hermes 8 T4 (akun 02b, 16–22 Des 2026: 46 purchase, Rp4.999.301) dengan Ads Manager: sama. `META_PURCHASE_VALUE_VALIDATED=true` boleh diisi di env produksi.
+- Email akun owner produksi diberikan MZ langsung ke Hermes; tidak ditulis di repo.
