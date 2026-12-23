@@ -173,9 +173,41 @@ Ulangi uji beban di staging VPS (100.000 order, 10 pengguna, p95 API ≤ 3 dtk) 
 - **Pembaruan keamanan image**: bangun ulang berkala (`--pull`) dan catat versi dasar yang dipakai.
 - **Ukuran image** (latihan lokal): web 407 MB, worker 911 MB, ops 1,55 GB. Disk 80 GB cukup; pangkas image lama dengan `docker image prune`.
 
+## Jalur keluar worker
+
+Bawaan: semua worker hanya di `backend`, jadi staging punya dua lapis pengaman (flag env dan jaringan). Saat fase menyalakan konektor (RENCANA-AKTIVASI Fase 2), **setelah izin pemilik**, tambahkan `-f docker-compose.egress.yml` setelah berkas lain:
+
+```sh
+docker compose --env-file env.staging --env-file env.ops \
+  -f docker-compose.staging.yml -f docker-compose.vps-override.yml -f docker-compose.egress.yml --profile ops up -d
+```
+
+Berkas itu menyambungkan `worker` (sinkron Meta, rekonsiliasi dan katalog Scalev, pekerjaan WooWa) dan `worker-woowa` (kirim WooWa) ke `backend` + `egress`. Sertakan di setiap `up` selama konektor menyala; `up` tanpa berkas itu memutusnya lagi. `worker-crm`, `migrate` dan `db` tetap hanya `backend`. Tidak ada `ports:` untuk worker dan db, jadi tidak ada jalur masuk. Web sudah punya jalan keluar lewat jaringan `edge`.
+
+| Host (HTTPS 443) | Dipakai untuk |
+|---|---|
+| `graph.facebook.com` | Meta: sinkron belanja dan atribusi (hanya GET) |
+| `api.scalev.com` | Scalev: rekonsiliasi order dan katalog |
+| `notifapi.com` | WooWa: kirim pesan, laporan, cek sesi |
+
+`backup` memakai `egress` yang sama untuk host penyimpanan di `env.ops`.
+
+**Firewall keluar (opsional, belum diuji di VPS).** UFW `default allow outgoing` tidak membatasi kontainer. Aturan di rantai `DOCKER-USER` bisa membatasi jaringan `egress` ke HTTPS dan DNS saja:
+
+```sh
+NET=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' ngajigaes-staging_egress)
+iptables -I DOCKER-USER 1 -s "$NET" -p tcp --dport 443 -j RETURN
+iptables -I DOCKER-USER 2 -s "$NET" -p udp --dport 53 -j RETURN
+iptables -I DOCKER-USER 3 -s "$NET" -p tcp --dport 53 -j RETURN
+iptables -I DOCKER-USER 4 -s "$NET" -j DROP
+# batalkan: ulangi keempat baris dengan -D DOCKER-USER (tanpa nomor urut)
+```
+
+Batasnya: aturan menyaring port, bukan nama host (IP penyedia berubah-ubah; daftar per host butuh proxy keluar), tidak menutup akses ke layanan di VPS itu sendiri (rantai INPUT), hilang saat reboot, dan subnet bisa berubah bila jaringan dibuat ulang (pasang ulang).
+
 ## Catatan kapasitas dan batas
 
-- `internal: true` pada jaringan `backend`: worker tidak punya jalur keluar. Saat Fase 2 menyalakan konektor, tambahkan jaringan `egress` ke worker yang butuh (Meta, Scalev, WooWa) **setelah izin tertulis pemilik**.
+- Jaringan `backend` `internal: true`: secara bawaan worker tidak punya jalur keluar. Dibuka hanya lewat `docker-compose.egress.yml` (lihat "Jalur keluar worker").
 - Compose utama tidak memasang batas CPU/RAM. Untuk VPS bersama (yang dipakai situs produksi lain), pakai override `docker-compose.vps-override.yml` yang menetapkan: db 3 CPU / 3 GB, app 1,5 CPU / 1 GB, worker 0,5 CPU / 512 MB, dan menerbitkan app hanya ke loopback `127.0.0.1:3120`.
 - PostgreSQL memakai pengaturan default (`shared_buffers=128MB`). Override VPS menaikkannya: `shared_buffers=768MB`, `effective_cache_size=2GB`, `work_mem=8MB`, `maintenance_work_mem=128MB` (untuk db yang dibatasi 3 GB).
 - Karena port 80/443 milik nginx host yang melayani situs produksi lain, proksi staging **tidak** boleh naik di kedua port itu. Server block nginx host ada di `nginx/host-staging.conf.example` (meneruskan 443 → `127.0.0.1:3120`; SSE tanpa buffering, XFF ditimpa `$remote_addr`, HSTS satu sumber) — **jangan diaktifkan** sampai pemilik memberi subdomain dan menyetujui `nginx -t` + reload.

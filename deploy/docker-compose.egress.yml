@@ -1,0 +1,11 @@
+# Opt-in: jalur keluar untuk worker yang memanggil Meta, Scalev dan WooWa. Tanpa `ports:`.
+# HANYA saat fase menyalakan konektor (RENCANA-AKTIVASI Fase 2), setelah izin pemilik. Dipakai bersama berkas lain:
+#   docker compose --env-file env.staging --env-file env.ops \
+#     -f docker-compose.staging.yml -f docker-compose.vps-override.yml -f docker-compose.egress.yml --profile ops up -d
+# Mencabut: jalankan `up -d` lagi tanpa berkas ini.
+
+services:
+  worker:
+    networks: [backend, egress]
+  worker-woowa:
+    networks: [backend, egress]

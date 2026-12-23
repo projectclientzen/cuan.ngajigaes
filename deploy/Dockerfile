@@ -52,9 +52,9 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 USER node
 EXPOSE 3100
-# /masuk adalah halaman publik; tidak ada endpoint kesehatan khusus di aplikasi.
+# 200 untuk ok dan degraded (migrasi tertunda muncul lewat alarm, bukan kontainer tidak sehat); 503 bila DB tak terbaca.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3100/masuk').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3100/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "server.js"]
 
 # ---------- worker: tsx + sumber (src, workers, scripts, db). Perintah ditentukan compose. ----------
