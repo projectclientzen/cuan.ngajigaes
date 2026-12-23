@@ -314,7 +314,7 @@ Selama konektor menyala, **setiap** `up` memakai `$EG`; `$DC up -d` memutus jala
 1. Hermes mengisi `env.production`: `SCALEV_API_KEY` (tipe Restricted, awalan `rk_`; bila `sk_`, BERHENTI), `SCALEV_WEBHOOK_SIGNING_SECRET` (minimal 16 karakter), `CONNECTORS_ENABLED=true`. `SCALEV_API_BASE_URL` tetap `https://api.scalev.com/v3`; host lain ditolak aplikasi. Lalu `$EG up -d`.
 2. Di dashboard Scalev, simpan webhook `https://<subdomain>/api/webhooks/orderscalev`. Event uji harus dibalas 200.
 3. Pemilik membuka **Pengaturan > Integrasi > Koneksi Scalev**: isi ID toko Scalev (satu ID), `env:SCALEV_WEBHOOK_SIGNING_SECRET`, `env:SCALEV_API_KEY`, centang aktif, simpan (diminta kode authenticator). Kedua baris "di server" harus **Ada**.
-4. **Satu koneksi Scalev aktif saja** di produksi (KEAMANAN R-58). Toko kedua menunggu bukti bahwa kunci API satu toko tidak mengembalikan order toko lain.
+4. **Satu koneksi Scalev aktif saja** di produksi (KEAMANAN R-58). Aplikasi menolak toko kedua dengan kunci yang sama. Toko kedua hanya boleh bila memakai **akun Scalev lain** dengan kuncinya sendiri: aplikasi tidak bisa mengenali dua kunci dari satu akun.
 5. Panel **Tarik ulang order Scalev**: biarkan 90 hari terakhir, tekan **Tarik ulang**, lalu "Muat ulang status" sampai "Selesai". Tarik ulang tidak membuat pesan pascapembelian. Sesudahnya rekonsiliasi berjalan sendiri pukul 02.30 WIB; selisih lebih dari 0 memunculkan alarm.
 6. **Bukti**: status tarik ulang "Selesai", gagal 0; omzet dan jumlah order 7 hari sama dengan laporan Scalev; satu order tes yang lunas tampil **≤ 10 detik**:
 
@@ -340,6 +340,33 @@ $EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,MET
 3. Pemilik membuka panel **Akun iklan Meta**, isi `act_<angka>`, simpan. Status "Menunggu validasi" sampai sinkron pertama berhasil. Akun di luar `META_AD_ACCOUNT_IDS` ditandai dan tidak disinkronkan.
 4. **Bukti**: `sync_runs` `succeeded`; belanja 7 hari sama dengan Ads Manager; rekonsiliasi di aplikasi "cocok". `META_PURCHASE_VALUE_VALIDATED=true` sudah terisi dari contoh (pemilik mencocokkan dengan Ads Manager 23 Des). Cocokkan lagi satu rentang di produksi; bila beda, ubah ke `false` dan lapor.
 5. **Mundur**: `META_SYNC_ENABLED=false`, `$EG up -d`. Cabut token di Meta bila dicurigai bocor.
+
+### 8c. Batasi jalan keluar per host (R-59, disarankan; satu langkah, bisa dicabut)
+
+`docker-compose.batas-egress.yml` **menggantikan** `docker-compose.egress.yml`. `worker` dan `backup` hanya di jaringan internal; `app` kehilangan NAT keluar. Ketiganya hanya bisa keluar lewat `proksi-keluar`, yang meneruskan HTTPS ke `api.scalev.com`, `graph.facebook.com` dan host `RCLONE_CONFIG_OFFSITE_ENDPOINT` di `env.ops.production`. Host lain (mis. `notifapi.com` di Fase 4): tulis `EGRESS_HOSTS_TAMBAHAN=...` di `env.ops.production`, lalu `up -d` lagi.
+
+Butuh `docker compose version` 2.24 ke atas dan `docker run --rm ngajigaes-worker:produksi node -v` 22.21 ke atas. Kurang dari itu: jangan pasang.
+
+```sh
+EG="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml -f docker-compose.batas-egress.yml --profile ops"
+$EG down && $EG up -d      # down sekali karena jaringan edge dibuat ulang. JANGAN pakai -v (menghapus data). Aplikasi mati kira-kira 1 menit.
+```
+
+Sesudah terpasang, `$EG` di atas yang dipakai untuk **setiap** `up` (termasuk rilis). `up` tanpa berkas ini membuka kembali jalan keluar.
+
+Periksa (butir 11 bagian 9 tidak berlaku lagi; pakai ini):
+
+```sh
+P='fetch(process.argv[1],{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),()=>console.log("GAGAL"))'
+for s in app worker backup; do echo "$s: $($EG exec -T $s node -e "$P" https://api.scalev.com/v3) $($EG exec -T $s node -e "$P" https://example.com) $($EG exec -T -e NODE_USE_ENV_PROXY=0 $s node -e "$P" https://1.1.1.1)"; done
+# Lulus: tiap baris "<kode HTTP> GAGAL GAGAL".
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROD_HOST/masuk   # 200: nginx host masih menjangkau app
+$EG logs --tail 20 proksi-keluar                                    # "tolak <host>:443" = ada yang mencoba keluar ke host lain
+```
+
+Cabut: `$EG down`, lalu `up -d` dengan susunan sebelumnya (`$DC` atau `docker-compose.egress.yml`).
+
+Yang **tidak** dibatasi: akses kontainer ke layanan di VPS itu sendiri dan situs lain di VPS. Periksa terpisah.
 
 ## 9. Gerbang keamanan live (daftar periksa final, KESIAPAN butir 11)
 
