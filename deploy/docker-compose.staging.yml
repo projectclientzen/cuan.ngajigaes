@@ -32,6 +32,18 @@ x-tanpa-sandi-db: &tanpa-sandi-db
   NG_APP_DB_PASSWORD: ""
   NG_WORKER_DB_PASSWORD: ""
 
+# Backup punya jalan keluar: tanpa rahasia konektor dan aplikasi (skripnya tidak membacanya, R-56 dan R-62).
+x-tanpa-rahasia: &tanpa-rahasia
+  SCALEV_API_KEY: ""
+  SCALEV_WEBHOOK_SIGNING_SECRET: ""
+  META_ACCESS_TOKEN: ""
+  WOOWA_API_KEY: ""
+  WOOWA_WEBHOOK_TOKEN: ""
+  WOOWA_WEBHOOK_TOKEN_PREVIOUS: ""
+  SESSION_SECRET: ""
+  MFA_ENCRYPTION_KEY: ""
+  IDENTITY_KEY: ""
+
 x-worker: &worker
   <<: [*hardening, *app-env]
   image: ngajigaes-worker:${NG_TAG:-staging}
@@ -189,7 +201,7 @@ services:
     env_file: [ "${NG_ENV_FILE:-./env.staging}", "${NG_OPS_ENV_FILE:-./env.ops}" ]
     command: ["/srv/deploy-scripts/jadwal-backup.sh"]
     environment:
-      <<: *tanpa-sandi-db
+      <<: [*tanpa-sandi-db, *tanpa-rahasia]
       DATABASE_URL: postgres://ngajigaes_app:${NG_APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-ngajigaes_staging}
     volumes: ["backup:/backup"]
     networks: [backend, egress]

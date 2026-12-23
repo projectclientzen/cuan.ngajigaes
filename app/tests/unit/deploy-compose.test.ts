@@ -86,10 +86,9 @@ describe("deploy/docker-compose.production", () => {
     for (const n of Object.keys(egress.services)) expect(prod.services[n], n).toBeDefined();
   });
 
-  it("backup (punya jalan keluar) tidak memegang rahasia konektor", () => {
-    for (const k of ["SCALEV_API_KEY", "SCALEV_WEBHOOK_SIGNING_SECRET", "META_ACCESS_TOKEN", "WOOWA_API_KEY", "WOOWA_WEBHOOK_TOKEN", "WOOWA_WEBHOOK_TOKEN_PREVIOUS"]) {
-      expect(prod.services.backup!.environment![k], k).toBe("");
-    }
+  it("backup (punya jalan keluar) tidak memegang rahasia konektor maupun aplikasi (R-56, R-62)", () => {
+    const rahasia = ["SCALEV_API_KEY", "SCALEV_WEBHOOK_SIGNING_SECRET", "META_ACCESS_TOKEN", "WOOWA_API_KEY", "WOOWA_WEBHOOK_TOKEN", "WOOWA_WEBHOOK_TOKEN_PREVIOUS", "SESSION_SECRET", "MFA_ENCRYPTION_KEY", "IDENTITY_KEY"];
+    for (const c of [prod, base as unknown as Produksi]) for (const k of rahasia) expect(c.services.backup!.environment![k], k).toBe("");
   });
 
   it("layanan yang jalan terus dibatasi CPU dan RAM", () => {
