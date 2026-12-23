@@ -95,6 +95,7 @@ const TITLES: [RegExp, string][] = [
   [/^inbox\.woowa$/, "Webhook WooWa belum diterapkan"],
   [/^inbox\.meta$/, "Event Meta belum diterapkan"],
   [/^koneksi\.scalev$/, "Koneksi Scalev"],
+  [/^rekonsiliasi\./, "Rekonsiliasi order harian menemukan selisih atau gagal"],
   [/^koneksi\.meta$/, "Koneksi Meta"],
   [/^koneksi\.woowa$/, "Koneksi WooWa"],
   [/^ad_accounts\./, "Meta terlambat atau akses gagal"],

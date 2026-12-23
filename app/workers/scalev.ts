@@ -1,16 +1,18 @@
 // Handler pekerjaan Scalev (didaftarkan saat modul ini diimpor oleh workers/index.ts).
 //   inbox:event.apply         terapkan satu event event_inbox (payload {eventId})
-//   reconcile:orders.sync     rekonsiliasi/backfill lewat API baca (payload {connectionId, kind, from?, to?})
+//   reconcile:orders.sync     rekonsiliasi/backfill lewat API baca (payload {connectionId, kind, from?, to?});
+//                             kind 'nightly' dijadwalkan tiap 02.30 WIB di live
 //   reconcile:order.verify    periksa ulang satu order yang statusnya konflik (payload {externalId})
 //   reconcile:catalog.sync    sinkron katalog Scalev harian ke products/product_map (hanya dijadwalkan di live)
 //   reconcile:pixel.audit     audit pixel Scalev harian, agregat saja (hanya dijadwalkan di live)
 //   outbox:order.postpurchase mengantrekan satu pesan pascapembelian (tabel messages, dedup `postpurchase:<orderId>`) ke
 //                             pengendali kirim WooWa (tiruan). Job dibuat sekali per order saat paid pertama.
 // Tanpa panggilan keluar: klien baca dipilih per koneksi (simulasi = sumber sintetis; live terkunci).
+import { wibDate } from "../src/domain/metrics";
 import { scheduleSlot } from "../src/domain/retention";
 import { enqueue, type JobRow } from "../src/server/db/jobs";
 import { getPool } from "../src/server/db/pool";
-import { maybeOne, withTx } from "../src/server/db/tx";
+import { maybeOne, rows, withTx } from "../src/server/db/tx";
 import type { Pool } from "pg";
 import { getEnv, type Env } from "../src/server/env";
 import { applyInboxEvent, applySnapshot, type ApplyDeps } from "../src/server/scalev/apply";
@@ -66,7 +68,7 @@ export function registerScalevHandlers(): void {
     if (!externalId || !job.store_id) throw new Error("Pekerjaan order.verify tidak lengkap.");
     const pool = getPool();
     const conn = await maybeOne<{ id: string }>(
-      pool, "select id::text from connections where store_id = $1 and provider = 'scalev' order by created_at limit 1", [job.store_id]);
+      pool, "select id::text from connections where store_id = $1 and provider = 'scalev' order by (mode = 'live') desc, enabled desc, created_at limit 1", [job.store_id]);
     if (!conn) throw new Error("Koneksi Scalev toko tidak ditemukan.");
     const snap = await (await cfg.readClientFor(conn.id)).getOrder(externalId);
     if (!snap) throw new DetailUnavailableError();
@@ -104,6 +106,31 @@ export async function schedulePixelAuditJob(pool: Pool, now: Date, env: Pick<Env
   if (!env.connectorsEnabled) return false;
   const day = scheduleSlot(now);
   return (await enqueue(pool, { queue: "reconcile", kind: "pixel.audit", dedupeKey: `pixel:${day.key}`, runAt: day.runAt, maxAttempts: 3 })).created;
+}
+
+/** Jendela rekonsiliasi harian: hari ini sampai 3 hari ke belakang (WIB). */
+const NIGHTLY_DAYS = 3;
+
+/**
+ * Rekonsiliasi order harian (02.30 WIB, jam sepi) untuk tiap koneksi Scalev live yang aktif; webhook bisa hilang.
+ * Satu job per koneksi per tanggal WIB (dedupe), jadi aman dipanggil tiap menit. Mati di demo/test.
+ */
+export async function scheduleScalevReconcileJobs(pool: Pool, now: Date, env: Pick<Env, "connectorsEnabled"> = getEnv()): Promise<number> {
+  if (!env.connectorsEnabled) return 0;
+  const today = wibDate(now);
+  const runAt = new Date(`${today}T02:30:00+07:00`);
+  const from = new Date(Date.parse(`${today}T00:00:00+07:00`) - NIGHTLY_DAYS * 86_400_000);
+  const conns = await rows<{ id: string; store_id: string }>(
+    pool, "select id::text, store_id::text from connections where provider = 'scalev' and mode = 'live' and enabled and store_id is not null and secret_ref is not null");
+  let n = 0;
+  for (const c of conns) {
+    const j = await enqueue(pool, {
+      queue: "reconcile", kind: "orders.sync", storeId: c.store_id, dedupeKey: `orders.sync:nightly:${c.id}:${today}`, runAt, maxAttempts: 3,
+      payload: { connectionId: c.id, kind: "nightly", from: from.toISOString() },
+    });
+    if (j.created) n++;
+  }
+  return n;
 }
 
 registerScalevHandlers();

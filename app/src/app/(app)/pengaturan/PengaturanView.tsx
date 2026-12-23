@@ -10,6 +10,7 @@ import type { IntegrationsResponse, MeResponse, SourceKey, SourceState } from "@
 import { ApiRequestError, apiFetch, useApi } from "@/features/api";
 import { LoadError } from "@/features/ui";
 import { AlertPanel } from "./AlertPanel";
+import { KoneksiPanel } from "./KoneksiPanel";
 import { DataRequestsPanel, RetentionPanel } from "./PrivacyPanel";
 import { RealSendPanel, SendRulesPanel } from "./WoowaPanel";
 import styles from "./pengaturan.module.css";
@@ -94,6 +95,7 @@ export function PengaturanView({ akun }: { akun: boolean }) {
               ) : null}
             </Panel>
           )}
+          {canReadSettings ? <KoneksiPanel canWrite={canWrite} /> : null}
           <AlertPanel canWrite={canWrite} />
           {canReadSettings ? <SendRulesPanel canWrite={canWrite} /> : null}
           {canReadSettings ? <RealSendPanel canWrite={canWrite} /> : null}

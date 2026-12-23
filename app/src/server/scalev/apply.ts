@@ -50,6 +50,8 @@ export interface ApplyResult {
   created: boolean;
   /** Perubahan bisnis (bukan sekadar kemajuan last_event_at). */
   changed: boolean;
+  /** Hanya fee yang terisi: bukan tanda webhook hilang (rekonsiliasi harian). */
+  feeOnly: boolean;
   paidFirst: boolean;
   /** Revisi outbox yang ditulis. */
   revisions: number;
@@ -203,7 +205,10 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   const paymentFee = nextFee(row.payment_fee, s.paymentFee);
   const scalevFee = nextFee(row.scalev_fee, s.scalevFee);
 
-  const bizChanged =
+  const feeChanged =
+    paymentFee !== (row.payment_fee === null ? null : Number(row.payment_fee)) ||
+    scalevFee !== (row.scalev_fee === null ? null : Number(row.scalev_fee));
+  const otherChanged =
     created ||
     ord.status !== row.order_status ||
     finalPay !== row.payment_status ||
@@ -214,9 +219,8 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     !eq(orderedAt, row.ordered_at) ||
     payRef !== row.pay_ref ||
     contactId !== row.contact_id ||
-    paymentFee !== (row.payment_fee === null ? null : Number(row.payment_fee)) ||
-    scalevFee !== (row.scalev_fee === null ? null : Number(row.scalev_fee)) ||
     itemsChanged;
+  const bizChanged = otherChanged || feeChanged;
 
   if (bizChanged || !eq(lastEventAt, row.last_event_at)) {
     await tx.query(
@@ -270,6 +274,7 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     orderId: row.id,
     created,
     changed: kinds.length > 0,
+    feeOnly: feeChanged && !otherChanged && !paymentChanged && !refundChanged,
     paidFirst,
     revisions: kinds.length,
     kinds,

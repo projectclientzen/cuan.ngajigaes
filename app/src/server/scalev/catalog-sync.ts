@@ -106,7 +106,7 @@ export async function sinkronToko(pool: Pool, toko: TokoKatalog, o: OpsiSinkron)
     throw new ConnectorDisabledError("Penerapan katalog hanya di APP_MODE=live. Untuk melihat katalog Scalev nyata di staging: npm run katalog:scalev -- --sumber=scalev (baca saja)");
   }
   const now = o.now ?? new Date();
-  const conn = await maybeOne<Koneksi>(pool, "select id::text, mode, secret_ref, capabilities from connections where store_id = $1 and provider = 'scalev' order by (mode = 'live') desc, created_at, id limit 1", [toko.id]);
+  const conn = await maybeOne<Koneksi>(pool, "select id::text, mode, secret_ref, capabilities from connections where store_id = $1 and provider = 'scalev' and enabled order by (mode = 'live') desc, created_at, id limit 1", [toko.id]);
   const catat = (tx: Queryable, status: "succeeded" | "failed", baris: number, errors: string[]) =>
     conn
       ? tx.query(
@@ -143,7 +143,7 @@ export async function sinkronSemuaToko(pool: Pool, o: OpsiSinkron, kode: string 
     pool,
     `select s.id, s.code, s.external_id from stores s
       where s.status = 'active' and ($1::text is null or s.code = $1)
-        and (not $2 or exists (select 1 from connections c where c.store_id = s.id and c.provider = 'scalev' and c.mode = 'live'))
+        and (not $2 or exists (select 1 from connections c where c.store_id = s.id and c.provider = 'scalev' and c.mode = 'live' and c.enabled))
       order by s.code`,
     [kode, o.env.mode === "live"],
   );
@@ -174,7 +174,7 @@ export async function rencanaNyata(
   const toko = await rows<TokoKatalog & { store_id: string | null }>(
     pool,
     `select s.id, s.code, s.external_id,
-            (select c.capabilities->>'store_id' from connections c where c.store_id = s.id and c.provider = 'scalev' order by (c.mode = 'live') desc, c.created_at, c.id limit 1) as store_id
+            (select c.capabilities->>'store_id' from connections c where c.store_id = s.id and c.provider = 'scalev' and c.enabled order by (c.mode = 'live') desc, c.created_at, c.id limit 1) as store_id
        from stores s where s.status = 'active' and ($1::text is null or s.code = $1) order by s.code`,
     [o.kode ?? null],
   );

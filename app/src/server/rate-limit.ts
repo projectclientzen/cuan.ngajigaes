@@ -10,7 +10,7 @@ import { getEnv } from "./env";
 export const RATE_CLASSES = {
   /** POST/PUT/PATCH/DELETE selain kelas di bawah. Per pengguna + toko. */
   mutation: { limit: 60, windowSec: 60 },
-  /** Impor CSV dan aktivasinya, sinkron katalog Scalev dan audit pixel. Per pengguna + toko. */
+  /** Impor CSV dan aktivasinya, sinkron katalog Scalev, audit pixel dan tarik ulang order. Per pengguna + toko. */
   import: { limit: 10, windowSec: 3600 },
   /** Ekspor dan unduhan CSV. Per pengguna + toko. */
   export: { limit: 20, windowSec: 3600 },
@@ -34,7 +34,7 @@ export function rateClass(method: string, url: URL): Exclude<RateClass, "anon"> 
   if (!p.startsWith("/api/v1/")) return null;
   if (method === "GET" || method === "HEAD") return url.searchParams.get("q")?.trim() ? "search" : null;
   if (EXEMPT.test(p)) return null;
-  if (/\/(ads\/imports(\/[^/]+\/approve)?|contacts\/tags\/import|products\/sync|ads\/outside\/pixel-audit)$/.test(p)) return "import";
+  if (/\/(ads\/imports(\/[^/]+\/approve)?|contacts\/tags\/import|products\/sync|ads\/outside\/pixel-audit|integrations\/scalev\/sync)$/.test(p)) return "import";
   if (/\/exports?$/.test(p)) return "export";
   return "mutation";
 }

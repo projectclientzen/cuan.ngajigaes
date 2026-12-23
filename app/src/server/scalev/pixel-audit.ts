@@ -77,7 +77,7 @@ export async function auditPixelToko(pool: Pool, storeUuid: string, o: OpsiAudit
   let hasil: PixelAudit;
   if (o.env.mode !== "live") hasil = pixelAudit(demoPixelRows(now), now, { truncated: false, simulated: true });
   else {
-    const conn = await maybeOne<ConnectionForClient>(pool, "select id::text, mode, secret_ref, capabilities from connections where store_id = $1 and provider = 'scalev' and mode = 'live' order by created_at, id limit 1", [storeUuid]);
+    const conn = await maybeOne<ConnectionForClient>(pool, "select id::text, mode, secret_ref, capabilities from connections where store_id = $1 and provider = 'scalev' and mode = 'live' and enabled order by created_at, id limit 1", [storeUuid]);
     if (!o.env.connectorsEnabled || !conn) throw new ConnectorDisabledError("Audit pixel butuh koneksi Scalev live untuk toko ini dan CONNECTORS_ENABLED=true.");
     const client = createReadClientForConnection(conn, o.env, { fetchImpl: o.fetchImpl }) as HttpScalevReadClient;
     const { baris, truncated } = await ambilBarisPixel(client, now, o.sleep);
@@ -99,7 +99,7 @@ export async function auditPixelSemuaToko(pool: Pool, o: OpsiAudit): Promise<{ d
   const toko = await rows<{ id: string; code: string }>(
     pool,
     `select s.id, s.code from stores s where s.status = 'active'
-        and exists (select 1 from connections c where c.store_id = s.id and c.provider = 'scalev' and c.mode = 'live') order by s.code`,
+        and exists (select 1 from connections c where c.store_id = s.id and c.provider = 'scalev' and c.mode = 'live' and c.enabled) order by s.code`,
   );
   const out = { diperiksa: 0, galat: [] as string[] };
   for (const t of toko) {

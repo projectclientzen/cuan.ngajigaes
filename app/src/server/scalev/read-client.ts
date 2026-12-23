@@ -89,7 +89,7 @@ export interface HttpClientOptions {
 }
 
 /** Pola `store_id` pada OpenAPI Scalev GET /v3/products. */
-const STORE_ID_RE = /^(?:[1-9][0-9]*|store_[A-Za-z0-9]+)(,(?:[1-9][0-9]*|store_[A-Za-z0-9]+))*$/;
+export const STORE_ID_RE = /^(?:[1-9][0-9]*|store_[A-Za-z0-9]+)(,(?:[1-9][0-9]*|store_[A-Za-z0-9]+))*$/;
 
 /**
  * Ringkasan badan galat untuk diagnosis: hanya kunci galat/pesan yang dikenal, nilai dikutip disamarkan, maks 200 karakter.
@@ -168,7 +168,7 @@ export class HttpScalevReadClient implements ScalevReadClient {
     const body = (await this.get("orders", {
       page_size: q.limit,
       next_cursor: q.cursor ?? undefined,
-    })) as { data?: { order_id: string; last_updated_at?: string; updated_at?: string; payment_status?: string | null }[]; next_cursor?: string | null } | null;
+    }, 4, 30_000)) as { data?: { order_id: string; last_updated_at?: string; updated_at?: string; payment_status?: string | null }[]; next_cursor?: string | null } | null;
     const items = (body?.data ?? []).map((x) => ({
       externalId: String(x.order_id),
       updatedAt: new Date(String(x.last_updated_at ?? x.updated_at ?? "")),
@@ -187,7 +187,7 @@ export class HttpScalevReadClient implements ScalevReadClient {
 
   async getOrder(externalId: string) {
     // Scalev nyata: detail order dikembalikan LANGSUNG di root (tanpa amplop `data`), beda dengan daftar.
-    const body = (await this.get(`orders/${encodeURIComponent(externalId)}`)) as Record<string, unknown> | null;
+    const body = (await this.get(`orders/${encodeURIComponent(externalId)}`, {}, 4, 30_000)) as Record<string, unknown> | null;
     if (!body) return null;
     const data = (body.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : body);
     if (!data.order_id && !data.id) return null;
@@ -212,6 +212,6 @@ export function createReadClientForConnection(
   if (conn.mode === "simulation") return simulationSource();
   if (env.mode !== "live" || !env.connectorsEnabled) throw new ConnectorDisabledError();
   const apiKey = resolveSecret(conn.secret_ref);
-  const baseUrl = opts.apiBaseUrl ?? (typeof conn.capabilities.api_base === "string" ? conn.capabilities.api_base : process.env.SCALEV_API_BASE_URL ?? "");
+  const baseUrl = opts.apiBaseUrl ?? (typeof conn.capabilities.api_base === "string" ? conn.capabilities.api_base : process.env.SCALEV_API_BASE_URL || "https://api.scalev.com/v3");
   return new HttpScalevReadClient({ baseUrl, apiKey: apiKey ?? "", enabled: true, fetchImpl: opts.fetchImpl });
 }

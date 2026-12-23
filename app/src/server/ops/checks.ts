@@ -29,7 +29,7 @@ export interface CheckThresholds {
   expectedWorkers: readonly ("worker" | "crm" | "woowa")[];
 }
 
-export const DEFAULT_THRESHOLDS: CheckThresholds = { jobLagMin: 10, inboxLagMin: 5, stuckMin: 15, metaStaleMin: 60, sourceSilentMin: 24 * 60, messageStuckMin: 30, crmOverdueMin: 10, heartbeatStaleMin: 3, expectedWorkers: [] };
+export const DEFAULT_THRESHOLDS: CheckThresholds = { jobLagMin: 10, inboxLagMin: 5, stuckMin: 15, metaStaleMin: 60, sourceSilentMin: 26 * 60, messageStuckMin: 30, crmOverdueMin: 10, heartbeatStaleMin: 3, expectedWorkers: [] };
 
 export interface CheckItem {
   area: "scalev" | "meta" | "crm" | "woowa" | "umum";
@@ -92,13 +92,24 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
   // ----- koneksi dan sinkron -----
   const conns = await q<{ provider: string; mode: string; status: string; silent_min: string | null }>(
     `select provider, mode, status, (extract(epoch from ($1::timestamptz - max(last_success_at))) / 60)::text as silent_min
-       from connections group by provider, mode, status order by provider`,
+       from connections where enabled group by provider, mode, status order by provider`,
     [nowIso],
   );
   for (const k of conns) {
     const silent = k.silent_min === null ? null : Number(k.silent_min);
     const bad = k.status === "error" || (k.mode === "live" && (silent === null || silent > t.sourceSilentMin));
     out.push({ area: k.provider as CheckItem["area"], name: `koneksi.${k.provider}`, level: lvl(bad, k.status === "stale" || k.status === "pending_validation"), detail: `mode ${k.mode}, status ${k.status}, keberhasilan terakhir ${silent === null ? "belum ada" : Math.round(silent) + " mnt lalu"}${k.mode === "simulation" ? " (simulasi, bukan sumber nyata)" : ""}` });
+  }
+  // Rekonsiliasi harian: order yang baru muncul di sini berarti webhook-nya kemungkinan hilang.
+  const nightly = await q<{ code: string; status: string; selisih: string | null }>(
+    `select distinct on (c.id) lower(s.code) as code, r.status, r.result->>'selisih' as selisih
+       from sync_runs r join connections c on c.id = r.connection_id join stores s on s.id = c.store_id
+      where r.kind = 'nightly' and r.finished_at is not null and c.provider = 'scalev' and c.mode = 'live' and c.enabled
+      order by c.id, r.started_at desc`,
+  );
+  for (const n of nightly) {
+    const selisih = Number(n.selisih ?? 0);
+    out.push({ area: "scalev", name: `rekonsiliasi.${n.code}`, level: lvl(n.status === "failed" || selisih > 0, n.status === "partial"), detail: `run harian terakhir ${n.status}, selisih ${selisih} order${selisih > 0 ? " (webhook mungkin hilang; periksa Scalev)" : ""}` });
   }
   const meta = await q<{ account_ext: string; status: string; stale_min: string | null; last_attempt_status: string | null; last_period_status: string | null }>(
     `select account_ext, status, (extract(epoch from ($1::timestamptz - last_complete_at)) / 60)::text as stale_min, last_attempt_status, last_period_status from ad_accounts where enabled`,

@@ -8,7 +8,7 @@ import { warnPendingMigrations } from "../src/server/db/migration-status";
 import { claim, complete, fail, requeueStale } from "../src/server/db/jobs";
 import { safeErrorMessage } from "../src/server/scalev/errors";
 import { getHandler, QUEUES, registerHandler, type JobHandler } from "./registry";
-import { scheduleCatalogJob, schedulePixelAuditJob } from "./scalev";
+import { scheduleCatalogJob, schedulePixelAuditJob, scheduleScalevReconcileJobs } from "./scalev";
 import "./woowa";
 import { scheduleMetaJobs } from "./meta";
 import { scheduleOpsJobs, startHeartbeat } from "./ops";
@@ -25,10 +25,10 @@ export type { JobHandler };
  * Satu putaran: klaim dan jalankan pekerjaan per antrean. `shouldStop` diperiksa antar pekerjaan; pekerjaan
  * yang sudah diklaim tetapi belum dijalankan dikembalikan ke antrean (percobaan tidak dihitung).
  */
-export async function tick(workerId: string, shouldStop: () => boolean = () => false): Promise<number> {
+export async function tick(workerId: string, shouldStop: () => boolean = () => false, queues: readonly (typeof QUEUES)[number][] = QUEUES): Promise<number> {
   const pool = getPool();
   let n = 0;
-  for (const queue of QUEUES) {
+  for (const queue of queues) {
     if (shouldStop()) break;
     await requeueStale(pool, queue);
     const jobs = await claim(pool, queue, workerId, 10);
@@ -64,6 +64,17 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
   const stopBeat = startHeartbeat("worker");
   await warnPendingMigrations("worker", getPool());
   await ensureRetentionScheduled().catch((e) => console.error("[worker] jadwal retensi live gagal:", safeErrorMessage(e)));
+  const run = async (queues: readonly (typeof QUEUES)[number][]) => {
+    const n = await tick(id, () => stop, queues).catch((e) => {
+      console.error("[worker] tick gagal:", safeErrorMessage(e));
+      return 0;
+    });
+    if (n === 0) await new Promise((r) => setTimeout(r, pollMs));
+  };
+  // Antrean reconcile punya putaran sendiri: tarik ulang 90 hari tidak menahan webhook (inbox) dan outbox.
+  const slow = (async () => {
+    while (!stop) await run(["reconcile"]);
+  })();
   const loop = (async () => {
     while (!stop) {
       // Penjadwal Meta: mati bila META_SYNC_ENABLED=false; antre per slot waktu (idempoten).
@@ -77,19 +88,16 @@ export async function startWorker(pollMs = 1000): Promise<() => Promise<void>> {
         await scheduleOpsJobs(getPool(), new Date()).catch((e) => console.error("[worker] jadwal operasi gagal:", safeErrorMessage(e)));
         await scheduleCatalogJob(getPool(), new Date()).catch((e) => console.error("[worker] jadwal katalog gagal:", safeErrorMessage(e)));
         await schedulePixelAuditJob(getPool(), new Date()).catch((e) => console.error("[worker] jadwal audit pixel gagal:", safeErrorMessage(e)));
+        await scheduleScalevReconcileJobs(getPool(), new Date()).catch((e) => console.error("[worker] jadwal rekonsiliasi order gagal:", safeErrorMessage(e)));
       }
-      const n = await tick(id, () => stop).catch((e) => {
-        console.error("[worker] tick gagal:", safeErrorMessage(e));
-        return 0;
-      });
-      if (n === 0) await new Promise((r) => setTimeout(r, pollMs));
+      await run(QUEUES.filter((q) => q !== "reconcile"));
     }
   })();
   console.log(`[worker] ${id} berjalan (mode ${env.mode}, simulasi=${env.simulation}); tanpa panggilan keluar ke penyedia.`);
   return async () => {
     stop = true;
     stopBeat();
-    await loop;
+    await Promise.all([loop, slow]);
     await closePool();
   };
 }
