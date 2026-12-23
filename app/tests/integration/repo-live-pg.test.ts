@@ -1,9 +1,8 @@
-// Mode live: ringkasan, iklan, saran, target dan pagu dibaca dari tabel asli (order, sinkron Meta, rencana bulanan),
-// bukan dari sim_fixtures. DB kosong tanpa seed; tanggal mengikuti jam sistem seperti produksi.
+// Mode live: ringkasan, gross profit, iklan, saran, target dan pagu dihitung dari tabel asli (order, sinkron Meta,
+// rencana bulanan), bukan dari sim_fixtures. DB kosong tanpa seed; jam sistem dikunci supaya angkanya pasti.
 import { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { migrate } from "../../scripts/lib/migrate";
-import { dayToDate, dateToDay, wibDate } from "../../src/domain/metrics";
 import { effectivePermissions } from "../../src/domain/permissions";
 import type { AuthContext } from "../../src/server/auth";
 import { UNRESTRICTED } from "../../src/server/auth-grants";
@@ -22,16 +21,17 @@ import { deps, row } from "./meta-helpers";
 const serverUrl = inject("serverUrl");
 const saved = { ...process.env };
 const STORE = "utama";
-const now = new Date();
-const today = wibDate(now);
-// Jendela saran matang live = 14 s.d. 8 hari lalu.
-const matured = dayToDate(dateToDay(today) - 10);
+const now = new Date("2027-02-15T05:00:00Z"); // 15 Feb 12.00 WIB
+const paidDay = "2027-02-14";
+// Jendela saran matang live = 14 s.d. 8 hari lalu (1-7 Feb).
+const matured = "2027-02-05";
 
 let db: Awaited<ReturnType<typeof tempDatabase>>;
 let pool: Pool;
 let ctx: AuthContext;
 
 beforeAll(async () => {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
   db = await tempDatabase(serverUrl);
   await migrate(db.url);
   Object.assign(process.env, {
@@ -52,7 +52,7 @@ beforeAll(async () => {
   const order = await id(
     `insert into orders (store_id, external_id, ordered_at, paid_at, order_status, payment_status, goods_net, invoice_total)
      values ($1, 'NYATA-1', $2, $2, 'confirmed', 'paid', 150000, 150000) returning id::text`,
-    [store, now],
+    [store, `${paidDay}T10:00:00+07:00`],
   );
   await pool.query("insert into order_items (store_id, order_id, product_id, external_line, qty, line_net) values ($1, $2, $3, '1', 1, 150000)", [store, order, product]);
 
@@ -61,14 +61,14 @@ beforeAll(async () => {
   const identity = { accountExt: "7000000001", name: "Akun uji", currency: "IDR", timezoneName: "Asia/Jakarta" };
   src.setIdentity(identity);
   const accountId = await registerAdAccount(pool, { connectionId: connection, identity, storeId: store, startsOn: matured });
-  src.putDaily(identity.accountExt, [row("9201", today, "50000"), row("9201", matured, "70000")]);
+  src.putDaily(identity.accountExt, [row("9201", paidDay, "50000"), row("9201", matured, "70000")]);
   const sync = await runDailySync(pool, deps(src, now.toISOString()), { accountId, kind: "backfill" });
   expect(sync.status).toBe("published");
 
   await pool.query(
     `insert into monthly_plans (store_id, month, basis, revenue_goal, spend_limit, version, reason, changed_by, approved_by)
      values ($1, $2::date, 'paid_revenue', 30000000, 9000000, 1, 'uji', $3, $3)`,
-    [store, `${today.slice(0, 7)}-01`, user],
+    [store, "2027-02-01", user],
   );
 
   ctx = {
@@ -90,10 +90,12 @@ afterAll(async () => {
   await db.drop();
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
+  vi.useRealTimers();
 });
 
+// Periode bawaan layar: 1-15 Feb.
 const period = () => {
-  const p = parsePeriod({ from: today, to: today });
+  const p = parsePeriod({});
   if (!p.ok) throw new Error("periode ditolak");
   return p.value;
 };
@@ -101,27 +103,40 @@ const period = () => {
 describe("repository live membaca tabel asli", () => {
   it("order, iklan, insight, target dan pagu berasal dari tabel", async () => {
     const repo = getRepository();
-    expect((await repo.getOrders(STORE)).map((o) => [o.id, o.amount, o.status])).toEqual([["NYATA-1", 150000, "Lunas"]]);
+    expect((await repo.getOrders(STORE)).map((o) => [o.id, o.date, o.amount, o.status])).toEqual([["NYATA-1", paidDay, 150000, "Lunas"]]);
     expect((await repo.getAds(STORE)).map((a) => a.ext)).toEqual(["9201"]);
-    expect((await repo.getInsights(STORE)).map((i) => i.spend).sort()).toEqual([50000, 70000]);
+    expect((await repo.getInsights(STORE)).map((i) => [i.date, i.spend])).toEqual([[matured, 70000], [paidDay, 50000]]);
     expect(await repo.getGoalBase(STORE)).toBe(30_000_000);
     expect(await repo.getAdBudget(STORE)).toBe(9_000_000);
   });
 
-  it("ringkasan hari ini = 1 order Rp150.000 dan belanja Rp50.000, target dari rencana bulan berjalan", async () => {
+  it("ringkasan: omzet 150.000, belanja 120.000, gross profit 30.000, ROAS 1,25 dan target bulan berjalan", async () => {
     const o = await buildOverview(ctx, period());
-    expect(Number(o.metrics.paid_revenue.value)).toBe(150_000);
-    expect(Number(o.metrics.ad_spend.value)).toBe(50_000);
-    expect(Number(o.metrics.paid_orders.value)).toBe(1);
-    expect(o.target?.goal).toBe("30000000");
+    expect(o.metrics.paid_revenue.value).toBe("150000");
+    expect(o.metrics.paid_orders.value).toBe(1);
+    expect(o.metrics.ad_spend.value).toBe("120000");
+    expect(o.metrics.gross_profit.value).toBe("30000");
+    expect(o.metrics.roas.value).toBe(1.25);
+    expect(o.target).toMatchObject({ goal: "30000000", actual: "150000", remaining: "29850000", spend_limit: "9000000", days_in_month: 28, configured: true });
   });
 
   it("layar iklan: baris dari sinkron Meta, saran memakai rentang matang dari tabel, tanpa teks data sintetis", async () => {
     const a = await buildAdsInsights(ctx, period());
     expect(a.rows).toHaveLength(1);
-    expect(Number(a.rows[0]!.spend)).toBe(50_000);
+    expect(a.rows[0]!.spend).toBe("120000");
+    expect(a.summary.spend).toBe("120000");
     expect(a.unattributed_orders).toBe(1);
     expect(a.rows[0]!.suggestion?.current?.spend).toBe("70000");
     expect(JSON.stringify(a)).not.toMatch(/1–15 Des|sintetis/);
+  });
+
+  it("target berbasis gross profit: aktual = omzet lunas dikurangi belanja Meta", async () => {
+    await pool.query(
+      `insert into monthly_plans (store_id, month, basis, revenue_goal, spend_limit, version, reason, changed_by, approved_by)
+       values ($1, '2027-02-01', 'gross_profit', 1000000, 9000000, 2, 'uji', $2, $2)`,
+      [ctx.storeUuid, ctx.user.id],
+    );
+    const o = await buildOverview(ctx, period());
+    expect(o.target).toMatchObject({ basis: "gross_profit", goal: "1000000", actual: "30000", pct: 3 });
   });
 });

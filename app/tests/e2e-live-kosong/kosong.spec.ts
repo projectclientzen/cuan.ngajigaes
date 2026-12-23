@@ -1,6 +1,7 @@
 // Produksi kosong: pemilik masuk lewat alur nyata lalu membuka semua halaman (desktop dan ponsel). Gagal bila ada galat
 // server (log web/worker, respons ≥ 400 dari API, halaman galat) atau galat klien (pageerror, console.error).
-import { spawn, type ChildProcess } from "node:child_process";
+// Lalu data minimal diisikan (isi.ts) dan angka di Ringkasan serta Iklan diperiksa.
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -38,7 +39,7 @@ async function tenang(page: Page) {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 }).catch(() => undefined);
 }
 
-test("produksi kosong: semua halaman tampil tanpa galat", async ({ page }) => {
+test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel tampil", async ({ page }, info) => {
   const galat: string[] = [];
   let di = "";
   page.on("pageerror", (e) => galat.push(`${di} pageerror: ${e.message}`));
@@ -125,6 +126,24 @@ test("produksi kosong: semua halaman tampil tanpa galat", async ({ page }) => {
   for (const path of dikunjungi) await buka(path, "ponsel");
   di = "";
   console.log(`Halaman dibuka: ${dikunjungi.join(" ")}`);
+
+  // Data masuk: 1 order lunas Rp150.000 dan belanja Meta Rp50.000 hari ini; target Rp25.000.000 sudah diisi lewat layar.
+  const envDb = (info.config.metadata as { env: Record<string, string> }).env;
+  execFileSync("npx", ["tsx", "tests/e2e-live-kosong/isi.ts"], { env: { ...process.env, ...envDb }, stdio: "pipe" });
+  for (const [lebar, width, height] of [["desktop", 1280, 800], ["ponsel", 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await buka("/ringkasan", lebar);
+    const ringkasan = page.locator("main");
+    for (const angka of [/Omzet lunas\s+Rp150\.000/, /Belanja iklan\s+Rp50\.000/, /Gross profit\s+Rp100\.000/, /Rp25\.000\.000/]) {
+      await expect(ringkasan).toContainText(angka, { useInnerText: true });
+    }
+    await expect(page.getByText("Belum ada data. Hubungkan Scalev")).toHaveCount(0);
+    await buka("/iklan", lebar);
+    await expect(page.locator("main")).toContainText("Iklan Uji Live");
+    await expect(page.locator("main")).not.toContainText(/Contoh memakai|sintetis|1–15 Des/);
+    await expect(page.locator("main")).toContainText(/Belanja Meta\s+Rp50\.000/, { useInnerText: true });
+  }
+  di = "";
 
   expect(logWorker, "worker tidak berjalan").toContain("berjalan");
   const logWeb = readFileSync(join(dir, "web.log"), "utf8");
