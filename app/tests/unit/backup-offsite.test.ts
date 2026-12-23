@@ -54,13 +54,19 @@ describe("backup-offsite.sh", () => {
   });
 
   it("menolak root bucket dan awalan di luar cuan-dashboard/ tanpa menyentuh apa pun", () => {
-    for (const remote of ["offsite:bucket", "offsite:bucket/", "offsite:bucket/produksi", "offsite:bucket/cuan-dashboard", "offsite:bucket/lain/cuan-dashboard/produksi", "offsite:bucket/cuan-dashboard/../lain", "/backup/salinan", "offsite:"]) {
+    for (const remote of ["offsite:bucket", "offsite:bucket/", "offsite:bucket/produksi", "offsite:bucket/cuan-dashboard", "offsite:bucket/lain/cuan-dashboard/produksi", "offsite:bucket/cuan-dashboard/../lain", "offsite:bucket/cuan-dashboard/", "bucket/cuan-dashboard/produksi", ":s3:bucket/cuan-dashboard/produksi", "offsite:"]) {
       const r = jalankan(remote);
       expect(r.status, remote).not.toBe(0);
       expect(r.stderr, remote).toMatch(/OFFSITE_REMOTE ditolak/);
     }
     expect(terverifikasi()).toEqual([]);
     expect(panggilanRclone()).toBe("");
+  });
+
+  it("path lokal absolut diterima sebagai tujuan", () => {
+    const r = jalankan(join(dir, "salinan"));
+    expect(r.status, r.stderr).toBe(0);
+    expect(panggilanRclone()).toContain(join(dir, "salinan"));
   });
 
   it("awalan sah: unggah, verifikasi dan retensi hanya di dalam awalan itu", () => {

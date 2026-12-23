@@ -1,0 +1,53 @@
+# CONTOH PRODUKSI SATU PEMILIK. Semua nilai bertanda (contoh) SINTETIS, bukan keputusan pemilik.
+# Di VPS: salin ke berkas di LUAR repositori (mode 0600), isi, lalu ubah contoh: false. Jangan commit hasilnya.
+# Email pemilik asli ditulis hanya di salinan VPS itu (login = email, huruf kecil). Dilarang menulis sandi, token atau nomor HP.
+# Yang harus diminta ke pemilik sebelum impor: B1.1 (kode, nama, id_scalev toko), B1.2, B1.4, B1.5, B3.1 (SKU, harga, ID varian).
+versi: 1
+contoh: true                      # WAJIB diubah ke false; live menolak true
+bulan_target: "2027-01"           # (contoh) bulan berjalan
+pemilik_utama: pemilik@ganti.example
+hpp_berlaku_sejak: "2027-01-01"   # (contoh)
+
+B1.1:
+  - { kode: toko-contoh, nama: Toko Contoh, id_scalev: "1234567" }      # (contoh) GANTI id_scalev dengan ID toko Scalev asli (angka atau store_xxx)
+B1.2: { toko-contoh: 50000000 }   # (contoh) target per bulan
+B1.3: gross_profit                # keputusan 23 Des: omzet lunas - belanja iklan
+B1.4: { toko-contoh: 10000000 }   # (contoh) pagu iklan
+B1.5: { toko-contoh: 1500000 }    # (contoh) dana tes, bagian dari pagu
+B1.6: usulan
+B1.7: usulan
+B1.8: { PRODUK-CONTOH: hitung_dari_margin }
+
+B2.1:
+  - { login: pemilik@ganti.example, nama: Pemilik (contoh), inisial: PC, peran: [pemilik, marketing], toko: [toko-contoh] }
+B2.2: pemilik@ganti.example       # operator tunggal
+B2.3: tidak_ada                   # tanpa cadangan (keputusan 23 Des); hanya sah bila B2.1 satu orang
+B2.4: tidak_ada
+B2.5: setuju
+
+B3.1:
+  - { sku: PRODUK-CONTOH, nama: Produk Contoh, harga: 98000, varian_scalev: { toko-contoh: "900001" } }   # (contoh)
+B3.2: tidak_ada
+B3.3: { PRODUK-CONTOH: "0, dikonfirmasi" }   # produk digital
+B3.4: Fee diambil otomatis dari order Scalev
+B3.5: scalev
+B3.6: Pencairan manual oleh pemilik aplikasi ke rekening pemilik dana
+B3.7: Biaya operasional tidak dicatat di aplikasi
+
+B4.1: usulan
+B4.2: usulan
+B4.3: usulan
+B4.4: usulan
+B4.5: usulan
+B4.6: usulan
+B4.7: usulan
+B4.8: usulan
+B4.9: usulan
+
+B5.1: { kanal: perekam }          # tanpa kanal alarm luar; pemilik cek dashboard
+B5.2: [ pemilik@ganti.example ]
+B5.3: usulan
+B5.4: usulan
+B5.5: usulan
+B5.6: tidak_ada
+B5.7: 26
