@@ -80,7 +80,9 @@ describe("laporan dari PostgreSQL lewat API (mode test)", () => {
     expect(f.can_write).toBe(true);
     const o = await body<OverviewResponse>(await getOverview(get("/overview")));
     expect(o.metrics.operating_profit.value).toBe("28176825");
-    expect(o.metrics.gross_profit.value).toBe("45731000");
+    // Keputusan MZ 23 Des 2026: gross profit Ringkasan = omzet lunas − belanja Meta (52.007.000 − 12.729.000),
+    // bukan lagi laba kotor laporan (45.731.000, tetap ada di /finance).
+    expect(o.metrics.gross_profit.value).toBe("39278000");
   });
 
   it("keuangan boleh; marketing, CS dan pengamat ditolak tanpa data (U12)", async () => {
@@ -288,7 +290,8 @@ describe("refund dalam laporan, target dan Ringkasan", () => {
     expect(line(await fin("?from=2026-12-01&to=2026-12-09"), "refunds").amount).toBe("0");
 
     const o2 = await body<OverviewResponse>(await getOverview(get("/overview")));
-    expect(o2.metrics.gross_profit.value).toBe(line(f, "gross_profit").amount);
+    // Gross profit (keputusan MZ) memakai omzet lunas apa adanya: refund tidak menguranginya.
+    expect(o2.metrics.gross_profit.value).toBe("39278000");
     expect(o2.metrics.paid_revenue.value).toBe("52007000");
 
     // basis target: omzet lunas tidak berubah, penjualan bersih berkurang sebesar refund
@@ -299,6 +302,12 @@ describe("refund dalam laporan, target dan Ringkasan", () => {
     const o3 = await body<OverviewResponse>(await getOverview(get("/overview")));
     expect(o3.target!.actual).toBe(String(52_007_000 - refund));
     expect((await put({ goal: 80_000_000, revision: 2, reason: "Kembali ke omzet", basis: "paid_revenue" })).status).toBe(200);
+    expect((await put({ goal: 80_000_000, revision: 3, reason: "Dasar gross profit", basis: "gross_profit" })).status).toBe(200);
+    expect((await tgt()).target).toMatchObject({ actual: "39278000", actual_state: "complete", basis: "gross_profit", revision: 4 });
+    as("viewer");
+    expect((await tgt()).target).toMatchObject({ actual: null, pct: null, actual_state: "unavailable" });
+    as("owner");
+    expect((await put({ goal: 80_000_000, revision: 4, reason: "Kembali ke omzet", basis: "paid_revenue" })).status).toBe(200);
     expect((await tgt()).target.actual).toBe("52007000");
     // ekspor memuat baris refund
     const csv = await (await postExport(send("POST", "/exports", { kind: "finance", filters: { from: "2026-12-01", to: "2026-12-15" } }))).text();

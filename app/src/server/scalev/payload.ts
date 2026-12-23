@@ -49,6 +49,16 @@ function parseSen(v: unknown, field: string): number | null {
   return sen;
 }
 
+/** Fee penyedia dibulatkan ke rupiah. Nilai cacat = null (tertunda): fee tidak boleh membuat order lunas terkarantina. */
+function parseFee(v: unknown): number | null {
+  try {
+    const sen = parseSen(v, "fee");
+    return sen === null ? null : Math.round(sen / 100);
+  } catch {
+    return null;
+  }
+}
+
 function str(v: unknown, field: string, required = false): string | null {
   if (v === undefined || v === null || v === "") {
     if (required) throw new PayloadInvalidError(`Bidang ${field} wajib ada.`);
@@ -256,6 +266,8 @@ export function normalizeOrderData(data: Obj, opts: { kind?: string; occurredAt?
     items: itemsFinal,
     payment: mapPayment(data.payment, paidAt),
     refund: mapRefund(data.refund),
+    paymentFee: parseFee(data.payment_fee),
+    scalevFee: parseFee(data.scalev_fee),
     updatedAt: parseTime(data.updated_at, "updated_at") ?? parseTime(data.last_updated_at, "last_updated_at"),
   };
   // payment.status memberi petunjuk status order bila order tidak melaporkannya

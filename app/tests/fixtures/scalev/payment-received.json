@@ -10,6 +10,8 @@
     "paid_at": "2026-12-10T09:05:00+07:00",
     "goods_net": 150000,
     "invoice_total": 160000,
+    "payment_fee": "4000.00",
+    "scalev_fee": "1000.00",
     "customer": { "id": "CUST-{{ORDER}}", "name": "Pelanggan Sintetis" },
     "items": [
       { "line_id": "L1", "variant_id": "0", "quantity": 1, "net": 100000 },

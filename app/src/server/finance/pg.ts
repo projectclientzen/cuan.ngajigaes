@@ -27,6 +27,9 @@ async function storeOf(ctx: AuthContext, q: Queryable): Promise<string> {
 
 const iso = (d: Date | null): string | null => (d ? new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 19) + "+07:00" : null);
 
+/** Fee Scalev per order lunas menurut tanggal bayar. Kolom kosong = belum dilaporkan (tertunda bila order dari Scalev). */
+const FEE_WHERE = `o.store_id = $1 and o.paid_on between $2::date and $3::date and (o.fee_expected or o.payment_fee is not null or o.scalev_fee is not null)`;
+
 /** Semua tanggal dari `from` sampai `to` inklusif. */
 function eachDay(from: IsoDate, to: IsoDate): IsoDate[] {
   const out: IsoDate[] = [];
@@ -103,7 +106,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
       const store = await storeOf(ctx, db());
       const q = db();
       const agg = await aggregatesReady(store, from, to);
-      const [paid, created, refunds, exps] = await Promise.all([
+      const [paid, created, refunds, exps, orderFees] = await Promise.all([
         agg
           ? rows<{ day: string; orders: number; revenue: string; hpp: string; missing: number }>(
               q,
@@ -169,6 +172,14 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
             group by e.booked_on, e.cost_class, e.category`,
           [store, from, to],
         ),
+        rows<{ day: string; pay: string; pay_n: number; scalev: string; scalev_n: number; pending: number }>(
+          q,
+          `select o.paid_on::text as day, coalesce(sum(o.payment_fee), 0)::int8 as pay, count(o.payment_fee)::int as pay_n,
+                  coalesce(sum(o.scalev_fee), 0)::int8 as scalev, count(o.scalev_fee)::int as scalev_n,
+                  (count(*) filter (where o.fee_expected and (o.payment_fee is null or o.scalev_fee is null)))::int as pending
+             from orders o where ${FEE_WHERE} group by o.paid_on`,
+          [store, from, to],
+        ),
       ]);
 
       const byDay = new Map<IsoDate, DayAgg>(eachDay(from, to).map((d) => [d, emptyDay(d)]));
@@ -205,6 +216,15 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
           d.operating[r.category as OperatingCategory] = toSafeInt(r.amount);
           d.operatingRows += r.n;
         }
+      }
+      // Sesudah tabel biaya: fee order DITAMBAHKAN ke kategori yang sama, tidak menimpa biaya manual.
+      for (const r of orderFees) {
+        const d = at(r.day);
+        if (!d) continue;
+        if (r.pay_n > 0) d.variable.payment_gateway = (d.variable.payment_gateway ?? 0) + toSafeInt(r.pay);
+        if (r.scalev_n > 0) d.variable.transaction_fee = (d.variable.transaction_fee ?? 0) + toSafeInt(r.scalev);
+        d.variableRows += r.pay_n + r.scalev_n;
+        d.feePendingOrders = r.pending;
       }
       return [...byDay.values()];
     },
@@ -310,7 +330,7 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
       // Setiap order dibebankan ke produk item pertamanya (urutan external_line), sama dengan productCosts dan omzet per produk.
       const FIRST = (orderCol: string) => `(select i0.product_id from order_items i0 where i0.order_id = ${orderCol} order by i0.external_line limit 1)`;
       const agg = await aggregatesReady(store, from, to);
-      const [paid, refunds, fees] = await Promise.all([
+      const [paid, refunds, fees, orderFees] = await Promise.all([
         agg
           ? rows<{ product_id: string | null; n: number; gross: string }>(
               db(),
@@ -349,6 +369,13 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
             group by 1, 2`,
           [store, from, to],
         ),
+        rows<{ product_id: string | null; n: number; amount: string }>(
+          db(),
+          `select ${FIRST("o.id")} as product_id, (count(o.payment_fee) + count(o.scalev_fee))::int as n,
+                  coalesce(sum(coalesce(o.payment_fee, 0) + coalesce(o.scalev_fee, 0)), 0)::int8 as amount
+             from orders o where ${FEE_WHERE} group by 1`,
+          [store, from, to],
+        ),
       ]);
       const out: ProductEconomy = { products: new Map(), fee_unlinked: 0, fee_unlinked_rows: 0, store_gross_revenue: 0, store_paid_orders: 0 };
       const at = (i: number) => {
@@ -380,6 +407,13 @@ export function createPgFinanceSource(opts: { db?: () => Queryable; pool?: (() =
           out.fee_unlinked_rows += r.n;
           continue;
         }
+        const i = r.product_id === null ? undefined : idx.get(r.product_id);
+        if (i === undefined) continue;
+        const f = at(i);
+        f.fee_direct += toSafeInt(r.amount);
+        f.fee_rows += r.n;
+      }
+      for (const r of orderFees) {
         const i = r.product_id === null ? undefined : idx.get(r.product_id);
         if (i === undefined) continue;
         const f = at(i);

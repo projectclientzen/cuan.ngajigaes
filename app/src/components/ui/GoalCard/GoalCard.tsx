@@ -12,6 +12,10 @@ export interface GoalCardProps {
   /** null = target belum ditetapkan. */
   goal: number | null;
   actual: number | null;
+  /** Nama dasar bila bukan omzet, mis. "gross profit". */
+  basisLabel?: string;
+  /** true bila angka masih sementara (sumber belanja tertunda). */
+  provisional?: boolean;
   /** Bila tidak diberikan dihitung dari actual / goal. */
   pct?: number | null;
   /** Kebutuhan per hari (dibulatkan ke atas). null = belum bisa dihitung. */
@@ -28,13 +32,15 @@ export interface GoalCardProps {
 }
 
 /** Kartu target bulanan hijau berilustrasi masjid. Tinggi awal 337 px (306 px di ponsel). */
-export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = false, onEdit, editHref, decorativeEdit = false, className }: GoalCardProps) {
+export function GoalCard({ monthLabel, goal, actual, basisLabel, provisional = false, pct, dailyNeed, canEdit = false, onEdit, editHref, decorativeEdit = false, className }: GoalCardProps) {
   const headingId = useId();
   const cls = [styles.goal, className ?? ""].filter(Boolean).join(" ");
   const hasGoal = goal != null && goal > 0;
   const value = pct ?? goalPct(actual, goal);
   const done = hasGoal && value != null && value >= 100;
   const editable = canEdit && (onEdit || editHref);
+  // Target ada tetapi aktual belum diketahui (mis. belanja iklan belum tersinkron): jangan tampil 0%.
+  const unknown = hasGoal && actual == null;
 
   return (
     <section className={cls} aria-labelledby={headingId}>
@@ -59,7 +65,12 @@ export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = f
           )
         ) : null}
       </div>
-      {hasGoal && value != null ? (
+      {unknown ? (
+        <div className={styles.empty}>
+          <div className={styles.emptyTitle}>{basisLabel ? basisLabel[0]!.toUpperCase() + basisLabel.slice(1) : "Realisasi"} belum tersedia</div>
+          <p>Target {rp(goal as number)}. Menunggu data belanja iklan, atau peran Anda tidak boleh melihatnya.</p>
+        </div>
+      ) : hasGoal && value != null ? (
         <>
           <div className={styles.big}>
             <VisuallyHidden>{fmtPct(value)}</VisuallyHidden>
@@ -69,7 +80,12 @@ export function GoalCard({ monthLabel, goal, actual, pct, dailyNeed, canEdit = f
             </span>
           </div>
           <p className={styles.line}>
-            {actual != null ? rp(actual) : "—"} <span>dari {rp(goal as number)}</span>
+            {actual != null ? rp(actual) : "—"}{" "}
+            <span>
+              dari {rp(goal as number)}
+              {basisLabel ? ` · ${basisLabel}` : ""}
+              {provisional ? " · sementara" : ""}
+            </span>
           </p>
           <div
             className={styles.track}

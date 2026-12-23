@@ -18,6 +18,8 @@ export function TargetView() {
   const t = data?.target;
   const month = t ? monthLabel(t.month) : "Desember";
   const gap = t ? Number(t.gap) : 0;
+  const isGross = t?.basis === "gross_profit";
+  const money = (v: string | null) => (v === null ? "Belum tersedia" : rp(Number(v)));
 
   return (
     <>
@@ -53,18 +55,26 @@ export function TargetView() {
         <>
           <div className={styles.layout}>
             <div className={styles.col}>
-              <Panel pad title="Laju omzet bulan ini">
-                <Row label="Target bulanan" sub={t.basis === "net_sales" ? "Dasar: penjualan bersih (setelah refund)" : "Dasar: omzet lunas"} value={rp(Number(t.goal))} />
+              <Panel pad title={isGross ? "Laju gross profit bulan ini" : "Laju omzet bulan ini"}>
+                <Row label="Target bulanan" sub={isGross ? "Dasar: gross profit (omzet lunas − belanja Meta)" : t.basis === "net_sales" ? "Dasar: penjualan bersih (setelah refund)" : "Dasar: omzet lunas"} value={rp(Number(t.goal))} />
                 <Row
                   label="Realisasi"
-                  sub={`Omzet lunas sampai ${t.days_closed} ${month}`}
-                  value={rp(Number(t.actual))}
-                  href={`/data${qs({ status: "paid", from: `${t.month}-01`, to: `${t.month}-${String(t.days_closed).padStart(2, "0")}` })}`}
+                  sub={`${isGross ? "Gross profit" : "Omzet lunas"} sampai ${t.days_closed} ${month}${t.actual_state === "complete" ? "" : " · sementara"}`}
+                  value={money(t.actual)}
+                  href={
+                    isGross
+                      ? `/keuangan${qs({ from: `${t.month}-01`, to: `${t.month}-${String(t.days_closed).padStart(2, "0")}` })}`
+                      : `/data${qs({ status: "paid", from: `${t.month}-01`, to: `${t.month}-${String(t.days_closed).padStart(2, "0")}` })}`
+                  }
                 />
                 <Row label={`Target sampai hari ke-${t.days_closed}`} sub={t.day_weights ? "Memakai bobot harian" : "Dibagi merata"} value={rp(Number(t.expected_to_date))} />
-                <Row label={t.status === "on_track" ? "Sesuai laju target" : gap >= 0 ? "Di depan target" : "Tertinggal"} value={rp(Math.abs(gap))} variant="subtotal" />
-                <Row label="Sisa target" value={rp(Number(t.remaining))} />
-                <Row label="Proyeksi akhir bulan" sub={`Berdasarkan rata-rata omzet ${t.days_closed} hari`} value={t.projection === null ? "—" : rp(Number(t.projection))} />
+                <Row
+                  label={t.gap === null ? "Selisih laju target" : t.status === "on_track" ? "Sesuai laju target" : gap >= 0 ? "Di depan target" : "Tertinggal"}
+                  value={t.gap === null ? "Belum tersedia" : rp(Math.abs(gap))}
+                  variant="subtotal"
+                />
+                <Row label="Sisa target" value={money(t.remaining)} />
+                <Row label="Proyeksi akhir bulan" sub={`Berdasarkan rata-rata ${isGross ? "gross profit" : "omzet"} ${t.days_closed} hari`} value={t.projection === null ? "—" : rp(Number(t.projection))} />
                 <Row
                   label="Order per hari yang diperlukan"
                   sub={t.avg_order === null ? undefined : `Rata-rata per order ${rp(Number(t.avg_order))}`}
@@ -92,7 +102,9 @@ export function TargetView() {
               <GoalCard
                 monthLabel={month}
                 goal={Number(t.goal)}
-                actual={Number(t.actual)}
+                actual={t.actual === null ? null : Number(t.actual)}
+                basisLabel={isGross ? "gross profit" : undefined}
+                provisional={t.actual_state !== "complete"}
                 pct={t.pct}
                 dailyNeed={t.daily_need === null ? null : Number(t.daily_need)}
                 canEdit={t.can_edit}

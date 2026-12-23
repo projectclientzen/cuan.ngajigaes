@@ -60,6 +60,9 @@ export interface OrderSnapshot {
   items: SnapshotItem[] | null;
   payment: SnapshotPayment | null;
   refund: SnapshotRefund | null;
+  /** Fee payment gateway dan Scalev (rupiah). null/kosong = belum dilaporkan, bukan nol. */
+  paymentFee?: number | null;
+  scalevFee?: number | null;
   /** Waktu pembaruan terakhir menurut sumber (API baca). */
   updatedAt: Date | null;
 }

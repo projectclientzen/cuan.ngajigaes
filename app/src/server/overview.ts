@@ -18,13 +18,14 @@ import type {
   OverviewResponse,
   Priority,
 } from "@/types/api";
+import { roas } from "@/domain/finance";
 import { computeSuggestions } from "./saran";
 import { ctxCan, type AuthContext } from "./auth";
 import { buildEnvelope, DEFAULT_FILTERS, loadContext, type Dataset } from "./dataset";
 import { metaHold } from "./meta-hold";
 import type { DemoState } from "./demo-state";
 import { fmtTime } from "@/domain/format";
-import { overviewProfit } from "./finance/report";
+import { adSpendStateOf, overviewProfit } from "./finance/report";
 import { buildTargetDetail } from "./targets";
 
 const ATTENTION = new Set(['budget_exhausted', 'loss_limit', 'hold_scale', 'reduce', 'fatigue']);
@@ -86,18 +87,26 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
   const stateOf = (s: { lines: { key: string; state: DataState }[] }, key: string): DataState => s.lines.find((l) => l.key === key)?.state ?? "complete";
   const lineOf = (s: { lines: { key: string; amount: number | null }[] } | null, key: string): number | null => s?.lines.find((l) => l.key === key)?.amount ?? null;
 
+  // Belanja yang belum pernah tersinkron tampil kosong, bukan Rp0.
+  const noSpend = adSpendStateOf(ds, st) === "unavailable";
+  const held = (state: DataState): DataState => (stale && state === "complete" ? "stale" : state);
+  const gp = fin?.cur.gross.profit ?? null;
+  const curRoas = noSpend ? null : roas(cur.revenue, cur.spend);
+
   const metrics: Record<OverviewMetricKey, Metric<string | number>> = {
     paid_revenue: { value: money(cur.revenue), state: "complete" },
     paid_orders: { value: cur.count, state: "complete" },
-    ad_spend: showSpend ? { value: money(cur.spend), state: dep } : HIDDEN,
-    gross_profit: fin ? { value: money(lineOf(fin.cur, "gross_profit") ?? 0), state: stateOf(fin.cur, "gross_profit") } : HIDDEN,
+    ad_spend: !showSpend ? HIDDEN : noSpend ? { value: null, state: "unavailable", reason: "META_UNAVAILABLE" } : { value: money(cur.spend), state: dep },
+    gross_profit: !fin ? HIDDEN : gp === null ? { value: null, state: "unavailable", reason: "META_UNAVAILABLE" } : { value: money(gp), state: held(fin.cur.gross.state) },
+    roas: !showSpend ? HIDDEN : curRoas === null ? { value: null, state: noSpend ? "unavailable" : dep } : { value: curRoas, state: dep },
     operating_profit: fin ? { value: money(lineOf(fin.cur, "operating_profit") ?? 0), state: stateOf(fin.cur, "operating_profit") } : HIDDEN,
   };
   const previous: OverviewResponse["previous"] = {
     paid_revenue: prev ? money(prev.revenue) : null,
     paid_orders: prev ? prev.count : null,
-    ad_spend: prev && showSpend ? money(prev.spend) : null,
-    gross_profit: fin?.prev ? money(lineOf(fin.prev, "gross_profit") ?? 0) : null,
+    ad_spend: prev && showSpend && !noSpend ? money(prev.spend) : null,
+    gross_profit: fin?.prev && fin.prev.gross.profit !== null ? money(fin.prev.gross.profit) : null,
+    roas: prev && showSpend && !noSpend ? roas(prev.revenue, prev.spend) : null,
     operating_profit: fin?.prev ? money(lineOf(fin.prev, "operating_profit") ?? 0) : null,
   };
 
@@ -106,7 +115,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
     date,
     paid_revenue: money(s.revenue),
     paid_orders: s.count,
-    gross_profit: fin ? money(fin.perDay.get(date)?.gross ?? 0) : null,
+    gross_profit: fin?.perDay.get(date)?.gross != null ? money(fin.perDay.get(date)!.gross!) : null,
     ad_spend: showSpend ? money(s.spend) : null,
     operating_profit: fin ? money(fin.perDay.get(date)?.profit ?? 0) : null,
   }));

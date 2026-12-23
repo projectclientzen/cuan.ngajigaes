@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CSV_BOM, toCsv, type CsvCell } from "@/domain/csv";
+import { roas } from "@/domain/finance";
 import { auditBestEffort } from "./audit";
 import { exportPermissions } from "@/domain/permissions";
 import { ctxCan, errorJson, guardStoreInput, type AuthContext } from "./auth";
@@ -99,6 +100,11 @@ export async function exportCsv(session: AuthContext, req: Request): Promise<Res
       ...res.statement.lines.map((l) => [l.label, num(l.amount), l.kind === "minus" ? "pengurang" : l.kind === "subtotal" ? "subtotal" : "pemasukan", l.state, l.reason ?? null]),
       ...res.statement.causes.map((c) => [`Penyebab sementara: ${c.label}`, null, null, null, c.code]),
       [],
+      ["Gross profit (omzet lunas − belanja Meta)", num(res.gross.profit), "subtotal", res.gross.state],
+      ["ROAS", res.gross.roas === null ? null : Number(res.gross.roas.toFixed(2)), "rasio", res.gross.state],
+      ["Fee payment gateway dan Scalev", num(res.gross.fee), "pengurang", res.gross.fee_state],
+      ["Gross profit setelah fee", num(res.gross.profit_after_fee), "subtotal", res.gross.fee_state],
+      [],
       ["Tanggal", "Kategori", "Jenis biaya", "Jumlah", "Sumber", "Referensi", "Order", "Dibatalkan"],
       ...list.rows.map((e) => [e.booked_on, e.category, e.cost_class === "variable" ? "variabel" : "operasional", e.amount, e.source, e.external_ref ?? e.evidence_ref, e.order_ref, e.voided ? "ya" : "tidak"]),
     ];
@@ -111,13 +117,17 @@ export async function exportCsv(session: AuthContext, req: Request): Promise<Res
     head = metaRows(res, scope);
     dataRows = res.series.length;
     const m = res.metrics;
-    const label: Record<string, string> = { paid_revenue: "Omzet lunas", paid_orders: "Order lunas", ad_spend: "Belanja iklan", gross_profit: "Laba kotor", operating_profit: "Laba operasional" };
+    const label: Record<string, string> = { paid_revenue: "Omzet lunas", paid_orders: "Order lunas", ad_spend: "Belanja iklan", gross_profit: "Gross profit", roas: "ROAS", operating_profit: "Laba operasional" };
+    const ratio = (v: string | number | null): CsvCell => (v === null ? null : Number(Number(v).toFixed(2)));
     rows = [
       ["Metrik", "Periode ini", "Periode sebelumnya", "Status"],
-      ...(Object.keys(label) as (keyof typeof m)[]).map((k) => [label[k]!, m[k].value === null ? null : Number(m[k].value), res.previous[k] === null ? null : Number(res.previous[k]), m[k].state + (m[k].reason ? `:${m[k].reason}` : "")]),
+      ...(Object.keys(label) as (keyof typeof m)[]).map((k) => {
+        const cell = k === "roas" ? ratio : (v: string | number | null): CsvCell => (v === null ? null : Number(v));
+        return [label[k]!, cell(m[k].value), cell(res.previous[k]), m[k].state + (m[k].reason ? `:${m[k].reason}` : "")];
+      }),
       [],
-      ["Tanggal", "Omzet lunas", "Order lunas", "Belanja iklan", "Laba kotor", "Laba operasional"],
-      ...res.series.map((s) => [s.date, Number(s.paid_revenue), s.paid_orders, num(s.ad_spend), num(s.gross_profit), num(s.operating_profit)]),
+      ["Tanggal", "Omzet lunas", "Order lunas", "Belanja iklan", "Gross profit", "ROAS", "Laba operasional"],
+      ...res.series.map((s) => [s.date, Number(s.paid_revenue), s.paid_orders, num(s.ad_spend), num(s.gross_profit), s.ad_spend === null ? null : ratio(roas(Number(s.paid_revenue), Number(s.ad_spend))), num(s.operating_profit)]),
     ];
   }
 

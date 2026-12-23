@@ -153,6 +153,13 @@ export async function buildFinance(ctx: AuthContext, p: ResolvedPeriod): Promise
       variable_breakdown: s.variable_breakdown.map((x) => ({ category: x.category, label: CATEGORY_LABEL[x.category], amount: money(x.amount) })),
       operating_breakdown: s.operating_breakdown.map((x) => ({ category: x.category, label: CATEGORY_LABEL[x.category], amount: money(x.amount) })),
     },
+    gross: {
+      ...s.gross,
+      spend: s.gross.spend === null ? null : money(s.gross.spend),
+      profit: s.gross.profit === null ? null : money(s.gross.profit),
+      fee: s.gross.fee === null ? null : money(s.gross.fee),
+      profit_after_fee: s.gross.profit_after_fee === null ? null : money(s.gross.profit_after_fee),
+    },
     counts: s.counts,
     kpis,
     budget: {
@@ -261,7 +268,7 @@ export async function buildFunds(ctx: AuthContext, p: ResolvedPeriod): Promise<F
 }
 
 /**
- * Laba kotor dan laba operasional untuk Ringkasan: sumber yang sama dengan /finance supaya angka kedua layar tidak berbeda.
+ * Gross profit dan laba operasional untuk Ringkasan: sumber yang sama dengan /finance supaya angka kedua layar tidak berbeda.
  * `range` mencakup periode pembanding dan periode ini; ringkasan per hari dikembalikan untuk grafik.
  */
 export async function overviewProfit(
@@ -273,7 +280,7 @@ export async function overviewProfit(
 ): Promise<{
   cur: Statement;
   prev: Statement | null;
-  perDay: Map<string, { gross: number; profit: number }>;
+  perDay: Map<string, { gross: number | null; profit: number }>;
 }> {
   const src = getFinanceSource();
   const state = adSpendStateOf(ds, st);
@@ -282,10 +289,10 @@ export async function overviewProfit(
   const [raw, missing] = await Promise.all([src.daily(ctx, from, to), src.missingCosts(ctx, dayToDate(cur.from), to)]);
   const days = withAdSpend(raw, ds, state);
   const within = (d: DayAgg, r: DayRange) => dateToDay(d.date) >= r.from && dateToDay(d.date) <= r.to;
-  const perDay = new Map<string, { gross: number; profit: number }>();
+  const perDay = new Map<string, { gross: number | null; profit: number }>();
   for (const d of days) {
     const s = buildStatement([d], { adSpendState: state });
-    perDay.set(d.date, { gross: amt(s, "gross_profit") ?? 0, profit: amt(s, "operating_profit") ?? 0 });
+    perDay.set(d.date, { gross: s.gross.profit, profit: amt(s, "operating_profit") ?? 0 });
   }
   return {
     cur: buildStatement(days.filter((d) => within(d, cur)), { adSpendState: state, missingCosts: missing }),

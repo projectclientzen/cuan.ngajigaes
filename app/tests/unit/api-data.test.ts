@@ -56,7 +56,8 @@ describe("GET /overview", () => {
     expect(o.metrics.paid_revenue.value).toBe("52007000");
     expect(o.metrics.paid_orders.value).toBe(523);
     expect(o.metrics.ad_spend).toEqual({ value: "12729000", state: "complete" });
-    expect(o.metrics.gross_profit.value).toBe("45731000");
+    // Keputusan MZ 23 Des 2026: gross profit = omzet lunas − belanja Meta (52.007.000 − 12.729.000).
+    expect(o.metrics.gross_profit.value).toBe("39278000");
     expect(o.metrics.operating_profit.value).toBe("28176825");
     expect(o.previous.paid_revenue).toBe("41688000");
     expect(o.series).toHaveLength(30);

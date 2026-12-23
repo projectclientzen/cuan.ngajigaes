@@ -14,13 +14,15 @@ test.describe("F01 Ringkasan bisnis", () => {
       ["Omzet lunas", "Rp52.007.000"],
       ["Order lunas", "523"],
       ["Belanja iklan", "Rp12.729.000"],
-      ["Laba operasional", "Rp28.176.825"],
+      // Keputusan MZ 23 Des 2026: KPI ke-4 = gross profit (omzet lunas − belanja Meta), menggantikan laba operasional.
+      ["Gross profit", "Rp39.278.000"],
     ];
     for (const [label, nilai] of kpi) {
       const link = page.getByRole("link", { name: new RegExp(label) });
       await expect(link).toBeVisible();
       await expect(link).toContainText(nilai);
     }
+    await expect(page.getByRole("link", { name: /Belanja iklan/ })).toContainText("ROAS 4,09×");
   });
 
   test("kartu Target Desember: 65,0% dan Rp1.749.563 per hari, ada tombol Ubah target", async ({ page }) => {

@@ -1,7 +1,7 @@
 import type { PointInfo, PointStatus } from "@/domain/data-status";
 import { isNum } from "../Sparkline/curve";
 
-export type ChartFormat = "money" | "count";
+export type ChartFormat = "money" | "count" | "ratio";
 
 export interface TrendPoint {
   /** Tanggal periode ini (YYYY-MM-DD, WIB). */
@@ -105,12 +105,14 @@ export function formatAxis(v: number, format: ChartFormat): string {
   if (v === 0) return "0";
   const sign = v < 0 ? "−" : "";
   const a = Math.abs(v);
+  if (format === "ratio") return sign + nf(a, 2) + "×";
   return format === "count" ? sign + nf(a) : sign + nf(a / 1e6, 2) + " jt";
 }
 
 /** Nilai untuk tooltip dan tabel. null → "Belum ada data". */
 export function formatPointValue(v: number | null, format: ChartFormat): string {
   if (v == null) return "Belum ada data";
+  if (format === "ratio") return nf(v, 2) + "×";
   const r = Math.round(v);
   const sign = r < 0 ? "−" : "";
   return format === "count" ? sign + nf(Math.abs(r)) : sign + "Rp" + nf(Math.abs(r));

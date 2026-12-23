@@ -26,7 +26,7 @@ const retensi = Object.fromEntries(
 export const BUTIR = {
   "B1.1": z.array(z.strictObject({ kode, nama: z.string().trim().min(1).max(80), id_scalev: z.string().min(1).max(64).optional() })).min(1),
   "B1.2": perToko(rupiah(100_000)),
-  "B1.3": z.enum(["omzet_paid", "penjualan_bersih"], "pilih omzet_paid atau penjualan_bersih"),
+  "B1.3": z.enum(["omzet_paid", "penjualan_bersih", "gross_profit"], "pilih omzet_paid, penjualan_bersih atau gross_profit"),
   "B1.4": perToko(rupiah()),
   "B1.5": perToko(rupiah()),
   "B1.6": atauUsulan(bulat(1, 50)),

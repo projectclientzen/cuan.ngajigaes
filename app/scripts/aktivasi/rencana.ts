@@ -288,7 +288,7 @@ export async function prosesKeputusan(tx: Client, k: Keputusan, terapkan: boolea
   }
 
   // ---------- B1.2–B1.5 rencana bulanan (layanan target) ----------
-  const basis: PlanBasis = k["B1.3"] === "penjualan_bersih" ? "net_sales" : "paid_revenue";
+  const basis: PlanBasis = k["B1.3"] === "penjualan_bersih" ? "net_sales" : k["B1.3"] === "gross_profit" ? "gross_profit" : "paid_revenue";
   for (const code of kodeToko) {
     const uuid = await idToko(code);
     const kini = uuid
