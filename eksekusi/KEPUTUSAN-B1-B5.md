@@ -209,3 +209,10 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - MZ memilih **token bersama** untuk backup dashboard, bukan bucket dan token terpisah. Dashboard memakai prefix sendiri `cuan-dashboard/produksi` (dan `cuan-dashboard/staging` bila perlu), tidak pernah membaca, menimpa atau menghapus prefix lain; retensi hanya berjalan di dalam prefix itu.
 - Risiko yang diterima MZ: token R2 berlaku per bucket, bukan per prefix. Bila container backup dashboard dibobol, backup aplikasi lain di bucket yang sama ikut bisa dibaca atau dihapus. Backup dashboard sendiri terenkripsi age.
 - Karena kredensial sudah ada, backup ke R2 bisa dipasang bersama produksi (tetap bukan gerbang).
+
+### Keputusan MZ 23 Des 2026 malam: target ditampilkan total, tanpa "perlu per hari"
+
+- MZ: "Target total aja jangan perhari bisa pake itungan % atau kurang berapa gitu atau pnl per harinya juga bisa".
+- Kartu target menampilkan total bulan: capaian (Rp), persentase capaian, dan **kurang berapa** (target − capaian; bila sudah lewat, "lebih Rp…"). Baris "Perlu Rp… / hari" dihapus dari kartu, API dan layar target.
+- Ditambah **PnL harian** bulan berjalan: per hari WIB omzet lunas, belanja Meta, gross profit (omzet − belanja), plus akumulasi menuju target. Hari tanpa data sumber ditandai tertunda, bukan nol.
+- Pembagian bobot hari (`dayWeights`) di rencana tetap tersimpan, tetapi tidak dipakai untuk angka per hari di kartu.
