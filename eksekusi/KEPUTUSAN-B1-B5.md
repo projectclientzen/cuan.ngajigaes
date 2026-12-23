@@ -188,3 +188,11 @@ MZ memilih pendekatan tanpa UTM:
 UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixel Scalev apakah event Purchase terkirim saat order dibuat atau saat lunas. Dikerjakan Agen AD.
 
 > Koreksi 23 Des 2026: catatan awal orchestrator menyebut `gross_revenue`. Itu keliru. `gross_revenue` Scalev bisa memuat `other_income` seperti biaya QRIS yang dibayar pembeli. Aplikasi sejak awal memakai `goods_net`, sesuai PRD 288 dan maksud MZ (ditemukan Agen AD).
+
+### Keputusan MZ 23 Des 2026: subdomain staging menjadi produksi
+
+- Subdomain milik MZ yang sekarang dipakai staging (Hermes 6) **dijadikan alamat produksi** (`APP_MODE=live`, data asli). Alasan: alamat ini yang dibuka MZ tiap hari dan sudah terpasang sebagai PWA. Nama host tidak ditulis di repo.
+- Staging pindah ke subdomain lain atau dinyalakan hanya saat uji, supaya VPS bersama (5 situs produksi lain) tidak menanggung dua stack terus-menerus.
+- Database, rahasia (`SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY`, sandi PostgreSQL) dan akun produksi terpisah dari staging. Akun seed `.test` tidak ada di produksi; akun owner memakai email asli MZ (diberikan MZ ke Hermes, tidak ditulis di repo).
+- Koreksi orchestrator: backup terenkripsi ke luar VPS (R2) dan latihan restore menjadi **syarat sebelum data asli masuk**, bukan baru sebelum WhatsApp.
+- MZ tidak memakai terminal: kunci backup age dibuat Hermes di VPS, kunci pribadi ditampilkan sekali ke MZ untuk disimpan di dua tempat di luar VPS, lalu dihapus dari VPS (`shred -u`). Risiko: kunci sempat berada di VPS dan lewat chat Hermes; ditutup dengan penghapusan segera dan kunci akses R2 terbatas satu bucket.
