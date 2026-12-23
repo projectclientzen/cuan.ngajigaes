@@ -66,4 +66,74 @@ Keputusan pemilik: pakai bucket R2 dan kredensial yang SUDAH ada di VPS (laporan
 
 ## Hasil
 
-(diisi Hermes: hash, angka bukti per T, waktu pulih, jam terbit sandi, apa yang dilewati dan kenapa, risiko yang tersisa)
+Dikerjakan 23 Des 2026 di VPS. Hash checkout: `a8a95b49fdf46202cc03e68d58e83d0f56103390`. Semua bukti di bawah dari eksekusi nyata.
+
+### T0 · Prasyarat
+- Berkas wajib ada: `deploy/README-produksi.md`, `deploy/docker-compose.production.yml`, `eksekusi/keputusan/keputusan.satu-owner.contoh.yaml`.
+- `cek5` sebelum: 307 / 307 / 200 / 307 / 307.
+- Toko `ngajigaes`. Produk B3.1 dibaca dari katalog Scalev (GET, kunci `rk_`): 15 produk, 14 varian. Daftar SKU, nama, harga, ID varian ditunjukkan ke pemilik; pemilik tidak mencoret satu pun (semua aktif).
+- Target: pemilik menyatakan angka target diisi di aplikasi setelah login, bukan di berkas. Supaya aktivasi sah, dipakai angka minimum yang diizinkan skema (B1.2 = Rp100.000). **Itu BUKAN target sebenarnya** — angka asli belum diberikan pemilik. B1.4 dan B1.5 = 0. Ketiganya bisa diubah di aplikasi.
+- HPP semua SKU diisi 0 ("dikonfirmasi") karena produk digital tanpa HPP tercatat. Ini juga bisa diubah di aplikasi.
+
+### T1 · Stack produksi
+- Checkout terpisah `/srv/ngajigaes-produksi` (clone baru), staging tidak disentuh.
+- Build `nice -n 10`: `ngajigaes-web:produksi`, `ngajigaes-worker:produksi`, `ngajigaes-ops:produksi` — semua sukses.
+- `up -d`: `migrate` Exited (0); app healthy; db healthy; 3 worker jalan. Hanya app yang membuka port (127.0.0.1:3130).
+- Health: `status ok`, migrasi pending 0, applied 1140 = available 1140.
+- Egress worker tanpa konektor: `worker`, `worker-crm`, `worker-woowa` semua GAGAL (EAI_AGAIN) — benar.
+- Rahasia produksi tidak ada yang SAMA dengan staging (POSTGRES_PASSWORD, SESSION_SECRET, MFA_ENCRYPTION_KEY, IDENTITY_KEY diperiksa).
+- Flag: `APP_MODE=live`, `CONNECTORS_ENABLED=false`, `META_SYNC_ENABLED=false`, `WOOWA_SEND_ENABLED=false`, `ALERTS_ENABLED=false`, `META_PURCHASE_VALUE_VALIDATED=true`.
+- `cek5` sesudah: 307 / 307 / 200 / 307 / 307.
+
+### T2 · Akun pemilik
+- `aktivasi:cek` → "Lengkap dan sah."
+- Dry-run `aktivasi:impor` ditampilkan ke pemilik (49 perubahan) lalu diterapkan setelah pemilik setuju.
+- `aktivasi:impor --terapkan` → "Total: 49 perubahan tersimpan dalam satu transaksi."
+- Query akun uji: `1|0` (satu akun, nol akun uji).
+
+### T3 · Backup lokal + latihan restore + serah kunci
+- Kunci age dibuat di `/dev/shm/ng-kunci` (0700), kunci publik diisi ke `AGE_RECIPIENT`. Uji kunci: enkripsi lalu dekripsi balik berhasil.
+- Backup lokal: berkas `.dump.age` ada di `/backup`, diawali `age-encryption.org/v1`. Log "PERINGATAN: OFFSITE_REMOTE kosong" lalu "selesai 9 dtk" — normal sesuai catatan T3 (bukan gagal).
+- `ops:check`: baris backup `OK [umum] backup: backup terakhir 0 jam lalu (batas 26 jam)`; detak 3 worker OK; henti darurat woowa tidak aktif.
+- Latihan restore: `VERIFIKASI LULUS` (pembayaran, opt-out, pesan terkirim identik). Waktu pulih: **21 dtk** (unduh 2 + restore/verifikasi 19). DB uji dihapus setelahnya.
+- Job backup harian (`backup`) dinyalakan.
+- Kunci `AGE-SECRET-KEY-1...` dan rahasia `SESSION_SECRET`, `MFA_ENCRYPTION_KEY`, `IDENTITY_KEY` dikirim ke pemilik sekali lewat chat. **Belum diverifikasi** — pemilik belum membalas 6 karakter terakhir, jadi kunci masih ada di `/dev/shm` (belum `shred`).
+
+### T4 · R2 dengan bucket bersama
+- Pengaman awalan ada: `deploy/scripts/periksa-tujuan.sh` menolak `OFFSITE_REMOTE` di luar `remote:bucket/cuan-dashboard/<nama>`, dan `backup-offsite.sh` memanggilnya sebelum dump. Jadi T4 dikerjakan.
+- `OFFSITE_REMOTE=offsite:<bucket>/cuan-dashboard/produksi`; kredensial R2 yang sudah ada disalin ke `env.ops.production` (0600). Tidak ada token atau bucket baru dibuat.
+- Backup sekali dengan R2 aktif: `verifikasi tujuan OK` (sha256 cocok), retensi hapus 1 di tujuan, selesai 18 dtk.
+- Isi tujuan: `.dump.age`, `.sha256`, `.snapshot.json`; diawali `age-encryption.org/v1`.
+- Latihan restore DARI R2: `VERIFIKASI LULUS`. Waktu pulih **19 dtk** (unduh 5 + restore/verifikasi 14). DB uji dihapus.
+- Awalan lain tidak tersentuh: jumlah folder di akar bucket **7 sebelum dan 7 sesudah** (bertambah satu folder baru untuk produksi; nama folder tidak dicatat di sini). Daftar lengkap tidak diubah.
+- Penjadwal backup (`up -d backup`) memuat env baru. Dengan R2 aktif skrip hanya menyimpan 3 hari di VPS.
+
+### T5 · Pindahkan subdomain dan login pemilik
+- Backup nginx: `/root/arsip-hapus/nginx-sebelum-produksi-202612231725.tgz`. `cek5` sebelum: 307/307/200/307/307.
+- Server block produksi dibuat dari `nginx/host-production.conf.example`, symlink staging diganti, `nginx -t` sukses, reload tanpa galat.
+- Bukti lewat domain asli: health `ok` (migrasi 1140), `/masuk` 200 dengan satu HSTS, `/api/v1/events` 401 cepat, cookie `__Host-ng_session` Secure HttpOnly SameSite=lax (nilai tidak disalin).
+- Sandi sementara pertama dipakai untuk uji cookie lalu dimatikan. Sandi sementara **kedua** diterbitkan **23 Des 2026 pukul 19.38 WIB**, berlaku 24 jam, dikirim ke pemilik sekali lewat chat bersama login dan alamat `/masuk`.
+- `cek5` sesudah: 307/307/200/307/307.
+
+### T6 · Staging setelah pindah
+- **Kesalahan yang diperbaiki:** staging sempat dimatikan (stop) sebelum T3 selesai. Sudah dinyalakan lagi dan dicek: app healthy, health `ok`, migrasi 1140.
+- Hash staging sempat bergeser karena satu commit dokumentasi R2 menumpang di checkout staging (`e2bc2f0`, di atas `f4e6bab`) → tidak cocok dengan PIN skrip T3. Checkout staging dikembalikan ke `f4e6bab`, cocok dengan `PIN_HASH` di `/root/.hermes/scripts/t3-beban-vps-h5.sh`.
+- Job uji beban T3 memakai `PERF_BASE_URL=http://app:3100` (jaringan internal compose staging) dan `127.0.0.1:3120` untuk health check — **tidak** memakai subdomain. Tidak perlu diubah; tidak pernah menyentuh port 3130 atau DB produksi.
+- Staging tetap hidup sampai T3 selesai dan dilaporkan (paling cepat 24 Des 05.00 WIB).
+
+### T7 · Penutup
+- `cek5` terakhir: 307/307/200/307/307.
+- Flag produksi dikonfirmasi: `APP_MODE=live`, `CONNECTORS_ENABLED=false`, `META_SYNC_ENABLED=false`, `WOOWA_SEND_ENABLED=false`.
+
+### Yang dilewati
+- Konektor (Scalev, Meta, WooWa), rahasia webhook, backfill → Hermes 10. Menunggu R-01 (aplikasi bukan superuser PostgreSQL) dan tinjauan keamanan akhir live.
+- Gerbang keamanan live bagian 9: butir R-01 masih `t` di produksi; uji penetrasi eksternal belum pernah. Tidak dijalankan di sini.
+- `shred` kunci age: menunggu konfirmasi 6 karakter terakhir dari pemilik.
+
+### Risiko yang tersisa
+- **Target B1.2 = Rp100.000 adalah angka minimum teknis, bukan target pemilik.** B1.4 dan B1.5 = 0. Harus diubah pemilik di aplikasi; sebelum itu laporan target menyesatkan.
+- HPP semua SKU = 0. Margin di aplikasi dihitung 100% sampai HPP diisi.
+- Kunci age masih di `/dev/shm` sampai pemilik mengonfirmasi penyimpanan.
+- Kunci `AGE_RECIPIENT` + kredensial R2 kini ada juga di `env.ops.production` produksi (0600) di VPS — sama seperti staging. Container backup bisa membaca/menghapus backup aplikasi lain di bucket bersama (risiko yang sudah diterima pemilik 23 Des).
+- Token R2 dipakai bersama beberapa aplikasi: satu token berlaku per bucket.
+
