@@ -216,3 +216,9 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - Kartu target menampilkan total bulan: capaian (Rp), persentase capaian, dan **kurang berapa** (target − capaian; bila sudah lewat, "lebih Rp…"). Baris "Perlu Rp… / hari" dihapus dari kartu, API dan layar target.
 - Ditambah **PnL harian** bulan berjalan: per hari WIB omzet lunas, belanja Meta, gross profit (omzet − belanja), plus akumulasi menuju target. Hari tanpa data sumber ditandai tertunda, bukan nol.
 - Pembagian bobot hari (`dayWeights`) di rencana tetap tersimpan, tetapi tidak dipakai untuk angka per hari di kartu.
+
+### Keputusan MZ 24 Des 2026: sesi login menganggur 3 jam
+
+- MZ: "Aku ingin persesi login sekitar 3 jam". Sesi berakhir setelah 3 jam tanpa tindakan pengguna (sebelumnya 60 menit, nilai bawaan rekayasa, bukan dari PRD). Batas mutlak 12 jam sejak masuk tetap.
+- Risiko diterima: sesi pemilik yang tercuri (R-61) bisa dipakai paling lama 3 jam menganggur. Pengaman tetap: MFA wajib, perubahan pengaturan butuh kode authenticator baru dalam 10 menit, ganti sandi mencabut sesi lain.
+- Webhook Scalev di dashboard sudah dipastikan pemilik sama dengan alamat produksi (24 Des).
