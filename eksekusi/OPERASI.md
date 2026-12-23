@@ -343,6 +343,14 @@ Cara membaca lapis 3:
 - Sisa bukan angka organik murni. Di dalamnya ada WhatsApp, penjualan berulang, iklan platform lain dan pembelian yang tidak terlacak Meta.
 - Meta bisa mencatat pembelian pada tanggal iklan dilihat atau diklik, bukan tanggal bayar (perlu verifikasi pada setelan akun). Baca total periode, bukan satu hari.
 
-**Periksa pixel Scalev (tugas pemilik).** Event `Purchase` pixel Scalev bisa terkirim saat checkout, sebelum order lunas. Kalau begitu, nilai pembelian menurut Meta lebih tinggi dari uang masuk, ROAS Meta tampak lebih bagus dan sisa lapis 3 mengecil atau negatif. Buka setelan pixel di Scalev dan pastikan kapan `Purchase` dikirim.
+**Audit pixel Scalev.** Event `Purchase` pixel Scalev bisa terkirim saat order dibuat, sebelum lunas. Kalau begitu, nilai pembelian menurut Meta lebih tinggi dari uang masuk, ROAS Meta tampak lebih bagus dan sisa lapis 3 mengecil atau negatif.
 
-**Status data lapis 2 dan 3.** Kolom `ad_insights.purchases` dan `purchase_value` kosong berarti belum diambil, bukan nol. Klien Meta live belum meminta nilai pembelian (`action_values`), menunggu validasi pada akun asli. Sampai itu selesai, produksi menampilkan "Belum tersedia". Demo dan seed memakai angka sintetis (`app/src/demo/meta-purchase.ts`). Impor CSV cadangan tidak membawa nilai pembelian.
+- Halaman "Di luar iklan" menampilkan "X% event Purchase Meta berasal dari order yang belum lunas (30 hari)". X = belum lunas ber-`is_purchase_fb` ÷ semua order ber-`is_purchase_fb`. Di atas 5% ada peringatan bahwa lapis 2 dan 3 terlalu tinggi.
+- Arti `is_purchase_fb` belum dijelaskan dokumen Scalev: dugaan, perlu konfirmasi.
+- Live: worker memeriksa sekali sehari (slot 03.00 WIB, hanya bila `CONNECTORS_ENABLED=true`). Pemilik bisa menekan "Periksa sekarang" (butuh MFA segar, kena batas laju mutasi).
+- Membaca `GET /v3/orders` saja (scope `order:list`), kolom `payment_status,is_purchase_fb,draft_time,gross_revenue`, 25 per halaman, paling banyak 400 halaman per toko.
+- Yang disimpan (`scalev_pixel_audits`, satu baris per toko): jumlah dan nilai agregat. Tanpa ID order atau data pelanggan.
+- Lunas = `paid`, `settled`, dan yang sudah direfund. Belum lunas = `unpaid`, `pending`, `failed`, `expired`. Order belum lunas masih bisa dibayar, dan order COD baru lunas setelah barang sampai, jadi angka bisa turun pada pemeriksaan berikutnya.
+- Demo dan test memakai fixture sintetis (`app/src/demo/pixel-orders.ts`), tanpa panggilan ke Scalev.
+
+**Status data lapis 2 dan 3.** Kolom `ad_insights.purchases` dan `purchase_value` kosong berarti belum diketahui, bukan nol. Klien Meta live meminta `actions` dan `action_values`. Aturan ambil per baris: `offsite_conversion.fb_pixel_purchase` bila ada, kalau tidak `purchase`; satu jenis saja, tidak pernah dijumlahkan. Tidak ada jenis pembelian = 0 (Meta menghilangkan aksi yang nol). Bentuk yang tidak dikenali atau jumlah tanpa nilai = kosong. Selama `META_PURCHASE_VALUE_VALIDATED` mati (bawaan), live menandai "belum tervalidasi di akun asli" di Performa iklan, Di luar iklan dan ekspornya. Nyalakan hanya setelah angkanya cocok dengan Ads Manager. Hari lama terisi setelah backfill atau cek ulang malam. Impor CSV cadangan tidak membawa nilai pembelian.
