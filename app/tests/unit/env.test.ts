@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { register } from "@/instrumentation";
 import { loadEnv } from "@/server/env";
 import { LIVE_IDENTITY_KEY, LIVE_MFA_KEY, LIVE_SESSION_SECRET } from "../kunci-uji-live";
 
@@ -60,6 +61,25 @@ describe("loadEnv", () => {
     expect(loadEnv({ RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: "6" }).reconcilePostpurchaseMaxAgeHours).toBe(6);
     for (const bad of ["0", "-1", "abc", "721"]) {
       expect(() => loadEnv({ RECONCILE_POSTPURCHASE_MAX_AGE_HOURS: bad })).toThrow(/RECONCILE_POSTPURCHASE_MAX_AGE_HOURS/);
+    }
+  });
+});
+
+describe("instrumentation", () => {
+  it("env live tidak sah mematikan proses web", async () => {
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("APP_MODE", "live");
+    vi.stubEnv("SESSION_SECRET", "");
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as typeof process.exit);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(register()).rejects.toThrow("exit 1");
+    } finally {
+      exit.mockRestore();
+      log.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 });
