@@ -42,6 +42,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "GET alerts": [A("settings.read")],
   "PUT alerts/config": [A("settings.write")],
   "POST alerts/evaluate": [A("settings.write")],
+  "POST alerts/test": [A("settings.write")],
   "GET auth/mfa": [A("sesi")],
   "POST auth/mfa/confirm": [A("sesi")],
   "POST auth/mfa/enroll": [A("sesi")],

@@ -186,7 +186,7 @@ export function planAlerts(candidates: readonly AlertCandidate[], states: readon
       act("fire", flapping, c);
       rows.push({ ...base, state: "firing", firstSeenAt: flapping ? st.firstSeenAt : now, lastSeenAt: now, lastNotifiedAt: flapping ? st.lastNotifiedAt : now, notifyCount: flapping ? st.notifyCount : 1, resolvedAt: null });
     } else {
-      const since = (st.lastNotifiedAt ?? st.firstSeenAt).getTime();
+      const since = st.lastNotifiedAt?.getTime() ?? 0; // null = belum pernah terkirim: coba lagi sekarang
       if (rank(c.severity) > rank(st.severity)) {
         act("fire", false, c);
         rows.push({ ...base, state: "firing", firstSeenAt: st.firstSeenAt, lastSeenAt: now, lastNotifiedAt: now, notifyCount: st.notifyCount + 1, resolvedAt: null });

@@ -2,13 +2,14 @@
 
 import "@/features/zod-tanpa-jit";
 import { Activity } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Button, Notice, Panel, PanelSkeleton, Row, StatusBadge, useToast, type BadgeTone } from "@/components/ui";
-import { AREA_LABEL, AWAITING_OWNER, CHANNEL_LABEL, SEVERITY_LABEL } from "@/domain/alerts";
+import { AREA_LABEL, AWAITING_OWNER, CHANNEL_LABEL, SEVERITY_LABEL, type AlertChannelKind } from "@/domain/alerts";
 import { fmtDateTime } from "@/domain/format";
 import type { AlertEventDto, AlertsResponse } from "@/types/ops";
 import { ApiRequestError, apiFetch, useApi } from "@/features/api";
 import { LoadError } from "@/features/ui";
+import shared from "@/features/shared.module.css";
 
 const KIND: Record<AlertEventDto["kind"], string> = { fire: "Alarm", repeat: "Diulang", resolve: "Pulih" };
 const DELIVERY: Record<AlertEventDto["delivery"], { label: string; tone: BadgeTone }> = {
@@ -111,11 +112,81 @@ export function AlertPanel({ canWrite }: { canWrite: boolean }) {
           {failure}
         </Notice>
       ) : null}
+      {canWrite ? <ChannelForm key={d.revision} data={d} onSaved={alerts.reload} /> : null}
       {canWrite ? (
         <Button wide disabled={busy} icon={<Activity size={17} aria-hidden="true" />} onClick={evaluate}>
           Evaluasi sekarang
         </Button>
       ) : null}
     </Panel>
+  );
+}
+
+/** Pilih kanal. Token bot dan chat ID hanya disebut lewat nama variabel di server, nilainya tidak pernah lewat browser. */
+function ChannelForm({ data, onSaved }: { data: AlertsResponse; onSaved: () => void }) {
+  const toast = useToast();
+  const [channel, setChannel] = useState(data.config.channel);
+  const [tokenRef, setTokenRef] = useState(data.config.token_ref ?? "env:TELEGRAM_BOT_TOKEN");
+  const [chatRef, setChatRef] = useState(data.config.recipient_ref ?? "env:TELEGRAM_CHAT_ID");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function call(url: string, method: string, body: unknown, done: string) {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await apiFetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      toast.show(done);
+      onSaved();
+    } catch (e) {
+      setFailure(e instanceof ApiRequestError ? e.message : "Gagal. Coba lagi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function save(e: FormEvent) {
+    e.preventDefault();
+    const refs = channel === "telegram" ? { token_ref: tokenRef.trim(), recipient_ref: chatRef.trim() } : channel === "recorder" ? { token_ref: null, recipient_ref: null } : {};
+    void call("/api/v1/alerts/config", "PUT", { config: { ...data.config, channel, ...refs } }, "Kanal alarm disimpan.");
+  }
+
+  return (
+    <form onSubmit={save} noValidate data-testid="alarm-kanal">
+      <h3 style={{ margin: "18px 0 4px", fontSize: 14 }}>Atur kanal</h3>
+      <label className={shared.field}>
+        <span className={shared.lbl}>Kanal alarm</span>
+        <select value={channel} onChange={(e) => setChannel(e.target.value as AlertChannelKind)}>
+          <option value="recorder">{CHANNEL_LABEL.recorder}</option>
+          <option value="telegram">{CHANNEL_LABEL.telegram}</option>
+          {data.config.channel === "email" ? <option value="email">{CHANNEL_LABEL.email}</option> : null}
+        </select>
+      </label>
+      {channel === "telegram" ? (
+        <>
+          <label className={shared.field}>
+            <span className={shared.lbl}>Referensi token bot</span>
+            <input type="text" value={tokenRef} onChange={(e) => setTokenRef(e.target.value)} autoComplete="off" spellCheck={false} />
+            <span className={shared.hint}>Nama variabel di server (env:NAMA), bukan tokennya.</span>
+          </label>
+          <label className={shared.field}>
+            <span className={shared.lbl}>Referensi chat ID</span>
+            <input type="text" value={chatRef} onChange={(e) => setChatRef(e.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+        </>
+      ) : null}
+      {failure ? (
+        <Notice tone="red" live>
+          {failure}
+        </Notice>
+      ) : null}
+      <Button type="submit" wide disabled={busy}>
+        Simpan kanal
+      </Button>
+      {!data.simulation && data.config.channel === "telegram" ? (
+        <Button wide disabled={busy} onClick={() => void call("/api/v1/alerts/test", "POST", {}, "Pesan uji terkirim.")}>
+          Kirim uji
+        </Button>
+      ) : null}
+    </form>
   );
 }
