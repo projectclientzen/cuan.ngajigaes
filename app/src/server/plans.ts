@@ -2,6 +2,7 @@
 //  - PostgreSQL (test/live): tabel monthly_plans append-only, kunci optimis lewat versi, outbox + audit satu transaksi.
 //  - Demo: memori proses (nilai awal dari repository), memakai updateTarget pada demo-state untuk revisi dan SSE.
 // Versi terbesar adalah yang aktif. Hanya versi yang dilihat penyunting (`expectedVersion`) yang boleh dilanjutkan.
+import type { TargetBasis } from "@/types/api";
 import { audit } from "./audit";
 import type { AuthContext } from "./auth";
 import { appendOutbox } from "./db/outbox";
@@ -12,7 +13,7 @@ import { demoState, updateTarget } from "./demo-state";
 import { currentMonth } from "./month";
 import { getRepository } from "./repo";
 
-export type PlanBasis = "paid_revenue" | "net_sales";
+export type PlanBasis = TargetBasis;
 
 export interface PlanVersion {
   version: number;

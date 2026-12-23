@@ -113,16 +113,16 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
       out.examined += res.items.length;
       // Hanya order yang tidak ada atau lebih tua dari sumber yang diambil detailnya (hemat kuota API).
       const existing = new Map(
-        (await rows<{ external_id: string; last_event_at: Date | null; paid_at_missing: boolean }>(
+        (await rows<{ external_id: string; last_event_at: Date | null; paid_at_missing: boolean; fee_missing: boolean }>(
           pool,
-          "select external_id, last_event_at, paid_at_missing from orders where store_id = $1 and external_id = any($2)",
+          "select external_id, last_event_at, paid_at_missing, (paid_at is not null and (payment_fee is null or scalev_fee is null)) as fee_missing from orders where store_id = $1 and external_id = any($2)",
           [conn.store_id, res.items.map((i) => i.externalId)],
         )).map((r) => [r.external_id, r]),
       );
       for (const it of res.items) {
         if (!out.watermark || it.updatedAt > out.watermark) out.watermark = it.updatedAt;
         const cur = existing.get(it.externalId);
-        const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing;
+        const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing;
         if (need) await applyOne(it.externalId, it.updatedAt);
       }
       cursor = res.nextCursor;

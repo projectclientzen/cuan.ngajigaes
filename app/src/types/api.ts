@@ -77,28 +77,33 @@ export interface MeResponse {
 
 // ---------- /overview ----------
 
-export type OverviewMetricKey = "paid_revenue" | "paid_orders" | "ad_spend" | "gross_profit" | "operating_profit";
+export type OverviewMetricKey = "paid_revenue" | "paid_orders" | "ad_spend" | "gross_profit" | "roas" | "operating_profit";
 
 export interface OverviewPoint {
   date: IsoDate;
   paid_revenue: Money;
   paid_orders: number;
-  /** null untuk peran tanpa finance.read. */
+  /** Omzet lunas − belanja Meta. null untuk peran tanpa finance.read atau bila belanja belum tersedia. */
   gross_profit: Money | null;
   /** null untuk peran tanpa ads.read. */
   ad_spend: Money | null;
   operating_profit: Money | null;
 }
 
+export type TargetBasis = "paid_revenue" | "net_sales" | "gross_profit";
+
 export interface TargetSummary {
   /** "2026-12" */
   month: string;
-  basis: "paid_revenue" | "net_sales";
+  basis: TargetBasis;
   goal: Money;
-  actual: Money;
-  /** Persentase realisasi; boleh > 100. */
-  pct: number;
-  remaining: Money;
+  /** null hanya untuk dasar gross profit: belanja iklan belum tersedia atau peran tanpa finance.read. */
+  actual: Money | null;
+  /** Selain "complete": angka sementara atau belum tersedia. */
+  actual_state: DataState;
+  /** Persentase realisasi; boleh > 100 (negatif bila gross profit rugi). */
+  pct: number | null;
+  remaining: Money | null;
   days_left: number;
   /** Dibulatkan ke atas. null bila tak ada sisa hari atau data belum lengkap. */
   daily_need: Money | null;
@@ -115,7 +120,7 @@ export interface TargetDetail extends TargetSummary {
   /** goal × hari selesai / hari dalam bulan. */
   expected_to_date: Money;
   /** actual − expected_to_date (bertanda, boleh negatif). */
-  gap: Money;
+  gap: Money | null;
   /** ahead/behind bila selisih > 2% dari expected; selain itu on_track. null bila target belum ditetapkan. */
   status: "ahead" | "on_track" | "behind" | null;
   /** actual / hari selesai × hari dalam bulan; null bila belum ada hari selesai. */
@@ -211,7 +216,45 @@ export interface OrderDetail extends Envelope {
 /** insufficient = data belum cukup (order lunas < 10 atau rentang bukan 1–15 Des penuh). */
 export type AdEvaluation = "ok" | "watch" | "fatigue" | "no_orders" | "held" | "insufficient";
 
+/** Klaim Meta (atribusi) untuk satu iklan atau kelompok. null = belum tersimpan, bukan nol. */
+export interface MetaClaim {
+  purchases: number | null;
+  purchase_value: Money | null;
+  /** Nilai pembelian menurut Meta ÷ belanja; null bila belanja 0. */
+  roas: number | null;
+  /** Belanja ÷ pembelian menurut Meta; null bila 0 pembelian. */
+  cpa: Money | null;
+  /** Estimasi: nilai pembelian menurut Meta − belanja. */
+  profit: Money | null;
+}
+
+export interface OutsideAdsDay {
+  date: IsoDate;
+  revenue: Money;
+  ad_purchase_value: Money | null;
+  /** Omzet lunas − klaim Meta; negatif bila Meta mengklaim lebih dari uang masuk. */
+  rest: Money | null;
+  over: boolean;
+  state: "complete" | "pending" | "unavailable";
+}
+
+export interface OutsideAdsTotals {
+  revenue: Money | null;
+  ad_purchase_value: Money | null;
+  rest: Money | null;
+  days_counted: number;
+  days_total: number;
+  days_over: number;
+}
+
+export interface OutsideAdsResponse extends Envelope {
+  days: OutsideAdsDay[];
+  previous_days: OutsideAdsDay[];
+  totals: OutsideAdsTotals;
+}
+
 export interface AdInsightRow {
+  meta: MetaClaim;
   /** "AD-001" */
   id: string;
   name: string;
@@ -243,6 +286,7 @@ export interface AdInsightRow {
 }
 
 export interface AdsSummary {
+  meta: MetaClaim;
   spend: Money;
   paid_orders_attributed: number;
   attributed_revenue: Money;
@@ -405,7 +449,7 @@ export interface AdsInsightsResponse extends Envelope {
 
 export type AdPreviousStats = Pick<
   AdInsightRow,
-  "spend" | "impressions" | "link_clicks" | "ctr" | "cpc" | "cpm" | "paid_orders" | "attributed_revenue" | "cpa" | "roas"
+  "spend" | "impressions" | "link_clicks" | "ctr" | "cpc" | "cpm" | "paid_orders" | "attributed_revenue" | "cpa" | "roas" | "meta"
 >;
 
 export interface AdDetailOrder {
@@ -496,7 +540,7 @@ export interface TargetRevision {
   reason: string | null;
   changed_at: IsoDateTime;
   changed_by: string;
-  basis?: "paid_revenue" | "net_sales";
+  basis?: TargetBasis;
   spend_limit?: Money | null;
   /** true bila revisi memakai bobot harian khusus. */
   custom_weights?: boolean;
@@ -511,7 +555,7 @@ export interface TargetUpdateRequest {
   /** Pagu iklan dan dana tes (integer rupiah); null menghapus. Dihilangkan = pertahankan. */
   spend_limit?: number | string | null;
   test_limit?: number | string | null;
-  basis?: "paid_revenue" | "net_sales";
+  basis?: TargetBasis;
   /** Basis poin per hari, jumlah 10000. null = merata. */
   day_weights?: number[] | null;
 }
@@ -524,7 +568,7 @@ export interface TargetResponse extends Envelope {
 // ---------- /exports ----------
 
 export interface ExportRequest {
-  kind: "orders" | "ads" | "overview" | "finance";
+  kind: "orders" | "ads" | "overview" | "finance" | "outside";
   filters?: Record<string, string | number | boolean | undefined>;
 }
 
@@ -590,6 +634,17 @@ export interface FinanceResponse extends Envelope {
     missing_costs: { sku: string; name: string; items: number }[];
     variable_breakdown: { category: string; label: string; amount: Money }[];
     operating_breakdown: { category: string; label: string; amount: Money }[];
+  };
+  /** Gross profit (omzet lunas − belanja Meta), ROAS dan "setelah fee". null = belum tersedia, bukan nol. */
+  gross: {
+    spend: Money | null;
+    profit: Money | null;
+    roas: number | null;
+    state: DataState;
+    fee: Money | null;
+    profit_after_fee: Money | null;
+    fee_state: DataState;
+    fee_pending_orders: number;
   };
   counts: { paid_orders: number; pending_orders: number; created_orders: number; refunds: number };
   kpis: FinanceKpi[];

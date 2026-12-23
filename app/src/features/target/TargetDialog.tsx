@@ -4,7 +4,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { Button, Dialog, Notice, Row, useToast } from "@/components/ui";
 import { pct, rp } from "@/domain/format";
 import { computeTarget, WEIGHT_TOTAL } from "@/domain/target";
-import type { TargetDetail, TargetResponse } from "@/types/api";
+import type { TargetBasis, TargetDetail, TargetResponse } from "@/types/api";
 import { ApiRequestError, apiFetch } from "../api";
 import shared from "../shared.module.css";
 
@@ -29,7 +29,7 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
   const [goal, setGoal] = useState(String(Number(target.goal)));
   const [reason, setReason] = useState("");
   const [spend, setSpend] = useState(target.spend_limit == null ? "" : String(Number(target.spend_limit)));
-  const [basis, setBasis] = useState<"paid_revenue" | "net_sales">(target.basis);
+  const [basis, setBasis] = useState<TargetBasis>(target.basis);
   // Bobot harian dalam persen (dua desimal). Kosong = merata.
   const [weights, setWeights] = useState<string[] | null>(target.day_weights ? target.day_weights.map((w) => (w / 100).toFixed(2)) : null);
   const [revision, setRevision] = useState(target.revision);
@@ -44,12 +44,16 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
   const spendOk = spendValue === null || (Number.isInteger(spendValue) && spendValue >= 0);
   const value = goal.trim() === "" ? NaN : Number(goal);
   const valid = Number.isInteger(value) && value >= MIN_GOAL;
+  // Realisasi di respons mengikuti dasar yang TERSIMPAN; setelah dasar diganti angkanya baru ada sesudah disimpan.
+  // Perpindahan antara omzet dan penjualan bersih tetap dipratinjau (selisihnya hanya refund).
+  const comparable = (basis === "gross_profit") === (target.basis === "gross_profit");
+  const actual = comparable && target.actual !== null ? Number(target.actual) : null;
   const calc = useMemo(
     () =>
-      valid
-        ? computeTarget({ goal: value, actual: Number(target.actual), orders: target.orders, daysInMonth: target.days_in_month, daysClosed: target.days_closed, weights: weightsOk ? bp : null })
+      valid && actual !== null
+        ? computeTarget({ goal: value, actual, orders: target.orders, daysInMonth: target.days_in_month, daysClosed: target.days_closed, weights: weightsOk ? bp : null })
         : null,
-    [valid, value, target.actual, target.orders, target.days_in_month, target.days_closed, weightsOk, bp],
+    [valid, value, actual, target.orders, target.days_in_month, target.days_closed, weightsOk, bp],
   );
 
   async function submit(e: FormEvent) {
@@ -110,7 +114,7 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
         </Notice>
       ) : null}
       <label className={shared.field} style={conflict ? { marginTop: 16 } : undefined}>
-        <span className={shared.lbl}>Target omzet lunas (Rp)</span>
+        <span className={shared.lbl}>{basis === "gross_profit" ? "Target gross profit (Rp)" : "Target omzet lunas (Rp)"}</span>
         <input
           type="number"
           inputMode="numeric"
@@ -134,7 +138,7 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
         ) : null}
       </label>
       <div className={shared.sub}>
-        <Row label="Realisasi" value={rp(Number(target.actual))} />
+        <Row label="Realisasi" value={actual !== null ? rp(actual) : comparable ? "Belum tersedia" : "Dihitung setelah disimpan"} />
         <Row label="Pencapaian" value={calc?.pct != null ? pct(calc.pct) : "—"} />
         <Row
           label="Perlu per hari"
@@ -144,7 +148,7 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
       </div>
       <fieldset className={shared.fieldset} style={{ marginTop: 16 }}>
         <legend>Dasar pengukuran</legend>
-        <div className={shared.radios} style={{ gridTemplateColumns: "repeat(2,minmax(0,1fr))" }}>
+        <div className={shared.radios} style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>
           <label className={shared.radio}>
             <input type="radio" name={`${id}-basis`} checked={basis === "paid_revenue"} onChange={() => setBasis("paid_revenue")} />
             Omzet lunas
@@ -153,8 +157,12 @@ function TargetForm({ target, onClose, onSaved }: { target: TargetDetail; onClos
             <input type="radio" name={`${id}-basis`} checked={basis === "net_sales"} onChange={() => setBasis("net_sales")} />
             Penjualan bersih
           </label>
+          <label className={shared.radio}>
+            <input type="radio" name={`${id}-basis`} checked={basis === "gross_profit"} onChange={() => setBasis("gross_profit")} />
+            Gross profit
+          </label>
         </div>
-        <span className={shared.hint}>Penjualan bersih mengurangi refund pada tanggal konfirmasinya.</span>
+        <span className={shared.hint}>Penjualan bersih mengurangi refund pada tanggal konfirmasinya. Gross profit = omzet lunas − belanja iklan Meta.</span>
       </fieldset>
       <label className={shared.field}>
         <span className={shared.lbl}>Pagu iklan bulanan (Rp, opsional)</span>

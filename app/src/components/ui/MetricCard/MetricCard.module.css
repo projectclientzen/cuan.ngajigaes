@@ -8,6 +8,7 @@ a.card:hover,button.card:hover{border-color:#b3cdc3;box-shadow:0 4px 16px #104f3
 .sm .value{font-size:calc(clamp(23px,1.92vw,33px) * .82)}
 .xs .value{font-size:calc(clamp(23px,1.92vw,33px) * .66);overflow-wrap:anywhere}
 .unavailable .value{font-size:clamp(18px,1.5vw,22px);letter-spacing:-.4px;color:var(--muted);font-weight:600;line-height:1.7}
+.sub{margin-top:-6px;font-size:12.5px;font-weight:600;color:#4d5f5b}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:27px}
 .foot>:first-child{flex:0 1 auto;min-width:0;white-space:normal}
 @media(max-width:1280px){.card{padding:15px}.label{gap:7px;font-size:13px}.arrow{width:13px}.value{font-size:clamp(21px,1.85vw,28px)}.sm .value{font-size:calc(clamp(21px,1.85vw,28px) * .82)}.xs .value{font-size:calc(clamp(21px,1.85vw,28px) * .66)}}

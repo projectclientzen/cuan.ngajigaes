@@ -4,6 +4,8 @@
 // Urutan laporan (PRD 13, IMPLEMENTASI P3):
 //   omzet paid → refund (menurut tanggal konfirmasi) → penjualan bersih → HPP → laba kotor
 //   → biaya variabel → belanja iklan aktual → beban operasional → laba operasional.
+// "Gross profit" (keputusan MZ 23 Des 2026) adalah angka terpisah, lihat grossProfit(); baris `gross_profit` di laporan
+// ini tetap "Laba kotor" versi PRD 13 (penjualan bersih − HPP).
 // Setiap sumber lebih dulu dihitung PER ORDER lalu diringkas per hari (lihat DayAgg); tidak ada join
 // satu-ke-banyak yang menggandakan nilai di sini.
 import type { DataState, IsoDate } from "@/types/api";
@@ -60,6 +62,29 @@ export interface DayAgg {
   operatingRows: number;
   /** Belanja iklan aktual hari ini. null = tidak ada data sumber (bukan nol). */
   adSpend: number | null;
+  /** Order lunas hari ini yang fee Scalev-nya belum diterima (bukan nol). */
+  feePendingOrders: number;
+}
+
+/**
+ * Definisi tunggal gross profit: omzet lunas apa adanya (refund, HPP dan biaya lain tidak ikut) dikurangi belanja iklan
+ * Meta, termasuk iklan tanpa order. null = belanja belum diketahui.
+ */
+export const grossProfit = (paidRevenue: number, adSpend: number | null): number | null => (adSpend === null ? null : paidRevenue - adSpend);
+
+/** Omzet lunas / belanja Meta. null bila belanja nol atau belum diketahui. */
+export const roas = (paidRevenue: number, adSpend: number | null): number | null => (adSpend === null || adSpend <= 0 ? null : paidRevenue / adSpend);
+
+export interface GrossView {
+  spend: number | null;
+  profit: number | null;
+  roas: number | null;
+  state: DataState;
+  /** Fee payment gateway + Scalev. null = belum ada data. */
+  fee: number | null;
+  profit_after_fee: number | null;
+  fee_state: DataState;
+  fee_pending_orders: number;
 }
 
 export const emptyDay = (date: IsoDate): DayAgg => ({
@@ -79,6 +104,7 @@ export const emptyDay = (date: IsoDate): DayAgg => ({
   operating: {},
   operatingRows: 0,
   adSpend: null,
+  feePendingOrders: 0,
 });
 
 export interface MissingCost {
@@ -112,7 +138,7 @@ export interface StatementLine {
   reason?: string;
 }
 
-export type CauseCode = "HPP_MISSING" | "VARIABLE_NOT_RECORDED" | "OPERATING_NOT_RECORDED" | "AD_SPEND_STALE" | "AD_SPEND_UNAVAILABLE" | "AD_SPEND_PARTIAL";
+export type CauseCode = "HPP_MISSING" | "VARIABLE_NOT_RECORDED" | "OPERATING_NOT_RECORDED" | "AD_SPEND_STALE" | "AD_SPEND_UNAVAILABLE" | "AD_SPEND_PARTIAL" | "FEE_PENDING";
 
 /** Penyebab laba sementara. Dua kondisi dibedakan: komponen belum dicatat/kosong vs sumber tertunda. */
 export interface Cause {
@@ -125,6 +151,7 @@ export interface Cause {
 
 export interface Statement {
   lines: StatementLine[];
+  gross: GrossView;
   /** Subtotal yang diminta PRD 13 tetapi tidak dipajang sebagai baris desain. */
   contribution_before_ads: number | null;
   provisional: boolean;
@@ -174,8 +201,8 @@ export function buildStatement(days: readonly DayAgg[], opts: StatementOptions):
   const adSpend: number | null = opts.adSpendState === "unavailable" ? null : sum(daysWithSpend.map((d) => d.adSpend ?? 0));
 
   const netSales = paidRevenue - refundAmount;
-  const grossProfit = netSales - hpp;
-  const contributionBefore = grossProfit - variable;
+  const labaKotor = netSales - hpp;
+  const contributionBefore = labaKotor - variable;
   const contributionAfter = contributionBefore - (adSpend ?? 0);
   const operatingProfit = contributionAfter - operating;
 
@@ -192,6 +219,10 @@ export function buildStatement(days: readonly DayAgg[], opts: StatementOptions):
   }
   if (paidOrders > 0 && variableRows === 0) {
     causes.push({ code: "VARIABLE_NOT_RECORDED", line: "variable_costs", label: "Biaya transaksi dan biaya variabel belum dicatat" });
+  }
+  const feePending = sum(days.map((d) => d.feePendingOrders));
+  if (feePending > 0) {
+    causes.push({ code: "FEE_PENDING", line: "variable_costs", label: `Fee Scalev belum diterima untuk ${feePending} order`, count: feePending });
   }
   if (days.length > 0 && operatingRows === 0) {
     causes.push({ code: "OPERATING_NOT_RECORDED", line: "operating_costs", label: "Beban operasional belum dicatat" });
@@ -227,7 +258,7 @@ export function buildStatement(days: readonly DayAgg[], opts: StatementOptions):
     { key: "refunds", label: "Refund", amount: refundAmount, kind: "minus", state: "complete" },
     { key: "net_sales", label: "Penjualan bersih", amount: netSales, kind: "subtotal", state: "complete" },
     { key: "hpp", label: "HPP produk", amount: hpp, kind: "minus", state: hppState, ...(hppState !== "complete" ? { reason: "HPP_MISSING" } : {}) },
-    { key: "gross_profit", label: "Laba kotor", amount: grossProfit, kind: "subtotal", state: hppState },
+    { key: "gross_profit", label: "Laba kotor", amount: labaKotor, kind: "subtotal", state: hppState },
     {
       key: "variable_costs",
       label: variableLabel,
@@ -256,8 +287,24 @@ export function buildStatement(days: readonly DayAgg[], opts: StatementOptions):
     { key: "operating_profit", label: "Laba operasional", amount: operatingProfit, kind: "subtotal", state: worst(hppState, varState, spendState, opState) },
   ];
 
+  const knownSpend = spendKnown ? adSpend : null;
+  const feeRecorded = variableBreakdown.some((b) => b.category === "transaction_fee" || b.category === "payment_gateway");
+  const fee = paidOrders > 0 && !feeRecorded ? null : sum(variableBreakdown.filter((b) => b.category === "transaction_fee" || b.category === "payment_gateway").map((b) => b.amount));
+  const profit = grossProfit(paidRevenue, knownSpend);
+  const gross: GrossView = {
+    spend: knownSpend,
+    profit,
+    roas: roas(paidRevenue, knownSpend),
+    state: profit === null && spendState === "complete" ? "unavailable" : spendState,
+    fee,
+    profit_after_fee: profit === null || fee === null ? null : profit - fee,
+    fee_state: fee === null || feePending > 0 ? "incomplete" : "complete",
+    fee_pending_orders: feePending,
+  };
+
   return {
     lines,
+    gross,
     contribution_before_ads: contributionBefore,
     provisional: causes.length > 0,
     causes,

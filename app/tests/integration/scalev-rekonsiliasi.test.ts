@@ -25,6 +25,8 @@ const snapshotOf = (order: string, paidAt = PAID): OrderSnapshot => ({
   customer: { externalId: `CUST-${order}`, name: "Pelanggan Sintetis" },
   items: [{ line: "L1", variantId: "0", qty: 1, net: 100000 }, { line: "L2", variantId: "1", qty: 1, net: 50000 }],
   payment: { externalId: `PAY-${order}`, amount: 160000, status: "paid", method: "va_simulasi", paidAt: D(paidAt), settledAt: null },
+  // Setara fixture: fee ikut, agar webhook susulan memang tidak membawa perubahan.
+  paymentFee: 4000, scalevFee: 1000,
   refund: null, updatedAt: D(paidAt),
 });
 

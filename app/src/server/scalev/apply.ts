@@ -70,9 +70,11 @@ interface OrderRow {
   invoice_total: string;
   pay_ref: string | null;
   last_event_at: Date | null;
+  payment_fee: string | null;
+  scalev_fee: string | null;
 }
 
-const ORDER_COLS = "id::text, contact_id::text, ordered_at, order_status, payment_status, paid_at, settled_at, goods_net::text, invoice_total::text, pay_ref, last_event_at";
+const ORDER_COLS = "id::text, contact_id::text, ordered_at, order_status, payment_status, paid_at, settled_at, goods_net::text, invoice_total::text, pay_ref, last_event_at, payment_fee::text, scalev_fee::text";
 
 const lockOrder = (tx: Queryable, storeUuid: string, externalId: string) =>
   maybeOne<OrderRow>(tx, `select ${ORDER_COLS} from orders where store_id = $1 and external_id = $2 for update`, [storeUuid, externalId]);
@@ -122,8 +124,8 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     if (!isComplete(s)) throw new DetailUnavailableError();
     const ins = await maybeOne<{ id: string }>(
       tx,
-      `insert into orders (store_id, external_id, ordered_at, order_status, payment_status, goods_net, invoice_total, pay_ref)
-       values ($1, $2, $3, 'pending', 'unpaid', $4, $5, $6)
+      `insert into orders (store_id, external_id, ordered_at, order_status, payment_status, goods_net, invoice_total, pay_ref, fee_expected)
+       values ($1, $2, $3, 'pending', 'unpaid', $4, $5, $6, true)
        on conflict (store_id, external_id) do nothing returning id::text`,
       [storeUuid, s.externalId, s.orderedAt, s.goodsNet, s.invoiceTotal, s.payRef],
     );
@@ -195,6 +197,12 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   const paidFirst = (created || !isPaidIsh(row.payment_status)) && isPaidIsh(finalPay);
   const lastEventAt = row.last_event_at === null || eventTime.getTime() > row.last_event_at.getTime() ? eventTime : row.last_event_at;
 
+  // fee: nilai baru menggantikan yang lama, event basi hanya mengisi yang masih kosong, ketiadaan tidak menghapus.
+  const nextFee = (cur: string | null, next: number | null | undefined): number | null =>
+    next == null || (stale && cur !== null) ? (cur === null ? null : Number(cur)) : next;
+  const paymentFee = nextFee(row.payment_fee, s.paymentFee);
+  const scalevFee = nextFee(row.scalev_fee, s.scalevFee);
+
   const bizChanged =
     created ||
     ord.status !== row.order_status ||
@@ -206,14 +214,17 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     !eq(orderedAt, row.ordered_at) ||
     payRef !== row.pay_ref ||
     contactId !== row.contact_id ||
+    paymentFee !== (row.payment_fee === null ? null : Number(row.payment_fee)) ||
+    scalevFee !== (row.scalev_fee === null ? null : Number(row.scalev_fee)) ||
     itemsChanged;
 
   if (bizChanged || !eq(lastEventAt, row.last_event_at)) {
     await tx.query(
       `update orders set order_status = $2, payment_status = $3, paid_at = coalesce(paid_at, $4), settled_at = coalesce(settled_at, $5),
-              goods_net = $6, invoice_total = $7, ordered_at = $8, pay_ref = $9, contact_id = $10, last_event_at = $11
+              goods_net = $6, invoice_total = $7, ordered_at = $8, pay_ref = $9, contact_id = $10, last_event_at = $11,
+              payment_fee = $12, scalev_fee = $13, fee_expected = true
         where id = $1`,
-      [row.id, ord.status, finalPay, paidAt, settledAt, goodsNet, invoiceTotal, orderedAt, payRef, contactId, lastEventAt],
+      [row.id, ord.status, finalPay, paidAt, settledAt, goodsNet, invoiceTotal, orderedAt, payRef, contactId, lastEventAt, paymentFee, scalevFee],
     );
   }
 
@@ -411,6 +422,8 @@ function mergeDetail(ev: OrderSnapshot, d: OrderSnapshot): OrderSnapshot {
     paidAt: d.paidAt ?? ev.paidAt,
     settledAt: d.settledAt ?? ev.settledAt,
     payRef: d.payRef ?? ev.payRef,
+    paymentFee: d.paymentFee ?? ev.paymentFee,
+    scalevFee: d.scalevFee ?? ev.scalevFee,
     customer: d.customer ?? ev.customer,
     payment: ev.payment ?? d.payment,
     refund: ev.refund ?? d.refund,

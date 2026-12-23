@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { dateToDay, money, summarize, toWibIso } from "@/domain/metrics";
 import { computeTarget, weightsValid } from "@/domain/target";
-import type { TargetDetail, TargetResponse } from "@/types/api";
+import type { DataState, TargetDetail, TargetResponse } from "@/types/api";
 import { ctxCan, errorJson, json, type AuthContext } from "./auth";
 import { buildEnvelope, getClock, loadContext, type Dataset } from "./dataset";
 import type { DemoState } from "./demo-state";
 import { statementFor } from "./finance/report";
+import { metaHold } from "./meta-hold";
 import { currentMonth, isMonthId, monthWindow } from "./month";
 import { parseBody, queryObject } from "./params";
 import { getPlanStore, type PlanVersion } from "./plans";
@@ -16,8 +17,8 @@ export { currentMonth } from "./month";
 export const TARGET_ID = "2026-12";
 
 /**
- * Rincian target satu bulan. Aktual mengikuti dasar rencana: omzet lunas (bawaan) atau penjualan bersih
- * (refund dikurangkan pada tanggal konfirmasi). Hanya hari yang sudah selesai dihitung; hari berjalan tidak dibagi.
+ * Rincian target satu bulan. Aktual mengikuti dasar rencana: omzet lunas (bawaan), penjualan bersih (refund
+ * dikurangkan pada tanggal konfirmasi) atau gross profit (omzet lunas − belanja Meta; perlu finance.read). Hanya hari yang sudah selesai dihitung; hari berjalan tidak dibagi.
  * Bulan tanpa rencana mengembalikan `configured: false` (UI menampilkan "Atur target").
  */
 export async function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoState, monthId: string = currentMonth(getClock().now()).id): Promise<TargetDetail> {
@@ -33,29 +34,42 @@ export async function buildTargetDetail(ctx: AuthContext, ds: Dataset, st: DemoS
     const net = (await statementFor(ctx, ds, st, m.start, m.closed)).statement.lines.find((l) => l.key === "net_sales")?.amount;
     actual = net ?? actual;
   }
+  let state: DataState = "complete";
+  if (basis === "gross_profit") {
+    if (!ctxCan(ctx, "finance.read")) state = "unavailable";
+    else if (m.daysClosed > 0) {
+      const g = (await statementFor(ctx, ds, st, m.start, m.closed)).statement.gross;
+      actual = g.profit ?? 0;
+      state = g.profit === null ? "unavailable" : g.state === "complete" && metaHold(ds, st).held ? "stale" : g.state;
+    }
+  }
   const orders = sum?.count ?? 0;
   const goal = plan?.goal ?? 0;
   const c = computeTarget({ goal, actual, orders, daysInMonth: m.daysInMonth, daysClosed: m.daysClosed, weights: plan?.dayWeights ?? null });
+  // Aktual belum diketahui: semua turunannya ikut kosong, bukan dihitung dari nol.
+  const known = state !== "unavailable";
+  const maybe = (n: number | null): string | null => (known && n !== null ? money(n) : null);
   return {
     month: m.id,
     basis,
     goal: money(goal),
-    actual: money(c.actual),
-    pct: c.pct ?? 0,
-    remaining: money(c.remaining),
+    actual: maybe(c.actual),
+    actual_state: state,
+    pct: known ? (c.pct ?? 0) : null,
+    remaining: maybe(c.remaining),
     days_left: c.daysLeft,
-    daily_need: c.dailyNeed === null ? null : money(c.dailyNeed),
+    daily_need: maybe(c.dailyNeed),
     can_edit: ctxCan(ctx, "targets.write"),
     revision: plan?.version ?? 0,
     days_in_month: m.daysInMonth,
     days_closed: m.daysClosed,
     orders,
     expected_to_date: money(c.expectedToDate),
-    gap: money(c.gap),
-    status: c.status,
-    projection: c.projection === null ? null : money(c.projection),
-    avg_order: c.avgOrder === null ? null : money(c.avgOrder),
-    orders_per_day_needed: c.ordersPerDayNeeded,
+    gap: maybe(c.gap),
+    status: known ? c.status : null,
+    projection: maybe(c.projection),
+    avg_order: maybe(c.avgOrder),
+    orders_per_day_needed: known ? c.ordersPerDayNeeded : null,
     configured: plan !== null,
     spend_limit: plan?.spendLimit == null ? null : money(plan.spendLimit),
     test_limit: plan?.testLimit == null ? null : money(plan.testLimit),
@@ -104,7 +118,7 @@ const updateSchema = z.object({
   revision: z.number().int().min(0),
   spend_limit: rupiahField("spend_limit", 0).nullable().optional(),
   test_limit: rupiahField("test_limit", 0).nullable().optional(),
-  basis: z.enum(["paid_revenue", "net_sales"]).optional(),
+  basis: z.enum(["paid_revenue", "net_sales", "gross_profit"]).optional(),
   day_weights: z.array(z.number().int().min(0).max(10_000)).max(31).nullable().optional(),
 });
 

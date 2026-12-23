@@ -96,7 +96,9 @@ describe("GET /finance: angka kontrol 1–15 Des 2026", () => {
     const f = await fin();
     const o = await body<OverviewResponse>(await getOverview(get("/overview")));
     expect(o.metrics.operating_profit.value).toBe(line(f, "operating_profit").amount);
-    expect(o.metrics.gross_profit.value).toBe(line(f, "gross_profit").amount);
+    // Keputusan MZ 23 Des 2026: Ringkasan memakai gross profit = omzet − belanja, sama dengan blok `gross` di /finance
+    // (bukan baris "Laba kotor" laporan).
+    expect(o.metrics.gross_profit.value).toBe(f.gross.profit);
   });
 });
 

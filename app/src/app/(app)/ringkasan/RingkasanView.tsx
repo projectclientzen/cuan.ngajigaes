@@ -22,9 +22,10 @@ import {
   type Column,
 } from "@/components/ui";
 import { classifyDays, wibDay, type PointInfo, type StatusInput } from "@/domain/data-status";
-import { fmtTime, num, parseMoney, rp } from "@/domain/format";
+import { roas } from "@/domain/finance";
+import { fmtTime, mult, num, parseMoney, rp } from "@/domain/format";
 import type { Permission } from "@/domain/permissions";
-import type { OverviewMetricKey, OverviewResponse, Priority, TopProduct } from "@/types/api";
+import type { OverviewMetricKey, OverviewPoint, OverviewResponse, Priority, TopProduct } from "@/types/api";
 import { useApi } from "@/features/api";
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
@@ -39,11 +40,17 @@ const METRICS = [
   { value: "paid_revenue", label: "Omzet lunas", noun: "omzet lunas", format: "money" as const },
   { value: "paid_orders", label: "Order lunas", noun: "order lunas", format: "count" as const },
   { value: "ad_spend", label: "Belanja iklan", noun: "belanja iklan", format: "money" as const },
-  { value: "operating_profit", label: "Laba operasional", noun: "laba operasional", format: "money" as const },
+  { value: "gross_profit", label: "Gross profit", noun: "gross profit", format: "money" as const },
+  { value: "roas", label: "ROAS", noun: "ROAS", format: "ratio" as const },
 ];
 
 /** Metrik yang memuat belanja iklan: ikut parsial bila sinkron Meta tertunda. */
-const META_METRICS = new Set<OverviewMetricKey>(["ad_spend", "operating_profit"]);
+const META_METRICS = new Set<OverviewMetricKey>(["ad_spend", "gross_profit", "roas"]);
+
+const pointValue = (r: OverviewPoint, k: OverviewMetricKey): number | null => {
+  if (k === "roas") return r.ad_spend === null ? null : roas(Number(r.paid_revenue), Number(r.ad_spend));
+  return r[k] === null ? null : Number(r[k]);
+};
 
 function statusInput(data: OverviewResponse, key: OverviewMetricKey): StatusInput {
   return { today: wibDay(data.as_of), usesMeta: META_METRICS.has(key), metaState: data.sources.meta?.status, metaLastSuccessAt: data.sources.meta?.last_success_at ?? null };
@@ -103,7 +110,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
   const sp = useSearchParams();
   const [goalOpen, setGoalOpen] = useState(false);
   // Metrik tanpa izin tidak ditawarkan (API mengirim null untuknya).
-  const metrics = METRICS.filter((m) => (m.value === "ad_spend" ? roleCan("ads.read") : m.value === "operating_profit" ? roleCan("finance.read") : true));
+  const metrics = METRICS.filter((m) => (m.value === "ad_spend" || m.value === "roas" ? roleCan("ads.read") : m.value === "gross_profit" ? roleCan("finance.read") : true));
   const metricKey = metrics.find((m) => m.value === sp.get("metric"))?.value ?? "paid_revenue";
   const metric = metrics.find((m) => m.value === metricKey) ?? (METRICS[0] as (typeof METRICS)[number]);
 
@@ -112,7 +119,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
     const k = metricKey as OverviewMetricKey;
     const infos = classifyDays(data.series.map((r) => r.date), statusInput(data, k));
     return buildTrendPoints(
-      data.series.map((r) => ({ date: r.date, value: r[k] === null ? null : Number(r[k]) })),
+      data.series.map((r) => ({ date: r.date, value: pointValue(r, k) })),
       from,
       to,
       (d) => infos.get(d),
@@ -138,7 +145,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
   }
 
   const inRange = data.series.filter((s) => s.date >= from && s.date <= to);
-  const spark = (k: OverviewMetricKey) => inRange.map((s) => (s[k] === null ? null : Number(s[k])));
+  const spark = (k: OverviewMetricKey) => inRange.map((s) => pointValue(s, k));
   const sparkInfo = (k: OverviewMetricKey): (PointInfo | undefined)[] => {
     const infos = classifyDays(inRange.map((s) => s.date), statusInput(data, k));
     return inRange.map((s) => infos.get(s.date));
@@ -148,7 +155,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
     label: string,
     hue: string,
     icon: ReactNode,
-    opts: { money: boolean; href: string; cost?: boolean; hidden?: boolean },
+    opts: { money: boolean; href: string; cost?: boolean; hidden?: boolean; sub?: string },
   ) => {
     const m = data.metrics[key];
     const cur = m.value === null || opts.hidden ? null : Number(m.value);
@@ -160,6 +167,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
         icon={icon}
         hue={hue}
         value={cur === null ? null : opts.money ? rp(cur) : num(cur)}
+        sub={opts.sub}
         state={opts.hidden ? "unavailable" : m.state}
         reason={opts.hidden || m.reason === "FORBIDDEN_FIELD" ? "Dibatasi peran" : undefined}
         delta={changePct(cur, prevRaw === null ? null : Number(prevRaw))}
@@ -172,6 +180,8 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
   };
 
   const t = data.target;
+  const r = data.metrics.roas.value;
+  const roasText = roleCan("ads.read") ? `ROAS ${r === null ? "–" : mult(Number(r))}` : undefined;
   const pendingTask = data.priorities.find((p) => p.kind === "open_tasks");
   const columns: Column<TopProduct>[] = [
     {
@@ -196,8 +206,8 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
       <div className={styles.kpis}>
         {kpi("paid_revenue", "Omzet lunas", "#09866c", <Wallet size={17} aria-hidden="true" />, { money: true, href: `/data${qs({ status: "paid", from, to })}` })}
         {kpi("paid_orders", "Order lunas", "#447ccc", <ShoppingBag size={17} aria-hidden="true" />, { money: false, href: `/data${qs({ status: "paid", from, to })}` })}
-        {kpi("ad_spend", "Belanja iklan", "#ce8323", <Megaphone size={17} aria-hidden="true" />, { money: true, cost: true, href: `/iklan${qs({ from, to })}`, hidden: !roleCan("ads.read") })}
-        {kpi("operating_profit", "Laba operasional", "#8062be", <TrendingUp size={17} aria-hidden="true" />, { money: true, href: "/keuangan" })}
+        {kpi("ad_spend", "Belanja iklan", "#ce8323", <Megaphone size={17} aria-hidden="true" />, { money: true, cost: true, href: `/iklan${qs({ from, to })}`, hidden: !roleCan("ads.read"), sub: roasText })}
+        {kpi("gross_profit", "Gross profit", "#8062be", <TrendingUp size={17} aria-hidden="true" />, { money: true, href: "/keuangan", hidden: !roleCan("finance.read") })}
       </div>
 
       <div className={styles.layout}>
@@ -225,7 +235,9 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
             <GoalCard
               monthLabel="Desember"
               goal={Number(t.goal)}
-              actual={Number(t.actual)}
+              actual={t.actual === null ? null : Number(t.actual)}
+              basisLabel={t.basis === "gross_profit" ? "gross profit" : undefined}
+              provisional={t.actual_state !== "complete"}
               pct={t.pct}
               dailyNeed={t.daily_need === null ? null : Number(t.daily_need)}
               canEdit={t.can_edit}

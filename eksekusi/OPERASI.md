@@ -310,3 +310,39 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 - Katalog kosong, respons tak dikenal atau galat jaringan: tidak ada yang diubah; `sync_runs` mencatat `failed`.
 
 **Dengan impor keputusan (B3.1):** impor mencocokkan lewat ID varian, lalu mengganti SKU `SCV-…` dengan SKU dari YAML, mengaktifkan produk dan memasukkan HPP. Untuk produk hasil Scalev, nama dan harga YAML diabaikan (dicatat di keluaran impor). Urutan sinkron dulu atau impor dulu sama-sama aman.
+
+## 14. Definisi metrik: gross profit, ROAS, fee (keputusan MZ 23 Des 2026)
+
+| Metrik | Rumus | Catatan |
+|---|---|---|
+| Omzet lunas | jumlah `goods_net` order menurut tanggal bayar pertama (WIB) | apa adanya; refund tidak mengurangi |
+| Belanja iklan | belanja Meta aktual, termasuk iklan tanpa order | dari sinkron Meta |
+| Gross profit | omzet lunas − belanja iklan | refund, HPP, fee, gaji dan beban lain tidak ikut |
+| ROAS | omzet lunas ÷ belanja iklan | belanja nol atau belum diketahui tampil "–" |
+| Gross profit setelah fee | gross profit − (`payment_fee` + `scalev_fee` + biaya transaksi/payment gateway yang dicatat) | hanya di Keuangan dan ekspornya |
+
+"Laba kotor" (penjualan bersih − HPP) dan "Laba operasional" tetap ada di Keuangan dan artinya tidak berubah. Fee masuk biaya variabel, jadi laba operasional ikut berkurang.
+
+**Status data.** Sinkron Meta tertunda: gross profit dan ROAS memakai nilai terakhir dan berlabel Sementara. Meta belum pernah tersinkron: kosong ("Belum tersedia"), bukan Rp0. Sebagian hari tanpa data belanja: gross profit hari itu lebih besar dari sebenarnya dan berlabel Sementara.
+
+**Fee Scalev.** Dibaca dari `payment_fee` dan `scalev_fee` pada payload webhook atau detail order, dibulatkan ke rupiah. Kosong berarti tertunda, bukan nol; rekonsiliasi mengambil ulang order lunas yang feenya masih kosong pada jendela waktunya. Order lama di luar jendela perlu backfill. Jangan catat fee yang sama lagi di tab Biaya (terhitung dua kali). Refund tidak mengembalikan fee. `net_payment_revenue` belum dipakai.
+
+**Target.** Dasar "Gross profit" dipilih di halaman Target (atau `B1.3: gross_profit` pada berkas keputusan). Realisasinya hanya terlihat peran dengan `finance.read`.
+
+### Pengukuran 3 lapis (tanpa UTM)
+
+| Lapis | Layar | Angka | Sifat |
+|---|---|---|---|
+| 1. Uang nyata | Ringkasan | omzet lunas, belanja Meta, ROAS total (omzet ÷ belanja), gross profit | order lunas Scalev |
+| 2. Menurut Meta | Performa iklan | nilai pembelian, pembelian, ROAS Meta (nilai ÷ belanja), CPA Meta (belanja ÷ pembelian), estimasi profit Meta (nilai − belanja) | klaim atribusi Meta, bukan uang masuk |
+| 3. Di luar iklan | Di luar iklan | per hari WIB: omzet lunas − nilai pembelian menurut Meta | sisa omzet organik dan lainnya |
+
+Cara membaca lapis 3:
+- Sisa negatif berarti Meta mengklaim lebih dari uang masuk. Angkanya tidak dipotong ke nol.
+- Hari dengan data Meta tertunda tampil "Tertunda" tanpa angka. Total hanya menjumlah hari lengkap dan menyebut jumlah harinya.
+- Sisa bukan angka organik murni. Di dalamnya ada WhatsApp, penjualan berulang, iklan platform lain dan pembelian yang tidak terlacak Meta.
+- Meta bisa mencatat pembelian pada tanggal iklan dilihat atau diklik, bukan tanggal bayar (perlu verifikasi pada setelan akun). Baca total periode, bukan satu hari.
+
+**Periksa pixel Scalev (tugas pemilik).** Event `Purchase` pixel Scalev bisa terkirim saat checkout, sebelum order lunas. Kalau begitu, nilai pembelian menurut Meta lebih tinggi dari uang masuk, ROAS Meta tampak lebih bagus dan sisa lapis 3 mengecil atau negatif. Buka setelan pixel di Scalev dan pastikan kapan `Purchase` dikirim.
+
+**Status data lapis 2 dan 3.** Kolom `ad_insights.purchases` dan `purchase_value` kosong berarti belum diambil, bukan nol. Klien Meta live belum meminta nilai pembelian (`action_values`), menunggu validasi pada akun asli. Sampai itu selesai, produksi menampilkan "Belum tersedia". Demo dan seed memakai angka sintetis (`app/src/demo/meta-purchase.ts`). Impor CSV cadangan tidak membawa nilai pembelian.

@@ -25,7 +25,8 @@ test.describe("Simulasi Meta terlambat", () => {
     await page.goto("/ringkasan");
     await expect(page.getByText("Biaya Meta terakhir 21.30 WIB. Laba sementara, saran iklan ditahan.")).toBeVisible();
     await expect(page.getByRole("link", { name: /Belanja iklan/ }).getByText("Sementara")).toBeVisible();
-    await expect(page.getByRole("link", { name: /Laba operasional/ }).getByText("Sementara")).toBeVisible();
+    // KPI ke-4 sekarang gross profit (keputusan MZ 23 Des 2026); tetap bergantung pada belanja Meta.
+    await expect(page.getByRole("link", { name: /Gross profit/ }).getByText("Sementara")).toBeVisible();
     await expect(page.getByRole("link", { name: /Omzet lunas/ })).toContainText("Rp52.007.000");
     await expect(page.getByRole("link", { name: /Omzet lunas/ }).getByText("Sementara")).toHaveCount(0);
 
@@ -40,7 +41,7 @@ test.describe("Simulasi Meta terlambat", () => {
     await expect(page.getByText("Biaya Meta terakhir 21.30 WIB")).toHaveCount(0);
     // Meta pulih: kartu KPI tidak lagi berlabel Sementara dan tidak ada catatan grafik "Parsial".
     // Hari berjalan (15 Des menurut jam demo yang dibekukan) tetap Sementara di grafik sesuai F16, bukan karena Meta.
-    for (const kpi of [/Belanja iklan/, /Laba operasional/, /Omzet lunas/]) {
+    for (const kpi of [/Belanja iklan/, /Gross profit/, /Omzet lunas/]) {
       await expect(page.getByRole("link", { name: kpi }).getByText("Sementara")).toHaveCount(0);
     }
     const note = page.getByTestId("chart-status-note");

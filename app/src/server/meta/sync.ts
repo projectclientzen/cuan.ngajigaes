@@ -195,6 +195,8 @@ function validateRow(r: MetaDailyRow, account: AccountRow, since: IsoDay, until:
   if (r.date < since || r.date > until) return "tanggal di luar rentang jendela";
   if (!DEC_RE.test(r.spend)) return "nominal belanja tidak valid";
   if (r.currency !== account.currency) return "mata uang baris berbeda dari akun";
+  if (r.purchaseValue != null && !DEC_RE.test(r.purchaseValue)) return "nilai pembelian tidak valid";
+  if (r.purchases != null && (!Number.isSafeInteger(r.purchases) || r.purchases < 0)) return "jumlah pembelian tidak valid";
   for (const v of [r.impressions, r.linkClicks]) if (v !== null && (!Number.isSafeInteger(v) || v < 0)) return "impresi/klik tidak valid";
   return null;
 }
@@ -253,13 +255,14 @@ export async function runDailySync(pool: Pool, deps: SyncDeps, opts: { accountId
       }
       if (batch.length > 0) {
         await pool.query(
-          `insert into ad_insight_staging (window_id, page_no, campaign_ext, campaign_name, adset_ext, adset_name, ad_ext, ad_name, report_date, spend, impressions, link_clicks, currency)
-           select $1, $2, * from unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::date[], $10::numeric[], $11::bigint[], $12::bigint[], $13::text[])`,
+          `insert into ad_insight_staging (window_id, page_no, campaign_ext, campaign_name, adset_ext, adset_name, ad_ext, ad_name, report_date, spend, impressions, link_clicks, currency, purchases, purchase_value)
+           select $1, $2, * from unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::date[], $10::numeric[], $11::bigint[], $12::bigint[], $13::text[], $14::bigint[], $15::numeric[])`,
           [
             ctx.windowId, pages,
             batch.map((r) => r.campaignExt), batch.map((r) => r.campaignName), batch.map((r) => r.adsetExt), batch.map((r) => r.adsetName),
             batch.map((r) => r.adExt), batch.map((r) => r.adName), batch.map((r) => r.date), batch.map((r) => r.spend),
             batch.map((r) => r.impressions), batch.map((r) => r.linkClicks), batch.map((r) => r.currency),
+            batch.map((r) => r.purchases ?? null), batch.map((r) => r.purchaseValue ?? null),
           ],
         );
         total += batch.length;
@@ -352,27 +355,30 @@ async function publishDaily(pool: Pool, ctx: WindowCtx, deps: SyncDeps, pages: n
     await tx.query(
       `insert into audit_log (store_id, entity, entity_id, action, before_redacted, after_redacted, reason)
        select $3::uuid, 'ad_insight', a.ad_ext || ':' || s.report_date::text, 'ad_insight.corrected',
-              jsonb_build_object('spend', i.spend::text, 'impressions', i.impressions, 'link_clicks', i.link_clicks, 'source_kind', i.source_kind),
-              jsonb_build_object('spend', s.spend::text, 'impressions', s.impressions, 'link_clicks', s.link_clicks, 'source_kind', 'meta_api'),
+              jsonb_build_object('spend', i.spend::text, 'impressions', i.impressions, 'link_clicks', i.link_clicks, 'purchases', i.purchases, 'purchase_value', i.purchase_value::text, 'source_kind', i.source_kind),
+              jsonb_build_object('spend', s.spend::text, 'impressions', s.impressions, 'link_clicks', s.link_clicks, 'purchases', coalesce(s.purchases, i.purchases), 'purchase_value', coalesce(s.purchase_value, i.purchase_value)::text, 'source_kind', 'meta_api'),
               'Koreksi dari sumber Meta (' || $4::text || ')'
          from ad_insight_staging s
          join ads a on a.account_id = $2 and a.ad_ext = s.ad_ext
          join ad_insights i on i.ad_id = a.id and i.report_date = s.report_date
         where s.window_id = $1 and i.observed_at <= $5
           and (i.spend is distinct from s.spend or i.impressions is distinct from s.impressions
-               or i.link_clicks is distinct from s.link_clicks or i.source_kind <> 'meta_api')`,
+               or i.link_clicks is distinct from s.link_clicks or i.source_kind <> 'meta_api'
+               or (s.purchases is not null and i.purchases is distinct from s.purchases)
+               or (s.purchase_value is not null and i.purchase_value is distinct from s.purchase_value))`,
       [ctx.windowId, acc, auditStore, ctx.kind, ctx.fetchStartedAt],
     );
 
     const up = await maybeOne<{ inserted: string; updated: string }>(
       tx,
       `with up as (
-         insert into ad_insights (account_id, ad_id, report_date, spend, currency, impressions, link_clicks, source_kind, source_run_id, window_id, observed_at)
-         select $2::uuid, a.id, s.report_date, s.spend, s.currency, s.impressions, s.link_clicks, 'meta_api', $3::uuid, $1::uuid, $4::timestamptz
+         insert into ad_insights (account_id, ad_id, report_date, spend, currency, impressions, link_clicks, purchases, purchase_value, source_kind, source_run_id, window_id, observed_at)
+         select $2::uuid, a.id, s.report_date, s.spend, s.currency, s.impressions, s.link_clicks, s.purchases, s.purchase_value, 'meta_api', $3::uuid, $1::uuid, $4::timestamptz
            from ad_insight_staging s join ads a on a.account_id = $2 and a.ad_ext = s.ad_ext
           where s.window_id = $1
          on conflict (ad_id, report_date) do update set
            spend = excluded.spend, currency = excluded.currency, impressions = excluded.impressions, link_clicks = excluded.link_clicks,
+           purchases = coalesce(excluded.purchases, ad_insights.purchases), purchase_value = coalesce(excluded.purchase_value, ad_insights.purchase_value),
            source_kind = 'meta_api', source_run_id = excluded.source_run_id, window_id = excluded.window_id, observed_at = excluded.observed_at
            where ad_insights.observed_at <= excluded.observed_at
          returning (xmax = 0) as inserted)

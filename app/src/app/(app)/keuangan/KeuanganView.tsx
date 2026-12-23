@@ -21,7 +21,7 @@ import {
   changePct,
   type Column,
 } from "@/components/ui";
-import { fmtDate, fmtDateTime, num, pct, rp } from "@/domain/format";
+import { fmtDate, fmtDateTime, mult, num, pct, rp } from "@/domain/format";
 import type { FinanceCostRow, FinanceCostsResponse, FinanceExpense, FinanceExpensesResponse, FinanceFundsResponse, FinanceKpi, FinancePayout, FinanceResponse } from "@/types/api";
 import { ApiRequestError, apiFetch, useApi } from "@/features/api";
 import { ExportButton } from "@/features/ExportButton";
@@ -148,6 +148,34 @@ function Kpis({ data, from, to }: { data: FinanceResponse; from: string; to: str
 }
 
 // ---------------------------------------------------------------------------------------------
+// Gross profit (omzet lunas − belanja Meta) dan "setelah fee"
+// ---------------------------------------------------------------------------------------------
+function GrossPanel({ data, from, to }: { data: FinanceResponse; from: string; to: string }) {
+  const g = data.gross;
+  const money = (v: string | null, minus = false) => (v === null ? "Belum tersedia" : moneyText(v, { minus }));
+  const omzet = data.statement.lines.find((l) => l.key === "paid_revenue")?.amount ?? null;
+  return (
+    <Panel pad title="Gross profit" action={g.state === "stale" || g.state === "partial" ? <StatusBadge tone="amber">Sementara</StatusBadge> : undefined}>
+      <Row label="Omzet lunas" value={money(omzet)} href={`/data${qs({ status: "paid", from, to })}`} />
+      <Row label="Belanja iklan Meta" value={money(g.spend, true)} href={`/iklan${qs({ from, to })}`} />
+      <Row label="Gross profit" value={money(g.profit)} variant="subtotal" />
+      <Row label="ROAS" sub="Omzet lunas ÷ belanja Meta" value={g.roas === null ? "–" : mult(g.roas)} />
+      <Row
+        label="Fee pembayaran dan Scalev"
+        sub={g.fee_pending_orders > 0 ? `${num(g.fee_pending_orders)} order menunggu data fee` : undefined}
+        value={g.fee === null ? "Tertunda" : money(g.fee, true)}
+      />
+      <Row
+        label="Gross profit setelah fee"
+        sub={g.fee_state === "complete" || g.profit_after_fee === null ? undefined : "Sementara, fee belum lengkap"}
+        value={money(g.profit_after_fee)}
+        variant="subtotal"
+      />
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Laba rugi
 // ---------------------------------------------------------------------------------------------
 function LabaRugi({ data, from, to, onTab }: { data: FinanceResponse; from: string; to: string; onTab: (t: string) => void }) {
@@ -220,6 +248,7 @@ function LabaRugi({ data, from, to, onTab }: { data: FinanceResponse; from: stri
       </Panel>
 
       <div className={styles.col}>
+        <GrossPanel data={data} from={from} to={to} />
         <Panel pad title={`Anggaran ${monthName(b.month)}`} action={b.state === "stale" ? <StatusBadge tone="amber">Sementara</StatusBadge> : undefined}>
           <Row
             label="Pagu iklan"

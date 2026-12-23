@@ -1,3 +1,5 @@
 .tiles{margin-bottom:var(--gap)}
 .panel{margin-bottom:var(--gap)}
 .levelTabs{margin-bottom:var(--gap)}
+/* Label sumbu X digambar di bawah area plot; tanpa catatan status perlu ruang sendiri. */
+.chartRoom{padding-bottom:32px}

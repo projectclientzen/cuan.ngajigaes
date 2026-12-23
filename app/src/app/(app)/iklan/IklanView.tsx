@@ -43,6 +43,18 @@ const extraColumns: Column<AdInsightRow>[] = [
   { key: "freq", header: "Frek.", width: ".55fr", hideBelow: 900, cell: (r) => (r.frequency === null ? "—" : r.frequency.toLocaleString("id-ID", { maximumFractionDigits: 1 })) },
 ];
 
+// Lapis 2: angka klaim Meta (atribusi), terpisah dari order dan omzet yang benar-benar masuk di Scalev.
+const rpOrDash = (v: string | null) => (v === null ? "—" : rp(Number(v)));
+const metaColumns: Column<AdInsightRow>[] = [
+  columns[0]!,
+  { key: "spend", header: "Belanja", width: "1fr", hideBelow: 767, cell: (r) => rp(Number(r.spend)) },
+  { key: "purchases", header: "Pembelian", width: ".6fr", hideBelow: 900, cell: (r) => (r.meta.purchases === null ? "—" : num(r.meta.purchases)) },
+  { key: "value", header: "Nilai pembelian", width: "1fr", hideBelow: 767, cell: (r) => rpOrDash(r.meta.purchase_value) },
+  { key: "mroas", header: "ROAS Meta", width: ".7fr", widths: { 767: "24%" }, cell: (r) => <b>{r.meta.roas === null ? "—" : mult(r.meta.roas)}</b> },
+  { key: "mcpa", header: "CPA Meta", width: ".8fr", hideBelow: 900, cell: (r) => rpOrDash(r.meta.cpa) },
+  { key: "profit", header: "Est. profit Meta", width: "1fr", widths: { 767: "34%" }, cell: (r) => rpOrDash(r.meta.profit) },
+];
+
 const LEVELS: { value: AdLevel; label: string }[] = [
   { value: "account", label: "Akun" },
   { value: "campaign", label: "Kampanye" },
@@ -161,6 +173,19 @@ export function IklanView() {
               getKey={(r) => r.id}
               getHref={level === "ad" ? (r) => `/iklan/${r.id}${custom ? qs({ from, to }) : ""}` : undefined}
             />
+          </Panel>
+          <Tiles
+            label="Menurut Meta (atribusi)"
+            className={styles.tiles}
+            items={[
+              { label: "Nilai pembelian Meta", value: data.summary.meta.purchase_value === null ? null : rp(Number(data.summary.meta.purchase_value)), note: "Menurut Meta (atribusi), bukan uang masuk" },
+              { label: "ROAS Meta", value: data.summary.meta.roas === null ? null : mult(data.summary.meta.roas), note: "Nilai pembelian Meta ÷ belanja" },
+              { label: "CPA Meta", value: data.summary.meta.cpa === null ? null : rp(Number(data.summary.meta.cpa)), note: "Belanja ÷ pembelian menurut Meta" },
+              { label: "Estimasi profit Meta", value: data.summary.meta.profit === null ? null : rp(Number(data.summary.meta.profit)), note: "Nilai pembelian Meta − belanja" },
+            ]}
+          />
+          <Panel title="Rincian menurut Meta (atribusi)" className={styles.panel}>
+            <DataTable caption="Performa menurut Meta (atribusi)" tall columns={metaColumns} rows={data.rows} getKey={(r) => r.id} />
           </Panel>
           {att ? (
             <Panel title="Cakupan atribusi" className={styles.panel} aria-label="Cakupan atribusi">

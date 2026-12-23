@@ -56,7 +56,8 @@ describe("GET /overview", () => {
     expect(o.metrics.paid_revenue.value).toBe("52007000");
     expect(o.metrics.paid_orders.value).toBe(523);
     expect(o.metrics.ad_spend).toEqual({ value: "12729000", state: "complete" });
-    expect(o.metrics.gross_profit.value).toBe("45731000");
+    // Keputusan MZ 23 Des 2026: gross profit = omzet lunas − belanja Meta (52.007.000 − 12.729.000).
+    expect(o.metrics.gross_profit.value).toBe("39278000");
     expect(o.metrics.operating_profit.value).toBe("28176825");
     expect(o.previous.paid_revenue).toBe("41688000");
     expect(o.series).toHaveLength(30);
@@ -264,7 +265,9 @@ describe("GET /orders/{id}", () => {
 describe("GET /ads/insights", () => {
   it("ringkasan dan baris sesuai angka kontrol", async () => {
     const a = await body<AdsInsightsResponse>(await getAds(get("/ads/insights")));
-    expect(a.summary).toEqual({ spend: "12729000", paid_orders_attributed: 438, attributed_revenue: expect.any(String), roas: expect.any(Number), cpa: "29062", spend_without_orders: "365000" });
+    expect(a.summary).toEqual({ spend: "12729000", paid_orders_attributed: 438, attributed_revenue: expect.any(String), roas: expect.any(Number), cpa: "29062", spend_without_orders: "365000", meta: expect.any(Object) });
+    // Keputusan MZ 23 Des 2026 (lapis 2): klaim Meta (fixture sintetis) terpisah dari order dan omzet internal.
+    expect(a.summary.meta).toMatchObject({ purchases: 333, purchase_value: "45855000", profit: "33126000" });
     expect(a.summary.roas).toBeCloseTo(3.43, 2);
     expect(a.unattributed_orders).toBe(85);
     expect(a.rows.map((r) => r.evaluation)).toEqual(["ok", "watch", "ok", "fatigue", "watch", "insufficient"]);

@@ -1,5 +1,5 @@
-import type { AdEvaluation } from "@/types/api";
-import { clampToData, type DayRange, type InsightFact, type OrderFact } from "./metrics";
+import type { AdEvaluation, MetaClaim } from "@/types/api";
+import { clampToData, money, type DayRange, type InsightFact, type OrderFact } from "./metrics";
 import { paidDays } from "./order-index";
 
 export interface AdFact {
@@ -32,6 +32,9 @@ export interface AdPeriodStats {
   clicks: number;
   paid: number;
   revenue: number;
+  /** Klaim Meta; null bila ada hari beriklan yang belum punya nilainya. */
+  metaPurchases: number | null;
+  metaValue: number | null;
   ctr: number | null;
   cpc: number | null;
   cpm: number | null;
@@ -39,6 +42,19 @@ export interface AdPeriodStats {
   cpa: number | null;
   /** null bila belanja 0. */
   roas: number | null;
+}
+
+/** Jumlah yang menjadi null begitu satu bagiannya tidak diketahui. */
+export const addKnown = (acc: number | null, v: number | null | undefined): number | null => (acc === null || v === null || v === undefined ? null : acc + v);
+
+export function metaClaim(spend: number, purchases: number | null, value: number | null): MetaClaim {
+  return {
+    purchases,
+    purchase_value: value === null ? null : money(value),
+    roas: value === null || spend <= 0 ? null : value / spend,
+    cpa: purchases === null || purchases <= 0 ? null : money(spend / purchases),
+    profit: value === null ? null : money(value - spend),
+  };
 }
 
 /** Statistik satu iklan; order dicocokkan dengan `ad === id` (0 valid, bukan truthiness). */
@@ -54,12 +70,16 @@ export function adPeriodStats(
   let clicks = 0;
   let paid = 0;
   let revenue = 0;
+  let metaPurchases: number | null = 0;
+  let metaValue: number | null = 0;
   if (c) {
     for (const i of insights) {
       if (i.ad === adId && i.day >= c.from && i.day <= c.to) {
         spend += i.spend;
         impressions += i.impressions;
         clicks += i.linkClicks;
+        metaPurchases = addKnown(metaPurchases, i.purchases);
+        metaValue = addKnown(metaValue, i.purchaseValue);
       }
     }
     for (const d of paidDays(orders, c.from, c.to)) {
@@ -76,6 +96,8 @@ export function adPeriodStats(
     clicks,
     paid,
     revenue,
+    metaPurchases,
+    metaValue,
     ctr: impressions > 0 ? (clicks / impressions) * 100 : null,
     cpc: clicks > 0 ? spend / clicks : null,
     cpm: impressions > 0 ? (1000 * spend) / impressions : null,

@@ -18,6 +18,8 @@ export interface MetricCardProps {
   /** Nilai sudah diformat ("Rp52.007.000"). null = belum tersedia. */
   value: string | null;
   state?: DataState;
+  /** Angka pendamping di bawah nilai, mis. "ROAS 4,09×". */
+  sub?: string;
   /** Persen perubahan vs periode sebelumnya. null = belum bisa dibandingkan. */
   delta?: number | null;
   /** "cost": kenaikan ditampilkan kuning (belanja). */
@@ -39,6 +41,7 @@ export function MetricCard({
   icon,
   hue,
   value,
+  sub,
   state = "complete",
   delta,
   kind = "benefit",
@@ -66,6 +69,7 @@ export function MetricCard({
         {interactive ? <ArrowUpRight size={15} className={styles.arrow} aria-hidden="true" /> : null}
       </span>
       <span className={styles.value}>{unavailable ? "Belum tersedia" : value}</span>
+      {sub ? <span className={styles.sub}>{sub}</span> : null}
       <span className={styles.foot}>
         <Foot state={state} unavailable={unavailable} delta={delta} kind={kind} reason={reason} />
         {!unavailable ? <Sparkline values={spark ?? []} status={sparkStatus} color={hue} /> : null}
