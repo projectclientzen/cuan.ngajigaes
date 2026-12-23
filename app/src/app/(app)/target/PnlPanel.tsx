@@ -44,7 +44,7 @@ export function PnlPanel({ pnl, target }: { pnl: TargetPnl; target: TargetDetail
     <div id="pnl" className={styles.pnl}>
       <Panel title="PnL harian">
         {pnl.show_finance && goal > 0 && target.basis !== "gross_profit" ? (
-          <Notice>
+          <Notice className={styles.note}>
             Target bulan ini berdasar {target.basis === "net_sales" ? "penjualan bersih" : "omzet lunas"}. Akumulasi di tabel adalah gross profit, dibandingkan dengan angka target yang sama.
           </Notice>
         ) : null}

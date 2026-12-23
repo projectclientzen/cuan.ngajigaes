@@ -28,7 +28,8 @@ export async function buildTargetPnl(ctx: AuthContext, env: Envelope, ds: Datase
   let total: number | null = 0;
   const days = withAdSpend(raw, ds, adSpendStateOf(ds, st)).map((d) => {
     const revenue = scalevPending(d.date) ? null : d.paidRevenue;
-    const spend = classifyDay(d.date, delay).status === "partial" ? null : d.adSpend;
+    // Hari berjalan yang sudah tersinkron tampil (berlabel "berjalan"); hari tanpa laporan ada di missingDays.
+    const spend = classifyDay(d.date, { ...delay, todayPartial: false }).status === "partial" ? null : d.adSpend;
     const gross = revenue === null ? null : grossProfit(revenue, spend);
     total = total === null || gross === null ? null : total + gross;
     const rupiah = (show: boolean, v: number | null) => (show && v !== null ? money(v) : null);
