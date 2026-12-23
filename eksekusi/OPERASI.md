@@ -304,3 +304,23 @@ Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk interna
 - Katalog kosong, respons tak dikenal atau galat jaringan: tidak ada yang diubah; `sync_runs` mencatat `failed`.
 
 **Dengan impor keputusan (B3.1):** impor mencocokkan lewat ID varian, lalu mengganti SKU `SCV-…` dengan SKU dari YAML, mengaktifkan produk dan memasukkan HPP. Untuk produk hasil Scalev, nama dan harga YAML diabaikan (dicatat di keluaran impor). Urutan sinkron dulu atau impor dulu sama-sama aman.
+
+## 14. Definisi metrik: gross profit, ROAS, fee (keputusan MZ 23 Des 2026)
+
+| Metrik | Rumus | Catatan |
+|---|---|---|
+| Omzet lunas | jumlah `goods_net` order menurut tanggal bayar pertama (WIB) | apa adanya; refund tidak mengurangi |
+| Belanja iklan | belanja Meta aktual, termasuk iklan tanpa order | dari sinkron Meta |
+| Gross profit | omzet lunas − belanja iklan | refund, HPP, fee, gaji dan beban lain tidak ikut |
+| ROAS | omzet lunas ÷ belanja iklan | belanja nol atau belum diketahui tampil "–" |
+| Gross profit setelah fee | gross profit − (`payment_fee` + `scalev_fee` + biaya transaksi/payment gateway yang dicatat) | hanya di Keuangan dan ekspornya |
+
+"Laba kotor" (penjualan bersih − HPP) dan "Laba operasional" tetap ada di Keuangan dan artinya tidak berubah. Fee masuk biaya variabel, jadi laba operasional ikut berkurang.
+
+**Status data.** Sinkron Meta tertunda: gross profit dan ROAS memakai nilai terakhir dan berlabel Sementara. Meta belum pernah tersinkron: kosong ("Belum tersedia"), bukan Rp0. Sebagian hari tanpa data belanja: gross profit hari itu lebih besar dari sebenarnya dan berlabel Sementara.
+
+**Fee Scalev.** Dibaca dari `payment_fee` dan `scalev_fee` pada payload webhook atau detail order, dibulatkan ke rupiah. Kosong berarti tertunda, bukan nol; rekonsiliasi mengambil ulang order lunas yang feenya masih kosong pada jendela waktunya. Order lama di luar jendela perlu backfill. Jangan catat fee yang sama lagi di tab Biaya (terhitung dua kali). Refund tidak mengembalikan fee. `net_payment_revenue` belum dipakai.
+
+**Target.** Dasar "Gross profit" dipilih di halaman Target (atau `B1.3: gross_profit` pada berkas keputusan). Realisasinya hanya terlihat peran dengan `finance.read`.
+
+**Belum ada:** ROAS Meta (atribusi). Sinkron insight tidak menyimpan purchase value.
