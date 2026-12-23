@@ -3,6 +3,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
+import { migrationStatus } from "../db/migration-status";
 
 /** Klien atau pool: hanya `query` yang dipakai (Fase A2: pemeriksa yang sama dipakai CLI dan worker). */
 export type QueryClient = Pick<Client, "query">;
@@ -43,6 +44,16 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
   const out: CheckItem[] = [];
   const q = async <R extends Record<string, unknown>>(sql: string, args: unknown[] = []) => (await c.query<R>(sql, args)).rows;
   const nowIso = now.toISOString();
+
+  // ----- skema: kode lebih baru dari database (aplikasi diam-diam memakai jalur lambat) -----
+  try {
+    const m = await migrationStatus(c);
+    out.push({ area: "umum", name: "db.migrations_pending", level: lvl(m.pending > 0), detail: `tertunda ${m.pending}, terpasang ${m.latest_applied ?? "-"}, tersedia ${m.latest_available}` });
+  } catch (e) {
+    // Hanya folder yang tidak terbaca; galat database diteruskan (transaksi putaran alarm sudah batal).
+    if ((e as { severity?: string }).severity) throw e;
+    out.push({ area: "umum", name: "db.migrations_pending", level: "peringatan", detail: "berkas migrasi tidak terbaca; status tidak diketahui" });
+  }
 
   // ----- antrean (Scalev: inbox/outbox/reconcile; CRM dan WooWa memakai jadwal sendiri, lihat bawah) -----
   const jobs = await q<{ queue: string; ready: string; oldest_min: string | null; running_stuck: string; dead: string; failed: string }>(

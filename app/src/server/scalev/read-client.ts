@@ -5,7 +5,7 @@
 //    respons MENUNGGU VALIDASI (lihat KONTRAK.md). Tidak dipanggil oleh tes mana pun.
 import type { Env } from "../env";
 import { resolveSecret } from "../secrets";
-import { ConnectorDisabledError, DetailUnavailableError } from "./errors";
+import { ConnectorDisabledError, DetailUnavailableError, scrub } from "./errors";
 import { normalizeOrderData } from "./payload";
 import type { OrderSnapshot } from "./types";
 
@@ -88,6 +88,32 @@ export interface HttpClientOptions {
   fetchImpl?: typeof fetch;
 }
 
+/** Pola `store_id` pada OpenAPI Scalev GET /v3/products. */
+const STORE_ID_RE = /^(?:[1-9][0-9]*|store_[A-Za-z0-9]+)(,(?:[1-9][0-9]*|store_[A-Za-z0-9]+))*$/;
+
+/**
+ * Ringkasan badan galat untuk diagnosis: hanya kunci galat/pesan yang dikenal, nilai dikutip disamarkan, maks 200 karakter.
+ * Nilai kunci lain tidak pernah disalin (bisa data pelanggan).
+ */
+function ringkasGalat(text: string, apiKey: string): string {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return `badan bukan JSON, ${text.length} karakter`;
+  }
+  const bagian: string[] = [];
+  const ambil = (v: unknown, label: string, depth: number) => {
+    if (typeof v === "string" || typeof v === "number") bagian.push(`${label}=${v}`);
+    else if (v && typeof v === "object" && depth < 3)
+      for (const [k, x] of Object.entries(v)) ambil(x, Array.isArray(v) ? label : `${label}.${k}`, depth + 1);
+  };
+  const o = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  for (const k of ["code", "error", "message", "detail", "errors"]) ambil(o[k], k, 0);
+  const isi = bagian.length ? bagian.join("; ") : `kunci: ${Object.keys(o).join(", ") || "-"}`;
+  return scrub(isi.split(apiKey).join("<token>").replace(/(["'`])(?:(?!\1).)*\1/g, "<nilai>")).slice(0, 200);
+}
+
 export class HttpScalevReadClient implements ScalevReadClient {
   private readonly f: typeof fetch;
   constructor(private readonly o: HttpClientOptions) {
@@ -105,7 +131,10 @@ export class HttpScalevReadClient implements ScalevReadClient {
       const r = await this.f(u, { headers: { Authorization: `Bearer ${this.o.apiKey}`, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(30_000) });
       if (r.status === 404) return null;
       if (r.ok) return r.json();
-      if (n >= tries || (r.status !== 429 && r.status < 500)) throw new DetailUnavailableError(`API baca Scalev membalas ${r.status}.`);
+      if (n >= tries || (r.status !== 429 && r.status < 500)) {
+        const info = r.status < 500 ? ` ${ringkasGalat(await r.text().catch(() => ""), this.o.apiKey)}` : "";
+        throw new DetailUnavailableError(`API baca Scalev membalas ${r.status}.${info}`);
+      }
       const after = r.headers.get("retry-after");
       const wait = after !== null && /^\d+$/.test(after) ? Number(after) * 1000 : 500 * 2 ** (n - 1);
       await new Promise((done) => setTimeout(done, Math.min(wait, 5000)));
@@ -113,7 +142,9 @@ export class HttpScalevReadClient implements ScalevReadClient {
   }
 
   /** Katalog (scope product:list). Badan dikembalikan mentah; pengurai toleran ada di catalog.ts. */
-  listProducts(q: { storeId: string | null; cursor: string | null; pageSize: number }): Promise<unknown> {
+  async listProducts(q: { storeId: string | null; cursor: string | null; pageSize: number; sumber?: string }): Promise<unknown> {
+    if (q.storeId !== null && !STORE_ID_RE.test(q.storeId))
+      throw new ConnectorDisabledError(`ID toko Scalev tidak valid: harus angka atau diawali store_ (sumber: ${q.sumber ?? "SCALEV_STORE_ID | stores.external_id"})`);
     return this.get("products", { page_size: q.pageSize, next_cursor: q.cursor ?? undefined, store_id: q.storeId ?? undefined }, 4);
   }
 

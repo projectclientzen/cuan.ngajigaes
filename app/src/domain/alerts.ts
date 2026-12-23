@@ -87,6 +87,7 @@ export interface AlertCandidate {
 }
 
 const TITLES: [RegExp, string][] = [
+  [/^db\.migrations_pending$/, "Migrasi database tertunda"],
   [/^jobs\.inbox$/, "Antrean inbox Scalev"],
   [/^jobs\.outbox$/, "Antrean outbox dan pengiriman"],
   [/^jobs\.reconcile$/, "Antrean rekonsiliasi Scalev"],

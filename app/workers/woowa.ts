@@ -3,6 +3,7 @@
 //   npm run worker:woowa
 // Transport selalu perekam di demo/test (lihat src/server/woowa/index.ts); adaptor nyata hanya di live dengan kedua flag dan kunci.
 import { crmNow } from "../src/server/crm/common";
+import { warnPendingMigrations } from "../src/server/db/migration-status";
 import { closePool, getPool } from "../src/server/db/pool";
 import { getEnv } from "../src/server/env";
 import { selectTransport } from "../src/server/woowa";
@@ -44,6 +45,7 @@ export async function startWoowaWorker(pollMs = 5000): Promise<() => Promise<voi
   const env = getEnv();
   let stop = false;
   const stopBeat = startHeartbeat("woowa");
+  await warnPendingMigrations("woowa-worker", getPool());
   const loop = (async () => {
     while (!stop) {
       const n = await tickAllStores().catch((e) => {

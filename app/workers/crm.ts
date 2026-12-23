@@ -3,6 +3,7 @@
 // Tanpa panggilan keluar: efek pesan hanya dicatat di flow_history (transport WooWa baru ada di P6).
 import { crmNow } from "../src/server/crm/common";
 import { runTick } from "../src/server/crm/runtime";
+import { warnPendingMigrations } from "../src/server/db/migration-status";
 import { closePool, getPool } from "../src/server/db/pool";
 import { getEnv } from "../src/server/env";
 import { startHeartbeat } from "./ops";
@@ -22,6 +23,7 @@ export async function startCrmWorker(pollMs = 5000): Promise<() => Promise<void>
   const env = getEnv();
   let stop = false;
   const stopBeat = startHeartbeat("crm");
+  await warnPendingMigrations("crm-worker", getPool());
   const loop = (async () => {
     while (!stop) {
       const n = await tickAllStores().catch((e) => {

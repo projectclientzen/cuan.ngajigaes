@@ -93,7 +93,8 @@ async function katalogToko(toko: TokoKatalog, conn: Koneksi | null, o: OpsiSinkr
   const storeId = typeof conn.capabilities.store_id === "string" ? conn.capabilities.store_id : toko.external_id;
   // Tanpa filter toko, katalog toko lain akan ikut terpetakan ke toko ini.
   if (!storeId) throw new ConnectorDisabledError("ID toko Scalev (id_scalev) belum diisi untuk toko ini.");
-  return ambilKatalog(client, storeId);
+  const sumber = typeof conn.capabilities.store_id === "string" ? "connections.capabilities.store_id" : "stores.external_id";
+  return ambilKatalog(client, storeId, undefined, `${sumber} toko ${toko.code}`);
 }
 
 class Batal {
@@ -182,7 +183,8 @@ export async function rencanaNyata(
   for (const t of toko) {
     try {
       const filter = o.storeId ?? t.store_id ?? t.external_id;
-      const katalog = await ambilKatalog(client, filter, o.onSample);
+      const sumber = o.storeId ? "SCALEV_STORE_ID" : `${t.store_id ? "connections.capabilities.store_id" : "stores.external_id"} toko ${t.code}`;
+      const katalog = await ambilKatalog(client, filter, o.onSample, sumber);
       const r = await sinkronToko(pool, t, { env: o.env, terapkan: false, katalog });
       const order = await rows<{ v: string }>(pool, "select distinct external_variant_id as v from order_items where store_id = $1", [t.id]);
       const ada = new Set(katalog.map((v) => v.variantId));
