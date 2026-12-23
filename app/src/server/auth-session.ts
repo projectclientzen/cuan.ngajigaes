@@ -2,7 +2,7 @@ import { isRole, ROLES, type Role } from "@/domain/permissions";
 import type { Queryable } from "./db/tx";
 
 /** Kedaluwarsa menganggur: sesi tanpa permintaan selama ini berakhir. */
-export const SESSION_IDLE_SEC = 60 * 60;
+export const SESSION_IDLE_SEC = 3 * 60 * 60;
 /** Kedaluwarsa absolut sejak masuk, apa pun aktivitasnya. Sama dengan umur cookie. */
 export const SESSION_ABSOLUTE_SEC = 12 * 60 * 60;
 /** last_seen_at hanya ditulis bila lebih tua dari ini, supaya tiap permintaan tidak menulis ke DB. */
