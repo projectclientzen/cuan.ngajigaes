@@ -8,6 +8,9 @@ command -v openssl >/dev/null || { echo "butuh openssl" >&2; exit 1; }
 pg="$(openssl rand -hex 32)"
 umask 077
 sed -e "s#GANTI_hex_acak_32_byte#$pg#g" \
+    -e "s#GANTI_sandi_peran_migrate#$(openssl rand -hex 32)#" \
+    -e "s#GANTI_sandi_peran_app#$(openssl rand -hex 32)#" \
+    -e "s#GANTI_sandi_peran_worker#$(openssl rand -hex 32)#" \
     -e "s#^SESSION_SECRET=.*#SESSION_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
     -e "s#^MFA_ENCRYPTION_KEY=.*#MFA_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')#" \
     -e "s#^IDENTITY_KEY=.*#IDENTITY_KEY=$(openssl rand -base64 48 | tr -d '\n')#" \

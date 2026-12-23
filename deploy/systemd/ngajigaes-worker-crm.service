@@ -8,6 +8,8 @@ Requires=postgresql.service
 User=ngajigaes
 WorkingDirectory=/srv/ngajigaes/current/app
 EnvironmentFile=/etc/ngajigaes/env
+# DATABASE_URL peran ngajigaes_worker, menimpa URL peran app di env.
+EnvironmentFile=/etc/ngajigaes/env.worker
 ExecStart=/usr/bin/npm run worker:crm
 Restart=always
 RestartSec=5

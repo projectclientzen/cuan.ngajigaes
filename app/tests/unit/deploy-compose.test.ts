@@ -30,6 +30,17 @@ describe("deploy/docker-compose", () => {
     for (const s of Object.values(vps.services)) expect(s.networks).toBeUndefined();
   });
 
+  it("tiap layanan memakai peran DB-nya sendiri; sandi superuser hanya di db dan roles (KEAMANAN R-01)", () => {
+    const peran: Record<string, string> = { app: "app", backup: "app", worker: "worker", "worker-crm": "worker", "worker-woowa": "worker", seed: "migrate" };
+    const env = (n: string) => (base.services[n] as { environment: Record<string, string> }).environment;
+    for (const [n, role] of Object.entries(peran)) expect(env(n).DATABASE_URL, n).toMatch(new RegExp(`^postgres://ngajigaes_${role}:`));
+    expect(env("migrate").MIGRATE_DATABASE_URL).toMatch(/^postgres:\/\/ngajigaes_migrate:/);
+    for (const n of [...Object.keys(peran), "migrate"]) {
+      for (const k of ["POSTGRES_PASSWORD", "NG_MIGRATE_DB_PASSWORD", "NG_APP_DB_PASSWORD", "NG_WORKER_DB_PASSWORD"]) expect(env(n)[k], `${n}.${k}`).toBe("");
+    }
+    expect(read("env.staging.example")).not.toMatch(/^(MIGRATE_|ADMIN_)?DATABASE_URL=/m);
+  });
+
   it("healthcheck image web memakai /api/v1/health", () => {
     expect(read("Dockerfile")).toContain("fetch('http://127.0.0.1:3100/api/v1/health')");
   });

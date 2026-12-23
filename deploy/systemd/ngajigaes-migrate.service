@@ -8,6 +8,8 @@ Type=oneshot
 User=ngajigaes
 WorkingDirectory=/srv/ngajigaes/current/app
 EnvironmentFile=/etc/ngajigaes/env
+# MIGRATE_DATABASE_URL (peran ngajigaes_migrate). Berkas terpisah agar web dan worker tidak memegangnya.
+EnvironmentFile=/etc/ngajigaes/env.migrate
 ExecStart=/usr/bin/npm run db:migrate
 NoNewPrivileges=true
 ProtectSystem=strict

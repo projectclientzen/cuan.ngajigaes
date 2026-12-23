@@ -16,6 +16,9 @@ PUB="$(grep -o 'age1[0-9a-z]*' "$W/kunci/pub.txt" | head -1)"
 pg="$(openssl rand -hex 32)"; ak="AK$(openssl rand -hex 8)"; sk="$(openssl rand -hex 24)"
 umask 077
 sed -e "s#GANTI_hex_acak_32_byte#$pg#g" \
+    -e "s#GANTI_sandi_peran_migrate#$(openssl rand -hex 32)#" \
+    -e "s#GANTI_sandi_peran_app#$(openssl rand -hex 32)#" \
+    -e "s#GANTI_sandi_peran_worker#$(openssl rand -hex 32)#" \
     -e "s#^STAGING_HOST=.*#STAGING_HOST=$HOST#" \
     -e "s#^SESSION_SECRET=.*#SESSION_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
     -e "s#^MFA_ENCRYPTION_KEY=.*#MFA_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')#" \
