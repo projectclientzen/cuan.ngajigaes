@@ -175,7 +175,14 @@ Ulangi uji beban di staging VPS (100.000 order, 10 pengguna, p95 API ≤ 3 dtk) 
 
 ## Jalur keluar worker
 
-`worker` (sinkron Meta, rekonsiliasi dan katalog Scalev, pekerjaan WooWa) dan `worker-woowa` (kirim WooWa) tersambung ke `backend` + `egress`. `worker-crm`, `migrate` dan `db` hanya `backend`. Tidak ada `ports:` untuk worker dan db, jadi tidak ada jalur masuk. Web sudah punya jalan keluar lewat jaringan `edge`.
+Bawaan: semua worker hanya di `backend`, jadi staging punya dua lapis pengaman (flag env dan jaringan). Saat fase menyalakan konektor (RENCANA-AKTIVASI Fase 2), **setelah izin pemilik**, tambahkan `-f docker-compose.egress.yml` setelah berkas lain:
+
+```sh
+docker compose --env-file env.staging --env-file env.ops \
+  -f docker-compose.staging.yml -f docker-compose.vps-override.yml -f docker-compose.egress.yml --profile ops up -d
+```
+
+Berkas itu menyambungkan `worker` (sinkron Meta, rekonsiliasi dan katalog Scalev, pekerjaan WooWa) dan `worker-woowa` (kirim WooWa) ke `backend` + `egress`. Sertakan di setiap `up` selama konektor menyala; `up` tanpa berkas itu memutusnya lagi. `worker-crm`, `migrate` dan `db` tetap hanya `backend`. Tidak ada `ports:` untuk worker dan db, jadi tidak ada jalur masuk. Web sudah punya jalan keluar lewat jaringan `edge`.
 
 | Host (HTTPS 443) | Dipakai untuk |
 |---|---|
@@ -200,7 +207,7 @@ Batasnya: aturan menyaring port, bukan nama host (IP penyedia berubah-ubah; daft
 
 ## Catatan kapasitas dan batas
 
-- Jaringan `backend` `internal: true`; `worker` dan `worker-woowa` juga tersambung ke `egress` (lihat "Jalur keluar worker"). Di staging pengaman terhadap panggilan nyata sekarang adalah flag env (`APP_MODE=test`, konektor mati), bukan lagi jaringan.
+- Jaringan `backend` `internal: true`: secara bawaan worker tidak punya jalur keluar. Dibuka hanya lewat `docker-compose.egress.yml` (lihat "Jalur keluar worker").
 - Compose utama tidak memasang batas CPU/RAM. Untuk VPS bersama (yang dipakai situs produksi lain), pakai override `docker-compose.vps-override.yml` yang menetapkan: db 3 CPU / 3 GB, app 1,5 CPU / 1 GB, worker 0,5 CPU / 512 MB, dan menerbitkan app hanya ke loopback `127.0.0.1:3120`.
 - PostgreSQL memakai pengaturan default (`shared_buffers=128MB`). Override VPS menaikkannya: `shared_buffers=768MB`, `effective_cache_size=2GB`, `work_mem=8MB`, `maintenance_work_mem=128MB` (untuk db yang dibatasi 3 GB).
 - Karena port 80/443 milik nginx host yang melayani situs produksi lain, proksi staging **tidak** boleh naik di kedua port itu. Server block nginx host ada di `nginx/host-staging.conf.example` (meneruskan 443 → `127.0.0.1:3120`; SSE tanpa buffering, XFF ditimpa `$remote_addr`, HSTS satu sumber) — **jangan diaktifkan** sampai pemilik memberi subdomain dan menyetujui `nginx -t` + reload.

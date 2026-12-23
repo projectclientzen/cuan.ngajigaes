@@ -1,4 +1,4 @@
-// Jaringan staging dan healthcheck: worker yang memanggil API luar punya jalan keluar, DB tidak, tanpa port masuk.
+// Jaringan staging dan healthcheck: jalan keluar worker hanya lewat override opt-in, DB tidak pernah, tanpa port masuk.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -9,18 +9,25 @@ const base = parse(read("docker-compose.staging.yml"), { merge: true }) as Compo
 const vps = parse(read("docker-compose.vps-override.yml"), { merge: true }) as Compose;
 
 describe("deploy/docker-compose", () => {
-  it("jaringan: hanya worker, worker-woowa dan backup yang di egress; DB hanya di backend internal", () => {
+  const egress = parse(read("docker-compose.egress.yml")) as Compose;
+  const onEgress = (c: Compose) => Object.keys(c.services).filter((n) => c.services[n]!.networks?.includes("egress")).sort();
+
+  it("bawaan: worker tanpa jalan keluar, hanya backup di egress; DB hanya di backend internal", () => {
     expect(base.networks!.backend!.internal).toBe(true);
     expect(base.networks!.egress!.internal).toBeFalsy();
-    const onEgress = Object.keys(base.services).filter((n) => base.services[n]!.networks?.includes("egress"));
-    expect(onEgress.sort()).toEqual(["backup", "worker", "worker-woowa"]);
-    for (const n of ["worker", "worker-woowa"]) expect(base.services[n]!.networks).toContain("backend");
-    expect(base.services.db!.networks).toEqual(["backend"]);
+    expect(onEgress(base)).toEqual(["backup"]);
+    for (const n of ["db", "worker", "worker-crm", "worker-woowa"]) expect(base.services[n]!.networks).toEqual(["backend"]);
   });
 
-  it("tanpa port terbit untuk DB dan worker, di berkas utama maupun override VPS", () => {
-    for (const c of [base, vps]) for (const n of ["db", "worker", "worker-crm", "worker-woowa"]) expect(c.services[n]?.ports).toBeUndefined();
-    for (const [, s] of Object.entries(vps.services)) expect(s.networks).toBeUndefined();
+  it("override egress (opt-in): hanya worker dan worker-woowa yang mendapat egress, DB tidak disentuh", () => {
+    expect(onEgress(egress)).toEqual(["worker", "worker-woowa"]);
+    expect(Object.keys(egress.services).sort()).toEqual(["worker", "worker-woowa"]);
+    for (const n of ["worker", "worker-woowa"]) expect(egress.services[n]!.networks).toContain("backend");
+  });
+
+  it("tanpa port terbit untuk DB dan worker di semua berkas; override VPS tidak mengubah jaringan", () => {
+    for (const c of [base, vps, egress]) for (const n of ["db", "worker", "worker-crm", "worker-woowa"]) expect(c.services[n]?.ports).toBeUndefined();
+    for (const s of Object.values(vps.services)) expect(s.networks).toBeUndefined();
   });
 
   it("healthcheck image web memakai /api/v1/health", () => {

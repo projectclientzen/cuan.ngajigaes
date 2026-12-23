@@ -4,11 +4,11 @@ Cabang `agen/deploy-egress`. Tanpa migrasi. Belum diterapkan atau diuji di VPS; 
 
 ## Perubahan
 
-- `worker` dan `worker-woowa` kini di jaringan `backend` + `egress`. `worker-crm`, `migrate`, `db` tetap `backend` saja. Tidak ada `ports:` baru.
+- Berkas baru `deploy/docker-compose.egress.yml` (opt-in) menambah jaringan `egress` ke `worker` dan `worker-woowa`. Compose utama tidak berubah perilakunya: worker hanya di `backend`. Tidak ada `ports:` baru.
 - Healthcheck image web: `/masuk` → `/api/v1/health` (200 untuk ok dan degraded, 503 bila DB tak terbaca).
 - Panel Pengaturan > Alarm tidak lagi berlabel "menunggu keputusan pemilik (B5)". Angka jeda ulang dan batas backup tetap nilai bawaan.
 
-Akibat: di staging, yang mencegah panggilan nyata dari worker hanya flag env. Sebelumnya jaringan juga menahannya. Jangan ubah flag.
+Penerapan sekarang TIDAK memakai `docker-compose.egress.yml`; jangan ubah flag. Berkas itu baru ditambahkan ke `DC` pada RENCANA-AKTIVASI Fase 2, setelah izin pemilik (`-f docker-compose.vps-override.yml -f docker-compose.egress.yml`).
 
 ## Langkah Hermes di VPS
 
@@ -28,9 +28,9 @@ DC="docker compose --env-file env.staging --env-file env.ops -f docker-compose.s
 7. Periksa:
    - `$DC ps`: `app` healthy.
    - `curl -s http://127.0.0.1:3120/api/v1/health` = `ok` (`degraded` = ada migrasi tertunda, periksa `migrate`).
-   - `$DC exec worker node -e "fetch('https://api.scalev.com').then(r=>console.log(r.status),e=>console.log('GAGAL',e.cause?.code))"` mencetak angka status apa pun. Ulangi untuk `worker-woowa`. Untuk `worker-crm` harus `GAGAL`. Perintah ini tanpa token.
+   - Worker belum boleh punya jalan keluar: `$DC exec worker node -e "fetch('https://api.scalev.com').then(r=>console.log(r.status),e=>console.log('GAGAL',e.cause?.code))"` harus `GAGAL`; sama untuk `worker-woowa`. Perintah ini tanpa token. Saat Fase 2 dengan berkas egress, keduanya mencetak angka status dan `worker-crm` tetap `GAGAL`.
    - `docker ps --format '{{.Names}} {{.Ports}}'`: db dan worker tanpa port terbit; app hanya `127.0.0.1:3120`.
 8. Cek ulang 5 situs produksi, bandingkan dengan langkah 1.
-9. Firewall keluar (`deploy/README.md` "Jalur keluar worker") opsional; pasang hanya bila pemilik menyetujui perubahan iptables di VPS bersama.
+9. Firewall keluar (`deploy/README.md` "Jalur keluar worker") opsional, relevan saat Fase 2; pasang hanya bila pemilik menyetujui perubahan iptables di VPS bersama.
 
 Rollback: kembalikan tag `sebelum-af` ke `:staging`, `git checkout <commit lama>`, `$DC up -d`.
