@@ -1,5 +1,5 @@
 // Rumus bisnis murni (tanpa Next/React). Uang = integer rupiah; API mengubahnya ke string.
-// Hari data demo: indeks 0..29 = 16 Nov..15 Des 2026 (WIB).
+// Hari data: indeks relatif terhadap 16 Nov 2026 (WIB); demo/test punya data 0..29 (s.d. 15 Des), live boleh negatif.
 import type { IsoDate } from "@/types/api";
 import { paidDays } from "./order-index";
 
@@ -9,6 +9,33 @@ export const DATA_LAST_DATE: IsoDate = "2026-12-15";
 const BASE_UTC = Date.UTC(2026, 10, 16);
 const DAY_MS = 86_400_000;
 const WIB_MS = 7 * 3_600_000;
+
+/** Batas bawah periode pada mode live; order Scalev yang ditarik ulang (90 hari) jauh sesudahnya. */
+export const LIVE_FIRST_DATE: IsoDate = "2025-01-01";
+
+/**
+ * Hari ini (WIB) pada mode live; null pada demo/test (data sintetis bertanggal tetap). Server membaca env; peramban membaca
+ * atribut yang dipasang layout akar, jadi keduanya sepakat saat hidrasi.
+ * shortcut: peramban yang tidak dimuat ulang melewati tengah malam masih memakai tanggal kemarin.
+ */
+export function liveToday(): IsoDate | null {
+  if (typeof document !== "undefined") return document.documentElement.dataset.liveToday ?? null;
+  return process.env.APP_MODE === "live" ? wibDate(new Date()) : null;
+}
+
+/** Hari yang boleh diminta. */
+export function dataWindow(): { first: IsoDate; last: IsoDate } & DayRange {
+  const today = liveToday();
+  const first = today ? LIVE_FIRST_DATE : DATA_FIRST_DATE;
+  const last = today ?? DATA_LAST_DATE;
+  return { first, last, from: dateToDay(first), to: dateToDay(last) };
+}
+
+/** Periode bawaan: bulan berjalan sampai hari ini (live) atau 1–15 Des 2026 (demo/test). */
+export function defaultPeriod(): { from: IsoDate; to: IsoDate } {
+  const today = liveToday();
+  return today ? { from: `${today.slice(0, 7)}-01`, to: today } : { from: "2026-12-01", to: "2026-12-15" };
+}
 
 export function dayToDate(day: number): IsoDate {
   return new Date(BASE_UTC + day * DAY_MS).toISOString().slice(0, 10);
@@ -75,7 +102,8 @@ export const rangeDays = (r: DayRange): number => r.to - r.from + 1;
 
 /** Potong ke jendela data; null bila tak ada irisan. */
 export function clampToData(r: DayRange): DayRange | null {
-  const c = { from: Math.max(r.from, 0), to: Math.min(r.to, DATA_DAYS - 1) };
+  const w = dataWindow();
+  const c = { from: Math.max(r.from, w.from), to: Math.min(r.to, w.to) };
   return c.from > c.to ? null : c;
 }
 
@@ -96,8 +124,9 @@ export function resolvePeriod(
   if (!isIsoDate(from) || !isIsoDate(to)) return { ok: false, message: "Tanggal harus berformat YYYY-MM-DD yang valid." };
   const range = { from: dateToDay(from), to: dateToDay(to) };
   if (range.from > range.to) return { ok: false, message: "Tanggal awal tidak boleh setelah tanggal akhir." };
-  if (range.from < 0 || range.to > DATA_DAYS - 1) {
-    return { ok: false, message: `Periode harus berada dalam ${DATA_FIRST_DATE} sampai ${DATA_LAST_DATE}.` };
+  const w = dataWindow();
+  if (range.from < w.from || range.to > w.to) {
+    return { ok: false, message: `Periode harus berada dalam ${w.first} sampai ${w.last}.` };
   }
   const n = rangeDays(range);
   const previous = compare === "previous" ? { from: range.from - n, to: range.from - 1 } : null;

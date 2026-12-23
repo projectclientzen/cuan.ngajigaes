@@ -127,7 +127,8 @@ export async function currentContext(opts: AuthOpts = {}): Promise<AuthContext |
     storeId: store.code,
     storeUuid,
     grants: grants!,
-    permissions: r.user.mustChangePassword || mustVerifyMfa ? [] : effectivePermissions(roles, isRestricted(grants!)),
+    // Kontrol skenario demo tidak ada di live (rutenya 404), jadi izinnya juga tidak diberikan dan tombolnya tidak tampil.
+    permissions: r.user.mustChangePassword || mustVerifyMfa ? [] : effectivePermissions(roles, isRestricted(grants!)).filter((p) => p !== "demo.control" || getEnv().mode !== "live"),
     simulation: getEnv().simulation,
     sessionId: r.sessionId,
     mfaVerifiedAt: r.mfaVerifiedAt,

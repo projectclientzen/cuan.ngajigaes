@@ -10,6 +10,7 @@ import type { AdDetailResponse, DecisionRecord } from "@/types/api";
 import { useApi } from "@/features/api";
 import { BackLink } from "@/features/BackLink";
 import { periodLabel, qs, readPeriod, shortDateLabel } from "@/features/period";
+import { defaultPeriod } from "@/domain/metrics";
 import { LoadError, MetaBanner } from "@/features/ui";
 import { SuggestionPanel } from "@/features/ads/SuggestionPanel";
 import { CHOICE_LABEL, DecisionDialog } from "./DecisionDialog";
@@ -21,7 +22,7 @@ export function AdDetailView({ id }: { id: string }) {
   const { data, error, reload } = useApi<AdDetailResponse>(`/api/v1/ads/insights/${encodeURIComponent(id)}${qs({ from, to })}`, { revalidateOn: ["ad", "decision", "source", "order", "payment"] });
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<DecisionRecord | null>(null);
-  const back = `/iklan${from === "2026-12-01" && to === "2026-12-15" ? "" : qs({ from, to })}`;
+  const back = `/iklan${from === defaultPeriod().from && to === defaultPeriod().to ? "" : qs({ from, to })}`;
 
   const r = data?.row;
   const held = data ? !data.recommendations.enabled : false;

@@ -1,4 +1,4 @@
-import { DEFAULT_FROM, DEFAULT_TO } from "./constants";
+import { defaultPeriod, liveToday } from "@/domain/metrics";
 
 export interface Preset {
   label: string;
@@ -6,11 +6,21 @@ export interface Preset {
   to: string;
 }
 
-export const PRESETS: readonly Preset[] = [
+const DEMO_PRESETS: readonly Preset[] = [
   { label: "1 – 15 Des 2026", from: "2026-12-01", to: "2026-12-15" },
   { label: "9 – 15 Des 2026", from: "2026-12-09", to: "2026-12-15" },
   { label: "15 Des 2026", from: "2026-12-15", to: "2026-12-15" },
 ];
+
+export function presets(): readonly Preset[] {
+  const today = liveToday();
+  if (!today) return DEMO_PRESETS;
+  return [
+    { label: "Bulan ini", ...defaultPeriod() },
+    { label: "7 hari terakhir", from: addDaysIso(today, -6), to: today },
+    { label: "Hari ini", from: today, to: today },
+  ];
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,7 +32,7 @@ const part = (iso: string) => {
 
 /** "1 – 15 Des 2026", "15 Des 2026", atau "28 Nov – 3 Des 2026". */
 export function periodLabel(from: string, to: string): string {
-  const hit = PRESETS.find((p) => p.from === from && p.to === to);
+  const hit = presets().find((p) => p.from === from && p.to === to);
   if (hit) return hit.label;
   const a = part(from);
   const b = part(to);
@@ -31,12 +41,12 @@ export function periodLabel(from: string, to: string): string {
   return `${a.d} ${MONTHS[a.m - 1]} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
 }
 
-/** Periode dari URL; tidak valid → default 1–15 Des 2026. */
+/** Periode dari URL; tidak valid → defaultPeriod(). */
 export function readPeriod(sp: { get(name: string): string | null }): { from: string; to: string } {
   const from = sp.get("from");
   const to = sp.get("to");
   if (from && to && ISO.test(from) && ISO.test(to) && from <= to) return { from, to };
-  return { from: DEFAULT_FROM, to: DEFAULT_TO };
+  return defaultPeriod();
 }
 
 /** Bangun query string dari objek; nilai kosong dibuang. */

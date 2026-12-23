@@ -1,3 +1,4 @@
+import { defaultPeriod } from "@/domain/metrics";
 import { z } from "zod";
 import { CSV_BOM, toCsv, type CsvCell } from "@/domain/csv";
 import { tabMatches } from "@/domain/produk";
@@ -97,6 +98,7 @@ export async function exportExperiments(ctx: AuthContext, req: Request): Promise
     ["ID", "Judul", "Produk", "Jenis", "Status", "Mulai", "Selesai", "Pagu", "Belanja materi", "Keputusan", "PIC", "Tinjauan", "Catatan data"],
     ...list.rows.map((r) => [r.id, r.title, r.product_name, r.kind, r.status, r.starts_on, r.ends_on, Number(r.spend_cap), cell(r.spent), r.verdict, r.owner?.name ?? null, r.review_on, note("Belanja", r.spent)]),
   ];
-  await audited(ctx, "experiments", "2026-12-01", "2026-12-15", list.rows.length);
-  return csvResponse("eksperimen", "2026-12-01", "2026-12-15", head, out, list.rows.length);
+  const { from, to } = defaultPeriod();
+  await audited(ctx, "experiments", from, to, list.rows.length);
+  return csvResponse("eksperimen", from, to, head, out, list.rows.length);
 }

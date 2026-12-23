@@ -11,6 +11,7 @@ import type { ProductDetailResponse } from "@/types/produk";
 import { useApi } from "@/features/api";
 import { BackLink } from "@/features/BackLink";
 import { qs, readPeriod } from "@/features/period";
+import { defaultPeriod } from "@/domain/metrics";
 import { MetricValue } from "@/features/produk/metric";
 import { LoadError, MetaBanner } from "@/features/ui";
 import { ExperimentFormDialog } from "../../eksperimen/ExperimentFormDialog";
@@ -28,7 +29,7 @@ export function ProductDetailView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false);
   const p = data?.product;
-  const custom = from !== "2026-12-01" || to !== "2026-12-15";
+  const custom = from !== defaultPeriod().from || to !== defaultPeriod().to;
   const canExperiment = data?.permissions.includes("experiments.write") ?? false;
   const badge = p ? badgeFor(p.stage, p.testing) : null;
 

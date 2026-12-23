@@ -64,7 +64,7 @@ export function PengaturanView({ akun }: { akun: boolean }) {
 
   return (
     <>
-      <PageHeader title="Pengaturan" sub="Konfigurasi demo lokal." />
+      <PageHeader title="Pengaturan" sub={data?.simulation === false ? "Integrasi, alarm, privasi dan akun." : "Konfigurasi demo lokal."} />
       {integ.error ? (
         <LoadError error={integ.error} onRetry={integ.reload} what="pengaturan" />
       ) : (
@@ -82,7 +82,7 @@ export function PengaturanView({ akun }: { akun: boolean }) {
                   value={<StatusBadge tone={STATUS[i.status].tone}>{i.key === "meta" && i.status === "live" ? "Terhubung" : STATUS[i.status].label}</StatusBadge>}
                 />
               ))}
-              <Notice>Ini simulasi 15 Desember 2026. Tidak ada permintaan ke akun asli.</Notice>
+              {data.simulation ? <Notice>Ini simulasi 15 Desember 2026. Tidak ada permintaan ke akun asli.</Notice> : null}
               {failure ? (
                 <Notice tone="red" live>
                   {failure}
@@ -106,7 +106,7 @@ export function PengaturanView({ akun }: { akun: boolean }) {
           {!me.data ? (
             <PanelSkeleton height={220} label="Memuat profil" />
           ) : (
-            <Panel pad title="Profil demo">
+            <Panel pad title={me.data.simulation ? "Profil demo" : "Profil"}>
               <Row label={me.data.user.name} value={me.data.user.role_label} />
               <Row label="Bisnis" value="NgajiGaes" />
               <Row label="Zona waktu" value="WIB" />
