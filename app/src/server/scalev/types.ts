@@ -49,6 +49,8 @@ export interface SnapshotAttribution {
   utm: Record<string, string>;
   /** Cookie _fbc; waktu klik tertanam di nilainya. null = waktu klik tidak diketahui. */
   click: { ref: string; at: Date } | null;
+  /** fbclid polos dari URL: tanpa waktu klik, disimpan untuk audit saja. */
+  fbclid?: string;
 }
 
 /** Kondisi order pada satu momen. Nilai null = payload tidak melaporkan bidang itu. */

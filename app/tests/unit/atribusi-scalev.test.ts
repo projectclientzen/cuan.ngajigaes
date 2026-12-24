@@ -22,8 +22,15 @@ describe("parseAttribution", () => {
 
   it("_fbc memberi klik berwaktu; fbclid tanpa waktu tidak", () => {
     expect(parseAttribution({ metadata: { _fbc: FBC } })?.click).toEqual({ ref: FBC, at: new Date(1766000000000) });
-    expect(parseAttribution({ fbclid: "AbCd" })).toBeNull();
+    // fbclid disimpan untuk audit, tetapi bukan klik.
+    expect(parseAttribution({ fbclid: "AbCd" })).toEqual({ utm: {}, click: null, fbclid: "AbCd" });
     expect(parseAttribution({ fbc: "bukan-cookie" })).toBeNull();
+  });
+
+  it("nama iklan ter-encode yang panjang tidak terpotong", () => {
+    const nama = encodeURIComponent("Materi Panjang | ".repeat(20).trim());
+    expect(nama.length).toBeGreaterThan(200);
+    expect(parseAttribution({ utm_content: nama })?.utm.utm_content).toBe(nama);
   });
 
   it("ID angka yang sudah kehilangan digit ditolak; cacat tidak melempar", () => {

@@ -27,7 +27,7 @@ async function main() {
   console.log(`  dibaca: ${r.payload_dibaca} payload webhook · ${r.detail_api_dibaca} detail API`);
   console.log(`  order dengan UTM/klik: ${r.order_beratribusi}`);
   console.log(`  jejak: ${r.jejak_baru} baru · ${r.jejak_diperbarui} diperbarui · ${r.jejak_sama} sama`);
-  console.log(`  cocok dengan ID iklan Meta: ${r.cocok_iklan}`);
+  console.log(`  cocok ID iklan: ${r.cocok_id} · cocok nama: ${r.cocok_nama} · ambigu: ${r.ambigu} · order tanpa UTM: ${r.tanpa_utm}`);
   console.log(`  kelas: ${Object.entries(r.kelas).map(([k, n]) => `${k}=${n}`).join(" · ") || "-"}`);
   console.log(`  nama bidang atribusi terlihat (tanpa nilai): ${r.bidang.join(", ") || "tidak ada"}`);
   if (r.galat.length) {

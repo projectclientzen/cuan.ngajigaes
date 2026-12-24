@@ -212,13 +212,19 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   return out;
 }
 
-/** Order bisa datang sebelum iklannya tersinkron dari Meta: jejak ber-ID yang belum cocok dicoba lagi (30 hari). */
+/**
+ * Order bisa datang sebelum iklannya tersinkron dari Meta: jejak yang belum cocok dicoba lagi, dan cocok-nama
+ * dinaikkan bila ID-nya kini dikenal (30 hari). shortcut: semua jejak belum cocok ber-utm_content dicoba tiap
+ * tarik ulang; batasi ke iklan yang baru tersinkron bila jumlahnya ribuan.
+ */
 async function rematchTouches(pool: Pool, storeUuid: string, now: Date): Promise<void> {
   const open = await rows<{ order_id: string; ordered_at: Date }>(
     pool,
     `select t.order_id::text, o.ordered_at from touches t join orders o on o.id = t.order_id
-      where t.store_id = $1 and t.origin = 'scalev' and t.match_status = 'unmatched' and o.ordered_at > $2::timestamptz - interval '30 days'
-        and exists (select 1 from ads a where a.ad_ext in (t.utm->>'utm_content', t.utm->>'utm_id', t.utm->>'utm_term'))`,
+      where t.store_id = $1 and t.origin = 'scalev' and o.ordered_at > $2::timestamptz - interval '30 days'
+        and ((t.match_status = 'unmatched' and t.utm ? 'utm_content')
+          or ((t.match_status = 'unmatched' or t.match_by = 'name')
+              and exists (select 1 from ads a where a.ad_ext in (t.utm->>'utm_content', t.utm->>'utm_id', t.utm->>'utm_term'))))`,
     [storeUuid, now],
   );
   for (const t of open) {

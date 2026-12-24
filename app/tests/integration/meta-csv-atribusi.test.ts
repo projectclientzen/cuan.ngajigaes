@@ -254,15 +254,16 @@ describe("atribusi order (U08, U27, H07)", () => {
     const c = await classOf(oC);
     expect(c.kind).toBe("ambiguous");
     expect(c.candidates.length).toBe(2);
-    expect(await classOf(oD)).toMatchObject({ kind: "checkout_utm", basis: "UTM_CHECKOUT_ONLY" });
+    // attr-2: UTM checkout ber-ID iklan persis mendapat kredit.
+    expect(await classOf(oD)).toMatchObject({ kind: "primary", ad_ext: "7501", basis: "UTM_CHECKOUT_AD" });
     expect(await classOf(oE)).toMatchObject({ kind: "unmatched", basis: "CLICK_AD_ID_UNRESOLVED" });
     expect(await classOf(oF)).toMatchObject({ kind: "unmatched" });
 
-    // satu klasifikasi per order; kredit primary maksimal satu
+    // satu klasifikasi per order; kredit primary maksimal satu per order (order A dan D)
     const per = await ctx.pool.query<{ n: string }>("select max(n)::text as n from (select count(*) as n from credits where store_id = $1 and kind <> 'assist' group by order_id) x", [storeUuid]);
     expect(per.rows[0]!.n).toBe("1");
     const prim = await ctx.pool.query<{ n: string }>("select count(*)::text as n from credits where store_id = $1 and kind = 'primary'", [storeUuid]);
-    expect(prim.rows[0]!.n).toBe("1");
+    expect(prim.rows[0]!.n).toBe("2");
 
     // omzet bisnis dihitung dari orders (sekali per order); bantuan WA dan kredit iklan tidak menambah
     const rev = await ctx.pool.query<{ total: string; ad: string; wa: string }>(
@@ -270,7 +271,7 @@ describe("atribusi order (U08, U27, H07)", () => {
               coalesce(sum(o.goods_net) filter (where exists (select 1 from credits c where c.order_id = o.id and c.kind = 'primary')), 0)::text as ad,
               coalesce(sum(o.goods_net) filter (where exists (select 1 from credits c where c.order_id = o.id and c.kind = 'assist')), 0)::text as wa
          from orders o where o.store_id = $1 and o.paid_at is not null`, [storeUuid]);
-    expect(rev.rows[0]).toEqual({ total: String(100_000 + 80_000 + 60_000 + 40_000 + 30_000), ad: "100000", wa: "100000" });
+    expect(rev.rows[0]).toEqual({ total: String(100_000 + 80_000 + 60_000 + 40_000 + 30_000), ad: "140000", wa: "100000" });
     // join naif credits x orders akan menggandakan omzet order A (primary + assist): pastikan itu yang dihindari
     const naive = await ctx.pool.query<{ s: string }>("select sum(o.goods_net)::text as s from orders o join credits c on c.order_id = o.id where o.id = $1", [oA]);
     expect(naive.rows[0]!.s).toBe("200000");

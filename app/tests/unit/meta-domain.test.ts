@@ -72,7 +72,11 @@ describe("klasifikasi atribusi (satu kelas per order)", () => {
   it("ambigu, tanpa bukti, UTM saja, organik, klik tanpa ID", () => {
     expect(classifyOrder(order, [touch("a", { adId: "x" }), touch("b", { adId: "y" })]).kind).toBe("ambiguous");
     expect(classifyOrder(order, []).kind).toBe("unmatched");
-    expect(classifyOrder(order, [touch("u", { evidenceKind: "checkout_utm" })])).toMatchObject({ kind: "checkout_utm", adId: null });
+    // attr-2: UTM checkout yang menunjuk satu iklan mendapat kredit; yang tidak menunjuk iklan tetap tanpa kredit.
+    expect(classifyOrder(order, [touch("u", { evidenceKind: "checkout_utm" })])).toMatchObject({ kind: "primary", adId: "ad-1", basis: "UTM_CHECKOUT_AD" });
+    expect(classifyOrder(order, [touch("u", { evidenceKind: "checkout_utm", adId: null, matchStatus: "unmatched" })])).toMatchObject({ kind: "checkout_utm", adId: null });
+    expect(classifyOrder(order, [touch("u", { evidenceKind: "checkout_utm", adId: null, matchStatus: "ambiguous" })])).toMatchObject({ kind: "ambiguous", adId: null, basis: "AMBIGUOUS_UTM" });
+    expect(classifyOrder(order, [touch("u", { evidenceKind: "checkout_utm", touchedAt: new Date("2026-12-01T08:00:00Z") })])).toMatchObject({ kind: "checkout_utm", adId: null });
     expect(classifyOrder(order, [touch("o", { source: "organic", evidenceKind: "none", adId: null })]).kind).toBe("organic");
     expect(classifyOrder(order, [touch("n", { adId: null, matchStatus: "unmatched" })])).toMatchObject({ kind: "unmatched", basis: "CLICK_AD_ID_UNRESOLVED" });
   });

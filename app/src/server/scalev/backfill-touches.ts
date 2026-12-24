@@ -38,8 +38,14 @@ export interface RingkasanBackfill {
   jejak_sama: number;
   /** Order dengan jejak Scalev per kelas akuisisi sesudah perubahan. */
   kelas: Record<string, number>;
-  /** Jejak yang ID iklannya cocok persis dengan iklan Meta tersinkron. */
-  cocok_iklan: number;
+  /** Jejak yang cocok lewat ID iklan persis. */
+  cocok_id: number;
+  /** Jejak yang cocok lewat nama iklan (tepat satu). */
+  cocok_nama: number;
+  /** ID atau nama yang menunjuk lebih dari satu iklan: tanpa kredit. */
+  ambigu: number;
+  /** Order pada rentang tanpa UTM sama sekali. */
+  tanpa_utm: number;
   /** Nama kunci atribusi yang terlihat di sumber (tanpa nilai). */
   bidang: string[];
   galat: string[];
@@ -49,7 +55,7 @@ class Batal {}
 
 export async function backfillTouches(pool: Pool, o: OpsiBackfill): Promise<RingkasanBackfill> {
   const r: RingkasanBackfill = {
-    disimpan: o.terapkan, payload_dibaca: 0, detail_api_dibaca: 0, order_beratribusi: 0, jejak_baru: 0, jejak_diperbarui: 0, jejak_sama: 0, kelas: {}, cocok_iklan: 0, bidang: [], galat: [],
+    disimpan: o.terapkan, payload_dibaca: 0, detail_api_dibaca: 0, order_beratribusi: 0, jejak_baru: 0, jejak_diperbarui: 0, jejak_sama: 0, kelas: {}, cocok_id: 0, cocok_nama: 0, ambigu: 0, tanpa_utm: 0, bidang: [], galat: [],
   };
   const bidang = new Set<string>();
   const hints = new Map<string, { storeId: string; attribution: SnapshotAttribution | null }>();
@@ -119,12 +125,13 @@ export async function backfillTouches(pool: Pool, o: OpsiBackfill): Promise<Ring
   }
   r.order_beratribusi = hints.size;
 
-  // Jejak lama yang ID iklannya baru tersinkron ikut dicocokkan ulang.
+  // Aturan diterapkan ulang ke semua order yang sudah punya jejak (versi aturan baru, iklan yang baru tersinkron).
   for (const t of await rows<{ order_id: string; store_id: string }>(
-    pool, "select t.order_id::text, t.store_id::text from touches t join orders o on o.id = t.order_id where t.origin = 'scalev' and t.match_status <> 'matched' and o.ordered_at >= $1", [o.sejak])) {
+    pool, "select t.order_id::text, t.store_id::text from touches t join orders o on o.id = t.order_id where t.origin = 'scalev' and o.ordered_at >= $1", [o.sejak])) {
     if (!hints.has(t.order_id)) add(t.order_id, t.store_id, null);
   }
 
+  let berUtm = 0;
   for (const [orderId, h] of hints) {
     try {
       await withTx(async (tx) => {
@@ -132,9 +139,9 @@ export async function backfillTouches(pool: Pool, o: OpsiBackfill): Promise<Ring
         const hasil = await recordOrderTouch(tx, { storeId: h.storeId, orderId, orderedAt: ord!.ordered_at, attribution: h.attribution });
         if (hasil === "kosong") return;
         await attributeOrderTx(tx, h.storeId, orderId);
-        const k = await maybeOne<{ kind: string; matched: boolean }>(
+        const k = await maybeOne<{ kind: string; match_status: string; match_by: string | null; ber_utm: boolean }>(
           tx,
-          `select c.kind, t.match_status = 'matched' as matched from credits c join touches t on t.order_id = c.order_id and t.origin = 'scalev'
+          `select c.kind, t.match_status, t.match_by, t.utm <> '{}'::jsonb as ber_utm from credits c join touches t on t.order_id = c.order_id and t.origin = 'scalev'
             where c.order_id = $1 and c.kind <> 'assist'`,
           [orderId],
         );
@@ -142,13 +149,17 @@ export async function backfillTouches(pool: Pool, o: OpsiBackfill): Promise<Ring
         else if (hasil === "diperbarui") r.jejak_diperbarui++;
         else r.jejak_sama++;
         if (k) r.kelas[k.kind] = (r.kelas[k.kind] ?? 0) + 1;
-        if (k?.matched) r.cocok_iklan++;
+        if (k?.ber_utm) berUtm++;
+        if (k?.match_status === "ambiguous") r.ambigu++;
+        else if (k?.match_status === "matched") r[k.match_by === "name" ? "cocok_nama" : "cocok_id"]++;
         if (!o.terapkan) throw new Batal();
       }, pool);
     } catch (err) {
       if (!(err instanceof Batal)) r.galat.push(safeErrorMessage(err));
     }
   }
+  const total = await maybeOne<{ n: number }>(pool, "select count(*)::int as n from orders where ordered_at >= $1 and order_status <> 'draft'", [o.sejak]);
+  r.tanpa_utm = total!.n - berUtm;
   r.bidang = [...bidang].sort();
   return r;
 }

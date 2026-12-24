@@ -147,6 +147,7 @@ export function createPostgresRepository(opts: PostgresRepoOptions): Repository 
       if (adsDb) {
         row.attr = a?.attr ?? "unmatched";
         row.waAssist = a?.waAssist ?? false;
+        if (a?.byName) row.byName = true;
         row.ambiguousAds = a?.ambiguousAds ?? [];
       }
       return row;

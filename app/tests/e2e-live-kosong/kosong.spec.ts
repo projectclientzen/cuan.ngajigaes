@@ -164,6 +164,13 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
     await expect(page.locator("main")).toContainText(/Order teratribusi\s+1\s+0 tanpa atribusi iklan/, { useInnerText: true });
     await expect(page.locator("main")).toContainText(/ROAS internal\s+3,00/, { useInnerText: true });
   }
+  // URL iklan asli pemilik (utm_content = nama iklan, tanpa _fbc): order teratribusi naik dan berlencana "cocok nama".
+  execFileSync("npx", ["tsx", "tests/e2e-live-kosong/isi.ts", "nama"], { env: { ...process.env, ...envDb }, stdio: "pipe" });
+  await buka("/iklan", "ponsel");
+  await expect(page.locator("main")).toContainText(/Order teratribusi\s+2\s+0 tanpa atribusi iklan/, { useInnerText: true });
+  await expect(page.locator("main")).toContainText(/ROAS internal\s+6,00/, { useInnerText: true });
+  await expect(page.locator("main")).toContainText("1 cocok nama");
+  await expect(page.locator("main")).toContainText("1 di antaranya cocok nama");
   // Gambar CDN lolos CSP dan benar-benar dimuat.
   await buka("/produk", "ponsel");
   const gambar = page.locator('main img[src^="https://cdn.scalev.id/"]').first();

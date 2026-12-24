@@ -11,6 +11,7 @@ export interface IndexableOrder {
   status: "Lunas" | "Menunggu";
   attr?: string;
   waAssist?: boolean;
+  byName?: boolean;
   ambiguousAds?: readonly number[];
 }
 
@@ -24,6 +25,8 @@ export interface DayTally extends Tally {
   byAd: Map<number | null, Tally>;
   byProduct: Map<number, Tally>;
   byAttr: Map<string, number>;
+  /** Bagian byAd yang dikreditkan lewat nama iklan. */
+  namedByAd: Map<number | null, Tally>;
   waCount: number;
   waRevenue: number;
   ambiguousAds: Set<number>;
@@ -52,11 +55,12 @@ export function paidByDay(orders: readonly IndexableOrder[]): ReadonlyMap<number
   for (const o of orders) {
     if (o.status !== "Lunas") continue;
     let d = days.get(o.day);
-    if (!d) days.set(o.day, (d = { count: 0, revenue: 0, byAd: new Map(), byProduct: new Map(), byAttr: new Map(), waCount: 0, waRevenue: 0, ambiguousAds: new Set() }));
+    if (!d) days.set(o.day, (d = { count: 0, revenue: 0, byAd: new Map(), byProduct: new Map(), byAttr: new Map(), namedByAd: new Map(), waCount: 0, waRevenue: 0, ambiguousAds: new Set() }));
     d.count++;
     d.revenue += o.amount;
     add(d.byAd, o.ad, o.amount);
     add(d.byProduct, o.product, o.amount);
+    if (o.byName) add(d.namedByAd, o.ad, o.amount);
     if (o.attr !== undefined) d.byAttr.set(o.attr, (d.byAttr.get(o.attr) ?? 0) + 1);
     if (o.waAssist) {
       d.waCount++;

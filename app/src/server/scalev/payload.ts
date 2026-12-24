@@ -215,7 +215,7 @@ const FBC_RE = /^fb\.\d\.(\d{13})\.[\w-]{1,400}$/;
 /** Teks pendek. Angka di atas 2^53 sudah kehilangan digit saat JSON diurai, jadi ID seperti itu tidak dipercaya. */
 const utmText = (v: unknown): string | null => {
   if (typeof v === "number") return Number.isSafeInteger(v) ? String(v) : null;
-  return typeof v === "string" ? v.trim().slice(0, 200) || null : null;
+  return typeof v === "string" ? v.trim().slice(0, 600) || null : null;
 };
 
 /** Nama kunci (tanpa nilai) yang tampak berkaitan dengan atribusi: untuk memastikan bentuk payload nyata. */
@@ -230,11 +230,13 @@ export function attributionKeys(o: unknown, prefix = "", depth = 0): string[] {
 export function parseAttribution(data: Obj): SnapshotAttribution | null {
   const utm: Record<string, string> = {};
   let click: SnapshotAttribution["click"] = null;
+  let fbclid: string | null = null;
   const read = (o: Obj, short: boolean) => {
     for (const k of UTM_KEYS) {
       const v = utmText(o[k]) ?? (short ? utmText(o[k.slice(4)]) : null);
       if (v !== null) utm[k] ??= v;
     }
+    fbclid ??= utmText(o.fbclid);
     for (const k of ["_fbc", "fbc"]) {
       const ref = utmText(o[k]) === null ? null : String(o[k]).trim();
       const m = ref ? FBC_RE.exec(ref) : null;
@@ -248,7 +250,7 @@ export function parseAttribution(data: Obj): SnapshotAttribution | null {
     read(o, k.startsWith("utm"));
     if (isObj(o.utm)) read(o.utm, true);
   }
-  return Object.keys(utm).length > 0 || click ? { utm, click } : null;
+  return Object.keys(utm).length > 0 || click || fbclid ? { utm, click, ...(fbclid ? { fbclid } : {}) } : null;
 }
 
 /**

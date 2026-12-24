@@ -295,6 +295,8 @@ export interface AdInsightRow {
   frequency: number | null;
   frequency_previous: number | null;
   paid_orders: number;
+  /** Bagian paid_orders yang cocok lewat nama iklan, bukan ID. Tidak dikirim bila nol. */
+  name_matched_orders?: number;
   attributed_revenue: Money;
   /** null bila 0 order lunas. */
   cpa: Money | null;
@@ -432,6 +434,8 @@ export interface ReconReviewRequest {
 /** Pemisahan atribusi order lunas pada rentang (PRD 16, FE07). Setiap order lunas masuk tepat satu kelas utama. */
 export interface AdsAttribution {
   attributed: number;
+  /** Bagian attributed yang cocok lewat nama iklan, bukan ID. */
+  name_matched: number;
   unmatched: number;
   ambiguous: number;
   checkout_utm_only: number;

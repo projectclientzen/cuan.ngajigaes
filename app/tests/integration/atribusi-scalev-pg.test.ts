@@ -26,8 +26,8 @@ const fbc = (menitSebelum: number) => `fb.1.${ORDERED.getTime() - menitSebelum *
 const utm = () => ({ utm_source: "facebook", utm_medium: "paid_social", utm_content: adExt });
 
 const state = async (order: string) =>
-  (await ctx.pool.query<{ evidence_kind: string | null; match_status: string | null; ad_id: string | null; touched_at: Date | null; kind: string | null; utm: Record<string, string> | null }>(
-    `select t.evidence_kind, t.match_status, t.ad_id::text, t.touched_at, c.kind, t.utm from orders o
+  (await ctx.pool.query<{ match_by: string | null; fbclid: string | null; click_ref: string | null; evidence_kind: string | null; match_status: string | null; ad_id: string | null; touched_at: Date | null; kind: string | null; utm: Record<string, string> | null }>(
+    `select t.match_by, t.fbclid, t.click_ref, t.evidence_kind, t.match_status, t.ad_id::text, t.touched_at, c.kind, t.utm from orders o
        left join touches t on t.order_id = o.id and t.origin = 'scalev'
        left join credits c on c.order_id = o.id and c.kind <> 'assist'
       where o.store_id = $1 and o.external_id = $2`,
@@ -35,14 +35,14 @@ const state = async (order: string) =>
   )).rows;
 
 describe("jejak dari webhook", () => {
-  it("UTM saja: satu jejak checkout_utm, tanpa kredit iklan; event berulang dan event tanpa UTM tidak menggandakan atau menghapus", async () => {
+  it("UTM ber-ID iklan: satu jejak checkout_utm berkredit; event berulang dan event tanpa UTM tidak menggandakan atau menghapus", async () => {
     const o = uid("ATR1");
     await ingest(ctx, fx("order-created", o, uid("evt"), { data: utm() }));
     await ingest(ctx, fx("payment-received", o, uid("evt"), { data: utm() }));
     await ingest(ctx, fx("payment-received", o)); // tanpa UTM
     const s = await state(o);
     expect(s).toHaveLength(1);
-    expect(s[0]).toMatchObject({ evidence_kind: "checkout_utm", match_status: "matched", ad_id: adId, kind: "checkout_utm", touched_at: ORDERED });
+    expect(s[0]).toMatchObject({ evidence_kind: "checkout_utm", match_status: "matched", match_by: "id", ad_id: adId, kind: "primary", touched_at: ORDERED });
   });
 
   it("_fbc berwaktu + ID iklan: kredit paid ke iklan itu", async () => {
@@ -54,7 +54,7 @@ describe("jejak dari webhook", () => {
   it("klik bertanggal sesudah order tidak dipercaya; UTM organik tidak jadi iklan", async () => {
     const a = uid("ATR3");
     await ingest(ctx, fx("payment-received", a, uid("evt"), { data: { ...utm(), _fbc: fbc(-30) } }));
-    expect((await state(a))[0]).toMatchObject({ evidence_kind: "checkout_utm", kind: "checkout_utm" });
+    expect((await state(a))[0]).toMatchObject({ evidence_kind: "checkout_utm", kind: "primary" });
     const b = uid("ATR4");
     await ingest(ctx, fx("payment-received", b, uid("evt"), { data: { utm_source: "instagram", utm_medium: "organic" } }));
     expect((await state(b))[0]).toMatchObject({ evidence_kind: "none", kind: "organic" });
@@ -64,6 +64,77 @@ describe("jejak dari webhook", () => {
     const o = uid("ATR5");
     await ingest(ctx, fx("payment-received", o));
     expect((await state(o))[0]).toMatchObject({ evidence_kind: null, kind: null });
+  });
+});
+
+// Parameter URL iklan pemilik: utm_content berisi NAMA iklan, medium berisi penempatan, fbclid tanpa _fbc.
+describe("cocok nama iklan (attr-2)", () => {
+  const NAMA = "Kajian Sore | Paket A + Bonus";
+  let n = 0;
+  const iklan = async (name: string) =>
+    (await ctx.admin.query<{ id: string }>(
+      "insert into ads (account_id, adset_id, ad_ext, name) select account_id, adset_id, $2, $3 from ads where id = $1 returning id::text",
+      [adId, `88000000000${++n}`, name])).rows[0]!.id;
+  const pemilik = (content: string) => ({ utm_source: "FacebookAds", utm_medium: "Facebook_Mobile_Feed", utm_campaign: "Kampanye", utm_content: content, fbclid: "IwAR-uji" });
+  const order = async (kode: string, data: Record<string, unknown>) => {
+    const o = uid(kode);
+    await ingest(ctx, fx("payment-received", o, uid("evt"), { data }));
+    return o;
+  };
+
+  it("nama unik (mentah, %20, +, spasi ganda) berkredit; fbclid disimpan tanpa jadi klik", async () => {
+    const id = await iklan(NAMA);
+    for (const content of [NAMA, encodeURIComponent(NAMA), "Kajian+Sore+%7C+Paket+A+%2B+Bonus", "  Kajian  Sore | Paket A + Bonus "]) {
+      const o = await order("NM", pemilik(content));
+      expect((await state(o))[0]).toMatchObject({ evidence_kind: "checkout_utm", match_status: "matched", match_by: "name", ad_id: id, kind: "primary", fbclid: "IwAR-uji", click_ref: null });
+    }
+    // huruf besar-kecil berbeda, atau sumber bukan Meta: tidak dicocokkan
+    expect((await state(await order("NMC", pemilik(NAMA.toLowerCase()))))[0]).toMatchObject({ match_status: "unmatched", match_by: null, kind: "checkout_utm" });
+    expect((await state(await order("NMG", { utm_source: "google", utm_medium: "cpc", utm_content: NAMA })))[0]).toMatchObject({ match_status: "unmatched", ad_id: null });
+  });
+
+  it("nama dipakai dua iklan = ambigu tanpa kredit; hasil lama tidak berubah saat nama diganti atau digandakan", async () => {
+    await iklan("Nama Ganda");
+    await iklan("Nama Ganda");
+    expect((await state(await order("GD", pemilik("Nama Ganda"))))[0]).toMatchObject({ match_status: "ambiguous", ad_id: null, kind: "ambiguous" });
+
+    const id = await iklan("Nama Awal");
+    const o = uid("RN");
+    await ingest(ctx, fx("order-created", o, uid("evt"), { data: pemilik("Nama Awal") }));
+    await ctx.admin.query("update ads set name = 'Nama Sesudah Diganti' where id = $1", [id]);
+    await iklan("Nama Awal");
+    await ingest(ctx, fx("payment-received", o, uid("evt"), { data: pemilik("Nama Awal") }));
+    expect((await state(o))[0]).toMatchObject({ match_status: "matched", match_by: "name", ad_id: id, kind: "primary" });
+  });
+
+  it("ID iklan yang menyusul lewat utm_term menggantikan cocok-nama", async () => {
+    await iklan("Nama Dengan ID");
+    const o = await order("TM", { ...pemilik("Nama Dengan ID"), utm_term: adExt });
+    expect((await state(o))[0]).toMatchObject({ match_status: "matched", match_by: "id", ad_id: adId, kind: "primary" });
+  });
+
+  it("backfill menerapkan ulang order yang sudah punya jejak dan menghitung ID, nama, ambigu, tanpa UTM", async () => {
+    const o = await order("BFNM", pemilik("Iklan Menyusul"));
+    expect((await state(o))[0]).toMatchObject({ match_status: "unmatched", kind: "checkout_utm" });
+    await iklan("Iklan Menyusul");
+    const sejak = new Date("2026-12-01T00:00:00Z");
+    const kering = await backfillTouches(ctx.pool, { terapkan: false, sejak });
+    expect(kering.galat).toEqual([]);
+    expect(kering.jejak_diperbarui).toBeGreaterThanOrEqual(1);
+    expect(kering.cocok_nama).toBeGreaterThanOrEqual(5);
+    expect(kering.cocok_id).toBeGreaterThanOrEqual(1);
+    expect(kering.ambigu).toBe(1);
+    const total = (await ctx.pool.query<{ n: number }>("select count(*)::int as n from orders o where ordered_at >= $1 and order_status <> 'draft' and not exists (select 1 from touches t where t.order_id = o.id and t.origin = 'scalev' and t.utm <> '{}'::jsonb)", [sejak])).rows[0]!.n;
+    expect(kering.tanpa_utm).toBe(total);
+    expect((await state(o))[0]).toMatchObject({ kind: "checkout_utm" });
+    await backfillTouches(ctx.pool, { terapkan: true, sejak });
+    expect((await state(o))[0]).toMatchObject({ match_by: "name", kind: "primary" });
+    const ulang = await backfillTouches(ctx.pool, { terapkan: true, sejak });
+    expect([ulang.jejak_baru, ulang.jejak_diperbarui]).toEqual([0, 0]);
+
+    const toko = (await ctx.pool.query<{ code: string }>("select code from stores where id = $1", [ctx.demo.storeUuid])).rows[0]!.code;
+    const repo = createPostgresRepository({ fixtures: false, live: true, db: () => ctx.pool });
+    expect((await repo.getOrders(toko)).filter((x) => x.byName).length).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -130,7 +201,7 @@ describe("backfill", () => {
     });
     const r = await backfillTouches(ctx.pool, { terapkan: true, sejak: new Date("2026-12-01T00:00:00Z"), klienUntuk: () => src });
     expect(r.detail_api_dibaca).toBeGreaterThan(0);
-    expect((await state(o))[0]).toMatchObject({ evidence_kind: "checkout_utm", kind: "checkout_utm" });
+    expect((await state(o))[0]).toMatchObject({ evidence_kind: "checkout_utm", kind: "primary" });
   });
 });
 

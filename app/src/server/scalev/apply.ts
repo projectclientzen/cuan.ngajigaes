@@ -426,7 +426,7 @@ interface InboxRow {
 
 /** Gabungan atribusi dua sumber; `utama` menang per kunci. */
 export const mergeAttribution = (utama: OrderSnapshot["attribution"], lain: OrderSnapshot["attribution"]): OrderSnapshot["attribution"] =>
-  utama && lain ? { utm: { ...lain.utm, ...utama.utm }, click: utama.click ?? lain.click } : (utama ?? lain ?? null);
+  utama && lain ? { ...lain, ...utama, utm: { ...lain.utm, ...utama.utm }, click: utama.click ?? lain.click } : (utama ?? lain ?? null);
 
 function mergeDetail(ev: OrderSnapshot, d: OrderSnapshot): OrderSnapshot {
   return {

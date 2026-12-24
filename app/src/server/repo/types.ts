@@ -59,6 +59,8 @@ export interface RawOrder {
   status: "Lunas" | "Menunggu";
   /** Klasifikasi akuisisi; kosong pada mode demo (hanya ad null/bukan-null yang diketahui). */
   attr?: AttrClass;
+  /** Kredit iklan lewat kecocokan nama iklan (bukan ID). */
+  byName?: boolean;
   /** Dibantu WhatsApp (terpisah dari kelas utama; tidak menambah omzet). */
   waAssist?: boolean;
   /** Indeks iklan kandidat bila atribusi ambigu. */
