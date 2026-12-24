@@ -222,3 +222,11 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - MZ: "Aku ingin persesi login sekitar 3 jam". Sesi berakhir setelah 3 jam tanpa tindakan pengguna (sebelumnya 60 menit, nilai bawaan rekayasa, bukan dari PRD). Batas mutlak 12 jam sejak masuk tetap.
 - Risiko diterima: sesi pemilik yang tercuri (R-61) bisa dipakai paling lama 3 jam menganggur. Pengaman tetap: MFA wajib, perubahan pengaturan butuh kode authenticator baru dalam 10 menit, ganti sandi mencabut sesi lain.
 - Webhook Scalev di dashboard sudah dipastikan pemilik sama dengan alamat produksi (24 Des).
+
+### Keputusan MZ 24 Des 2026: atribusi UTM dihitung (attr-2)
+
+- MZ: "Ya hitung UTM". Order dengan UTM checkout yang menunjuk satu iklan Meta mendapat kredit teratribusi (masuk "Order teratribusi" dan ROAS internal), tidak lagi hanya bukti klik `_fbc`.
+- Parameter URL iklan pemilik saat ini memakai `utm_content={{ad.name}}` (nama iklan), `utm_campaign={{campaign.name}}`, `utm_medium={{placement}}`, ditambah `fbclid` dari Meta. Belum ada ID iklan.
+- Aturan: ID iklan cocok persis (dari `utm_id`/`utm_term`/`utm_content` berisi digit) = kredit. Nama iklan cocok persis dengan **tepat satu** iklan di akun yang terhubung = kredit berlabel "cocok nama"; nama yang dipakai lebih dari satu iklan = ambigu, tanpa kredit. Ini pengecualian sadar atas larangan join nama di PRD 16, disetujui pemilik.
+- Saran ke pemilik: tambahkan `utm_term={{ad.id}}` di parameter URL iklan supaya pencocokan memakai ID, tanpa mengubah laporan berbasis nama.
+- Webhook Scalev terbukti: order asli 24 Des 08.44–08.47 WIB tercatat Delivered.
