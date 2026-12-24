@@ -126,6 +126,7 @@ export async function buildOverview(ctx: AuthContext, p: ResolvedPeriod): Promis
       name: r.product.name,
       kind: r.product.kind,
       color: r.product.color,
+      ...(r.product.image ? { image: r.product.image } : {}),
       units: r.units,
       paid_revenue: money(r.revenue),
       spend: showSpend ? money(r.spend) : null,

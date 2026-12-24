@@ -113,7 +113,7 @@ export function IklanView() {
             className={styles.tiles}
             items={[
               { label: "Belanja Meta", value: rp(Number(data.summary.spend)), note: "Termasuk iklan tanpa order" },
-              { label: "Order teratribusi", value: num(data.summary.paid_orders_attributed), note: `${num(data.unattributed_orders)} tanpa atribusi iklan` },
+              { label: "Order teratribusi", value: num(data.summary.paid_orders_attributed), note: `${num(data.unattributed_orders)} tanpa atribusi iklan${att?.checkout_utm_only ? `, ${num(att.checkout_utm_only)} di antaranya ber-UTM checkout` : ""}` },
               { label: "CPA paid", value: data.summary.cpa === null ? null : rp(Number(data.summary.cpa)), note: "Biaya per order lunas" },
               { label: "ROAS internal", value: data.summary.roas === null ? null : mult(data.summary.roas), note: "Omzet teratribusi ÷ belanja" },
             ]}

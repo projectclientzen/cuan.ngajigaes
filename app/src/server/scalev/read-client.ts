@@ -6,13 +6,16 @@
 import type { Env } from "../env";
 import { resolveSecret } from "../secrets";
 import { ConnectorDisabledError, DetailUnavailableError, scrub } from "./errors";
-import { normalizeOrderData } from "./payload";
-import type { OrderSnapshot } from "./types";
+import { attributionKeys, normalizeOrderData, parseAttribution } from "./payload";
+import type { OrderSnapshot, SnapshotAttribution } from "./types";
 
 export interface ScalevOrderListItem {
   externalId: string;
   updatedAt: Date;
   paymentStatus: string | null;
+  /** UTM bila daftar memuatnya (belum terbukti ada di detail). */
+  attribution?: SnapshotAttribution | null;
+  attributionKeys?: string[];
 }
 
 export interface ListOrdersQuery {
@@ -180,6 +183,8 @@ export class HttpScalevReadClient implements ScalevReadClient {
       next_cursor: q.cursor ?? undefined,
     }, 4, 30_000)) as { data?: { order_id: string; last_updated_at?: string; updated_at?: string; payment_status?: string | null }[]; next_cursor?: string | null } | null;
     const items = (body?.data ?? []).map((x) => ({
+      attribution: parseAttribution(x as Record<string, unknown>),
+      attributionKeys: attributionKeys(x),
       externalId: String(x.order_id),
       updatedAt: new Date(String(x.last_updated_at ?? x.updated_at ?? "")),
       paymentStatus: x.payment_status ?? null,

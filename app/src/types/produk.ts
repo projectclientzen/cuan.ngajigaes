@@ -29,6 +29,8 @@ export interface ProductRow {
   kind: string;
   /** Warna sampul mini. */
   color: string;
+  /** Gambar dari katalog Scalev; tidak ada = sampul warna. */
+  image?: string;
   price: Money;
   readiness: Readiness;
   sales_status: SalesStatus;
@@ -64,6 +66,8 @@ export interface RingkasanKatalog {
   tanpa_harga: number;
   /** Varian bertipe fisik di Scalev; tetap diimpor, periksa bila tidak seharusnya ada. */
   fisik: number;
+  /** Varian bergambar dan host gambarnya (hanya host yang diizinkan CSP yang tampil). */
+  gambar?: { varian: number; host: string[] };
   /** Pemetaan manual yang ID variannya tidak ada di katalog. */
   tidak_cocok: number;
   /** Dilewati: produknya sudah dipetakan ke varian lain di toko ini. */

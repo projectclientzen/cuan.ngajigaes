@@ -58,7 +58,7 @@ export function ProductDetailView({ id }: { id: string }) {
             <Panel pad aria-label="Ringkasan produk">
               <div className={styles.top}>
                 <span className={styles.cover}>
-                  <ProductCover color={p.color} label={/^\d+/.exec(p.name)?.[0]} />
+                  <ProductCover color={p.color} label={/^\d+/.exec(p.name)?.[0]} src={p.image} alt={p.name} />
                   <span className={styles.badges}>
                     {badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : null}
                     {p.testing && p.stage === "active" ? <StatusBadge tone="amber">Tes berjalan</StatusBadge> : null}

@@ -45,6 +45,12 @@ export interface SnapshotRefund {
   lines: { line: string; amount: number }[];
 }
 
+export interface SnapshotAttribution {
+  utm: Record<string, string>;
+  /** Cookie _fbc; waktu klik tertanam di nilainya. null = waktu klik tidak diketahui. */
+  click: { ref: string; at: Date } | null;
+}
+
 /** Kondisi order pada satu momen. Nilai null = payload tidak melaporkan bidang itu. */
 export interface OrderSnapshot {
   externalId: string;
@@ -63,6 +69,10 @@ export interface OrderSnapshot {
   /** Fee payment gateway dan Scalev (rupiah). null/kosong = belum dilaporkan, bukan nol. */
   paymentFee?: number | null;
   scalevFee?: number | null;
+  /** UTM dan cookie klik bila payload memuatnya. null/kosong = tidak dilaporkan. */
+  attribution?: SnapshotAttribution | null;
+  /** Nama kunci atribusi yang terlihat di payload (tanpa nilai). */
+  attributionKeys?: string[];
   /** Waktu pembaruan terakhir menurut sumber (API baca). */
   updatedAt: Date | null;
 }
