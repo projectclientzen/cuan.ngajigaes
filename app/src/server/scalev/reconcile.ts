@@ -4,8 +4,9 @@
 import type { Pool } from "pg";
 import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { resolveSecret } from "../secrets";
-import { attributeOrderTx, recordOrderTouch } from "../meta/attribution";
-import { applySnapshot, mergeAttribution, type Origin } from "./apply";
+import { attributeOrderTx, BELUM_BACA_DETAIL, recordOrderTouch } from "../meta/attribution";
+import { applySnapshot, type Origin } from "./apply";
+import { mergeAttribution } from "./payload";
 import { DetailUnavailableError, safeErrorMessage } from "./errors";
 import type { ScalevReadClient } from "./read-client";
 import { isComplete, type OrderSnapshot } from "./types";
@@ -160,17 +161,19 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
       out.pages++;
       out.examined += res.items.length;
       // Hanya order yang tidak ada atau lebih tua dari sumber yang diambil detailnya (hemat kuota API).
+      // Malam: order lunas yang baru dikenal dari URL webhook dibaca detailnya (metadata.fbc hanya ada di sana).
       const existing = new Map(
-        (await rows<{ external_id: string; last_event_at: Date | null; paid_at_missing: boolean; fee_missing: boolean }>(
+        (await rows<{ external_id: string; last_event_at: Date | null; paid_at_missing: boolean; fee_missing: boolean; detail_belum: boolean }>(
           pool,
-          "select external_id, last_event_at, paid_at_missing, (paid_at is not null and (payment_fee is null or scalev_fee is null)) as fee_missing from orders where store_id = $1 and external_id = any($2)",
+          `select external_id, last_event_at, paid_at_missing, (paid_at is not null and (payment_fee is null or scalev_fee is null)) as fee_missing,
+                  (paid_at is not null and ${BELUM_BACA_DETAIL}) as detail_belum from orders o where store_id = $1 and external_id = any($2)`,
           [conn.store_id, res.items.map((i) => i.externalId)],
         )).map((r) => [r.external_id, r]),
       );
       for (const it of res.items) {
         if (!out.watermark || it.updatedAt > out.watermark) out.watermark = it.updatedAt;
         const cur = existing.get(it.externalId);
-        const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing;
+        const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing || (opts.kind === "nightly" && cur.detail_belum);
         if (need) await applyOne(it.externalId, it.updatedAt, it.attribution);
         else seen.add(it.externalId);
       }
@@ -212,13 +215,19 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   return out;
 }
 
-/** Order bisa datang sebelum iklannya tersinkron dari Meta: jejak ber-ID yang belum cocok dicoba lagi (30 hari). */
+/**
+ * Order bisa datang sebelum iklannya tersinkron dari Meta: jejak yang belum cocok dicoba lagi, dan cocok-nama
+ * dinaikkan bila ID-nya kini dikenal (30 hari). shortcut: semua jejak belum cocok ber-utm_content dicoba tiap
+ * tarik ulang; batasi ke iklan yang baru tersinkron bila jumlahnya ribuan.
+ */
 async function rematchTouches(pool: Pool, storeUuid: string, now: Date): Promise<void> {
   const open = await rows<{ order_id: string; ordered_at: Date }>(
     pool,
     `select t.order_id::text, o.ordered_at from touches t join orders o on o.id = t.order_id
-      where t.store_id = $1 and t.origin = 'scalev' and t.match_status = 'unmatched' and o.ordered_at > $2::timestamptz - interval '30 days'
-        and exists (select 1 from ads a where a.ad_ext in (t.utm->>'utm_content', t.utm->>'utm_id', t.utm->>'utm_term'))`,
+      where t.store_id = $1 and t.origin = 'scalev' and o.ordered_at > $2::timestamptz - interval '30 days'
+        and ((t.match_status = 'unmatched' and t.utm ? 'utm_content')
+          or ((t.match_status = 'unmatched' or t.match_by = 'name')
+              and exists (select 1 from ads a where a.ad_ext in (t.utm->>'utm_content', t.utm->>'utm_id', t.utm->>'utm_term'))))`,
     [storeUuid, now],
   );
   for (const t of open) {

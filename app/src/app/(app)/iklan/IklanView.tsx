@@ -26,6 +26,11 @@ const columns: Column<AdInsightRow>[] = [
       <>
         <b>{r.name}</b>
         <small>{r.campaign}</small>
+        {r.name_matched_orders ? (
+          <small>
+            <StatusBadge tone="gray">{`${num(r.name_matched_orders)} cocok nama`}</StatusBadge>
+          </small>
+        ) : null}
       </>
     ),
   },
@@ -191,10 +196,10 @@ export function IklanView() {
           </Panel>
           {att ? (
             <Panel title="Cakupan atribusi" className={styles.panel} aria-label="Cakupan atribusi">
-              <Row label="Teratribusi" sub="Klik berbayar terakhir terverifikasi, 7 hari sebelum order" value={num(att.attributed)} />
-              <Row label="Belum cocok" sub="Tanpa bukti ID iklan atau klik" value={num(att.unmatched)} />
-              <Row label="Ambigu" sub="Beberapa iklan pada klik terakhir; saran iklan terkait ditahan" value={num(att.ambiguous)} />
-              <Row label="UTM checkout saja" sub="Tanpa waktu klik; bukan kredit tingkat iklan" value={num(att.checkout_utm_only)} />
+              <Row label="Teratribusi" sub={`Klik iklan terverifikasi atau UTM checkout yang menunjuk satu iklan${att.name_matched ? `; ${num(att.name_matched)} di antaranya cocok nama` : ""}`} value={num(att.attributed)} />
+              <Row label="Belum cocok" sub="Tanpa bukti klik atau UTM iklan" value={num(att.unmatched)} />
+              <Row label="Ambigu" sub="Beberapa iklan pada klik terakhir, atau nama iklan dipakai ganda" value={num(att.ambiguous)} />
+              <Row label="UTM checkout saja" sub="UTM tidak menunjuk satu iklan yang dikenal; tanpa kredit iklan" value={num(att.checkout_utm_only)} />
               <Row label="Organik" value={num(att.organic)} />
               <Row label="Dibantu WhatsApp" sub={`Terpisah dari kelas utama. Omzet ${rp(Number(att.whatsapp_assisted_revenue))} sudah ada di omzet bisnis, bukan tambahan`} value={num(att.whatsapp_assisted)} />
             </Panel>

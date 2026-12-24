@@ -114,6 +114,7 @@ export function adRow(ds: Dataset, index: number, range: DayRange, metaStale: bo
     product_id: `product-${ad.product}`,
     product_name: product?.name ?? "",
     ...toPrevious(cur),
+    ...(cur.namedPaid > 0 ? { name_matched_orders: cur.namedPaid } : {}),
     frequency,
     frequency_previous: frequencyPrev,
     reach: exact?.reach ?? null,
@@ -188,13 +189,14 @@ function groupRows(ds: Dataset, range: DayRange, level: Exclude<AdLevel, "ad">, 
 export function attributionBreakdown(orders: readonly RawOrder[], range: DayRange): AdsAttribution | null {
   if (orders.length === 0 || orders[0]!.attr === undefined) return null;
   const c = clampToData(range);
-  const out: AdsAttribution = { attributed: 0, unmatched: 0, ambiguous: 0, checkout_utm_only: 0, organic: 0, whatsapp_assisted: 0, whatsapp_assisted_revenue: "0" };
+  const out: AdsAttribution = { attributed: 0, name_matched: 0, unmatched: 0, ambiguous: 0, checkout_utm_only: 0, organic: 0, whatsapp_assisted: 0, whatsapp_assisted_revenue: "0" };
   if (!c) return out;
   let waRev = 0;
   for (const d of paidDays(orders, c.from, c.to)) {
     const n = (k: string) => d.byAttr.get(k) ?? 0;
     out.attributed += n("primary");
     out.ambiguous += n("ambiguous");
+    for (const t of d.namedByAd.values()) out.name_matched += t.count;
     out.checkout_utm_only += n("checkout_utm");
     out.organic += n("organic");
     out.unmatched += d.count - n("primary") - n("ambiguous") - n("checkout_utm") - n("organic");

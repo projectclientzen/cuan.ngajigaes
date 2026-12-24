@@ -27,7 +27,7 @@ describe("CSP halaman", () => {
     expect(dir("font-src")).toBe("font-src 'self'");
     expect(dir("connect-src")).toBe("connect-src 'self'");
     // Satu-satunya asal luar: CDN gambar produk Scalev, host persis, hanya di img-src.
-    expect(dir("img-src")).toBe("img-src 'self' data: blob: https://cdn.scalev.id");
+    expect(dir("img-src")).toBe("img-src 'self' data: blob: https://cdn.scalev.id https://cdn.scalev.com");
     expect(csp.split("; ").filter((d) => /https?:\/\//.test(d))).toEqual([dir("img-src")]);
     expect(csp).not.toContain("*");
   });

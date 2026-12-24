@@ -47,6 +47,8 @@ export interface AdPeriodStats {
   cpa: number | null;
   /** null bila belanja 0. */
   roas: number | null;
+  /** Order lunas teratribusi lewat nama iklan (bagian dari paid). */
+  namedPaid: number;
 }
 
 /** Jumlah yang menjadi null begitu satu bagiannya tidak diketahui. */
@@ -75,6 +77,7 @@ export function adPeriodStats(
   let clicks = 0;
   let paid = 0;
   let revenue = 0;
+  let namedPaid = 0;
   let metaPurchases: number | null = 0;
   let metaValue: number | null = 0;
   if (c) {
@@ -93,6 +96,7 @@ export function adPeriodStats(
         paid += t.count;
         revenue += t.revenue;
       }
+      namedPaid += d.namedByAd.get(adId)?.count ?? 0;
     }
   }
   return {
@@ -101,6 +105,7 @@ export function adPeriodStats(
     clicks,
     paid,
     revenue,
+    namedPaid,
     metaPurchases,
     metaValue,
     ctr: impressions > 0 ? (clicks / impressions) * 100 : null,

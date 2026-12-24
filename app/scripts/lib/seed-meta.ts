@@ -116,7 +116,7 @@ export async function seedMetaSimulation(url: string): Promise<SeedMetaSummary> 
     const at = async (ext: string) => (await pool.query<{ t: Date }>("select ordered_at as t from orders where store_id = $1 and external_id = $2", [storeUuid, ext])).rows[0]!.t;
     const minus = (x: Date, min: number) => new Date(x.getTime() - min * 60_000);
     const [utmO, orgO, ambO] = [dec[0]!, dec[1]!, nov[0]!];
-    await recordTouch(pool, { storeId: storeUuid, orderId: await orderUuid(utmO), source: "meta_paid", evidenceKind: "checkout_utm", utm: { utm_source: "facebook", utm_content: SEED_META.adExt(0) }, touchedAt: minus(await at(utmO), 2) });
+    await recordTouch(pool, { storeId: storeUuid, orderId: await orderUuid(utmO), source: "meta_paid", evidenceKind: "checkout_utm", utm: { utm_source: "facebook", utm_content: "materi-tidak-dikenal" }, touchedAt: minus(await at(utmO), 2) });
     await recordTouch(pool, { storeId: storeUuid, orderId: await orderUuid(orgO), source: "organic", evidenceKind: "none", utm: { utm_source: "instagram", utm_medium: "organic" }, touchedAt: minus(await at(orgO), 60) });
     const tAmb = minus(await at(ambO), 20);
     await recordTouch(pool, { storeId: storeUuid, orderId: await orderUuid(ambO), source: "meta_paid", evidenceKind: "click_id", clickRef: "sim-click-amb-1", adExt: SEED_META.adExt(0), touchedAt: tAmb });

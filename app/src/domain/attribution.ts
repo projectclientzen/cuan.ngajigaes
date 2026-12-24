@@ -1,7 +1,8 @@
 // Atribusi akuisisi (PRD 16, ERD 11.3). Murni: menerima order dan jejak, mengembalikan SATU klasifikasi
-// akuisisi per order ditambah bantuan WhatsApp terpisah. Tidak ada penyambungan lewat nama iklan atau pixel ID.
+// akuisisi per order ditambah bantuan WhatsApp terpisah. Tidak memakai pixel ID; pencocokan nama iklan (keputusan
+// pemilik 24 Des 2026) terjadi saat jejak disimpan, di sini hanya statusnya yang dibaca.
 
-export const ATTRIBUTION_RULE_VERSION = "attr-1";
+export const ATTRIBUTION_RULE_VERSION = "attr-2";
 /** Klik berbayar terakhir yang dapat diverifikasi dalam 7 hari sebelum order. */
 export const CLICK_WINDOW_MS = 7 * 86_400_000;
 /** Batas pembayaran 7 hari sejak order (usulan PRD 16; parameter uji). */
@@ -72,8 +73,11 @@ export function classifyOrder(order: OrderInput, touches: readonly TouchInput[])
 
   const utm = touches.filter((t) => t.evidenceKind === "checkout_utm" && t.source === "meta_paid");
   if (utm.length > 0) {
-    const t = utm.reduce((a, b) => (b.touchedAt > a.touchedAt ? b : a));
-    // Waktu klik tidak diketahui: tidak ada kredit tingkat iklan, hanya label atribusi checkout.
+    // Kredit hanya dari UTM dalam jendela yang sama dengan klik; di luar itu tetap dicatat tanpa kredit iklan.
+    const recent = utm.filter((t) => t.touchedAt.getTime() <= o && t.touchedAt.getTime() >= o - CLICK_WINDOW_MS);
+    const t = (recent.length > 0 ? recent : utm).reduce((a, b) => (b.touchedAt > a.touchedAt ? b : a));
+    if (recent.length > 0 && t.matchStatus === "ambiguous") return { ...base, kind: "ambiguous", touchId: t.id, adId: null, basis: "AMBIGUOUS_UTM" };
+    if (recent.length > 0 && t.matchStatus === "matched" && t.adId !== null) return { ...base, kind: "primary", touchId: t.id, adId: t.adId, basis: "UTM_CHECKOUT_AD" };
     return { ...base, kind: "checkout_utm", touchId: t.id, adId: null, basis: "UTM_CHECKOUT_ONLY" };
   }
 

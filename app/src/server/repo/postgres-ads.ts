@@ -15,6 +15,7 @@ export interface AdsReaderOptions {
 }
 
 export interface OrderAttribution {
+  byName?: boolean;
   ad: number | null;
   attr: AttrClass;
   waAssist: boolean;
@@ -131,7 +132,7 @@ export function createAdsReader(o: AdsReaderOptions) {
       // Puluhan ribu baris dikirim sebagai satu JSON: jauh lebih murah diurai daripada baris pg satu per satu.
       const [packed] = await rows<{ j: string | null }>(
         o.db(),
-        `select json_agg(json_build_array(ord.external_id, c.kind, t.ad_id::text, c.candidates,
+        `select json_agg(json_build_array(ord.external_id, c.kind, t.ad_id::text, t.match_by, c.candidates,
                   exists (select 1 from credits w where w.order_id = ord.id and w.kind = 'assist')))::text as j
            from orders ord
            join credits c on c.order_id = ord.id and c.kind <> 'assist'
@@ -140,10 +141,11 @@ export function createAdsReader(o: AdsReaderOptions) {
         [storeUuid],
       );
       const out = new Map<string, OrderAttribution>();
-      for (const [ext, kind, adId, candidates, wa] of JSON.parse(packed?.j ?? "[]") as [string, AttrClass, string | null, string[] | null, boolean][]) {
+      for (const [ext, kind, adId, matchBy, candidates, wa] of JSON.parse(packed?.j ?? "[]") as [string, AttrClass, string | null, string | null, string[] | null, boolean][]) {
         out.set(ext, {
           ad: kind === "primary" && adId !== null ? (idx.get(adId) ?? null) : null,
           attr: kind,
+          byName: kind === "primary" && matchBy === "name",
           waAssist: wa,
           ambiguousAds: (candidates ?? []).map((c) => idx.get(c)).filter((n): n is number => n !== undefined),
         });

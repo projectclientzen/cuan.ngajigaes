@@ -212,10 +212,13 @@ const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ut
 const NESTED_KEYS = ["utm", "utm_data", "utm_params", "attribution", "tracking", "metadata"] as const;
 const FBC_RE = /^fb\.\d\.(\d{13})\.[\w-]{1,400}$/;
 
-/** Teks pendek. Angka di atas 2^53 sudah kehilangan digit saat JSON diurai, jadi ID seperti itu tidak dipercaya. */
+/**
+ * Teks pendek. Angka di atas 2^53 sudah kehilangan digit saat JSON diurai, jadi ID seperti itu tidak dipercaya.
+ * NUL dan surrogate tunggal (bisa muncul dari potongan emoji) ditolak jsonb, jadi dibuang.
+ */
 const utmText = (v: unknown): string | null => {
   if (typeof v === "number") return Number.isSafeInteger(v) ? String(v) : null;
-  return typeof v === "string" ? v.trim().slice(0, 200) || null : null;
+  return typeof v === "string" ? v.trim().slice(0, 600).replace(/[\0\p{Surrogate}]/gu, "") || null : null;
 };
 
 /** Nama kunci (tanpa nilai) yang tampak berkaitan dengan atribusi: untuk memastikan bentuk payload nyata. */
@@ -227,14 +230,37 @@ export function attributionKeys(o: unknown, prefix = "", depth = 0): string[] {
   ]);
 }
 
+/**
+ * Gabung dua bacaan atribusi. Per kunci: bidang utm_* (detail order) selalu menang atas query event_source_url,
+ * apa pun urutan datangnya; sesama sumber, `utama` menang.
+ */
+export function mergeAttribution(utama: SnapshotAttribution | null | undefined, lain: SnapshotAttribution | null | undefined): SnapshotAttribution | null {
+  if (!utama || !lain) return utama ?? lain ?? null;
+  const utm = { ...lain.utm };
+  const dariUrl = new Set(lain.utmUrl);
+  for (const [k, v] of Object.entries(utama.utm)) {
+    const url = utama.utmUrl?.includes(k) ?? false;
+    if (url && k in utm && !dariUrl.has(k)) continue;
+    utm[k] = v;
+    if (url) dariUrl.add(k);
+    else dariUrl.delete(k);
+  }
+  const fbclid = utama.fbclid ?? lain.fbclid;
+  return { utm, ...(dariUrl.size > 0 ? { utmUrl: [...dariUrl].sort() } : {}), click: utama.click ?? lain.click, ...(fbclid ? { fbclid } : {}) };
+}
+
 export function parseAttribution(data: Obj): SnapshotAttribution | null {
   const utm: Record<string, string> = {};
   let click: SnapshotAttribution["click"] = null;
+  let fbclid: string | null = null;
+  const urls: string[] = [];
   const read = (o: Obj, short: boolean) => {
     for (const k of UTM_KEYS) {
       const v = utmText(o[k]) ?? (short ? utmText(o[k.slice(4)]) : null);
       if (v !== null) utm[k] ??= v;
     }
+    fbclid ??= utmText(o.fbclid);
+    if (typeof o.event_source_url === "string") urls.push(o.event_source_url);
     for (const k of ["_fbc", "fbc"]) {
       const ref = utmText(o[k]) === null ? null : String(o[k]).trim();
       const m = ref ? FBC_RE.exec(ref) : null;
@@ -248,7 +274,24 @@ export function parseAttribution(data: Obj): SnapshotAttribution | null {
     read(o, k.startsWith("utm"));
     if (isObj(o.utm)) read(o.utm, true);
   }
-  return Object.keys(utm).length > 0 || click ? { utm, click } : null;
+  // Webhook Scalev hanya membawa UTM di query URL halaman checkout. Bidang UTM eksplisit tetap menang.
+  const utmUrl = new Set<string>();
+  for (const raw of urls) {
+    let query: URLSearchParams;
+    try {
+      query = new URL(raw).searchParams;
+    } catch {
+      continue;
+    }
+    for (const k of UTM_KEYS) {
+      const v = utmText(query.get(k));
+      if (v === null || k in utm) continue;
+      utm[k] = v;
+      utmUrl.add(k);
+    }
+    fbclid ??= utmText(query.get("fbclid"));
+  }
+  return Object.keys(utm).length > 0 || click || fbclid ? { utm, ...(utmUrl.size > 0 ? { utmUrl: [...utmUrl].sort() } : {}), click, ...(fbclid ? { fbclid } : {}) } : null;
 }
 
 /**
