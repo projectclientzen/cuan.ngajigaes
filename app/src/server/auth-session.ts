@@ -45,18 +45,20 @@ export interface ResolvedSession {
   user: SessionUser;
   storeUuid: string | null;
   mfaVerifiedAt: Date | null;
+  /** Masuk lewat perangkat tepercaya: bukan verifikasi MFA, hanya membuka gerbang pemilik. */
+  viaTrustedDevice: boolean;
   expiresAt: Date;
 }
 
 export async function createSession(
   q: Queryable,
-  p: { userId: string; storeUuid: string | null; ipHash: string | null; uaHash: string | null; mfaVerifiedAt: Date | null; now: Date },
+  p: { userId: string; storeUuid: string | null; ipHash: string | null; uaHash: string | null; mfaVerifiedAt: Date | null; trustedDeviceId?: string | null; now: Date },
 ): Promise<{ id: string; expiresAt: Date }> {
   const expiresAt = new Date(p.now.getTime() + SESSION_ABSOLUTE_SEC * 1000);
   const r = await q.query<{ id: string }>(
-    `insert into auth_sessions (user_id, store_id, created_at, last_seen_at, expires_at, mfa_verified_at, ip_hash, user_agent_hash)
-     values ($1, $2, $3, $3, $4, $5, $6, $7) returning id`,
-    [p.userId, p.storeUuid, p.now, expiresAt, p.mfaVerifiedAt, p.ipHash, p.uaHash],
+    `insert into auth_sessions (user_id, store_id, created_at, last_seen_at, expires_at, mfa_verified_at, ip_hash, user_agent_hash, trusted_device_id)
+     values ($1, $2, $3, $3, $4, $5, $6, $7, $8) returning id`,
+    [p.userId, p.storeUuid, p.now, expiresAt, p.mfaVerifiedAt, p.ipHash, p.uaHash, p.trustedDeviceId ?? null],
   );
   return { id: r.rows[0]!.id, expiresAt };
 }
@@ -101,11 +103,11 @@ export async function resolveSession(q: Queryable, sid: string, now: Date = new 
   if (!isUuid(sid)) return null;
   const idleCutoff = new Date(now.getTime() - SESSION_IDLE_SEC * 1000);
   const r = await q.query<{
-    id: string; user_id: string; store_id: string | null; mfa_verified_at: Date | null; expires_at: Date; last_seen_at: Date;
+    id: string; user_id: string; store_id: string | null; mfa_verified_at: Date | null; expires_at: Date; last_seen_at: Date; trusted_device_id: string | null;
     login: string; display_name: string; initials: string; roles: string[]; active: boolean; mfa_required: boolean;
     password_must_change: boolean; temp_password_expires_at: Date | null;
   }>(
-    `select s.id, s.user_id, s.store_id, s.mfa_verified_at, s.expires_at, s.last_seen_at,
+    `select s.id, s.user_id, s.store_id, s.mfa_verified_at, s.expires_at, s.last_seen_at, s.trusted_device_id,
             u.login, u.display_name, u.initials, u.roles, u.active, u.mfa_required, u.password_must_change, u.temp_password_expires_at
        from auth_sessions s join users u on u.id = s.user_id
       where s.id = $1 and s.revoked_at is null and s.expires_at > $2 and s.last_seen_at > $3`,
@@ -131,6 +133,7 @@ export async function resolveSession(q: Queryable, sid: string, now: Date = new 
     user: { id: s.user_id, login: s.login, name: s.display_name, initials: s.initials, roles, mfaRequired: s.mfa_required, mustChangePassword: s.password_must_change },
     storeUuid: s.store_id,
     mfaVerifiedAt: s.mfa_verified_at,
+    viaTrustedDevice: s.trusted_device_id !== null,
     expiresAt: s.expires_at,
   };
 }

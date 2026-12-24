@@ -10,12 +10,14 @@ import { revokeSession } from "@/server/auth-session";
 import { getPool } from "@/server/db/pool";
 import { getEnv } from "@/server/env";
 import { getSession } from "@/server/session";
+import { deviceCookie, readDeviceToken } from "@/server/trusted-device";
 
 const demoBody = z.object({ role: z.enum(ROLES) });
 const loginBody = z.object({
   login: z.string().trim().min(3).max(120),
   password: z.string().min(1).max(200),
   code: z.string().trim().max(32).optional(),
+  remember: z.boolean().optional(),
 });
 
 /**
@@ -53,6 +55,7 @@ export async function POST(req: Request) {
     previousSessionId: s.sid ?? null,
     mfaKey: env.mfaKey,
     live: env.mode === "live",
+    deviceToken: readDeviceToken(req),
   });
   switch (r.status) {
     case "invalid":
@@ -74,7 +77,10 @@ export async function POST(req: Request) {
       s.simulation = undefined;
       s.sid = r.sessionId;
       await s.save();
-      return json({ ok: true, role: r.role, store_id: r.storeCode, mfa_enroll_required: r.mfaEnrollRequired, password_change_required: r.passwordChangeRequired });
+      return json(
+        { ok: true, role: r.role, store_id: r.storeCode, mfa_enroll_required: r.mfaEnrollRequired, password_change_required: r.passwordChangeRequired },
+        { headers: r.deviceToken ? { "Set-Cookie": deviceCookie(r.deviceToken) } : undefined },
+      );
     }
   }
 }

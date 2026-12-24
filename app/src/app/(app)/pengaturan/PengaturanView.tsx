@@ -115,6 +115,7 @@ export function PengaturanView({ akun }: { akun: boolean }) {
           {akun ? (
             <Panel pad title="Akun">
               <Row label="Ganti sandi" sub="Sesi di perangkat lain dikeluarkan setelah diganti." value="Ganti" href="/masuk/sandi" />
+              <Row label="Perangkat tepercaya" sub="Browser yang boleh masuk tanpa kode verifikasi." value="Kelola" href="/masuk/mfa" />
             </Panel>
           ) : null}
           </div>

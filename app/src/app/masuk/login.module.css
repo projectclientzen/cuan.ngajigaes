@@ -27,3 +27,9 @@
 .ok{margin-top:14px;border-radius:10px;padding:12px 14px;background:#e6f4ee;color:#0c483d;font-size:13px}
 .steps{margin:14px 0 0;padding-left:18px;display:grid;gap:8px;font-size:13.5px;line-height:1.55}
 .link{display:inline-block;margin-top:16px;font-size:13px;font-weight:600;color:#0c483d;text-decoration:underline;text-underline-offset:3px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px;color:#25332e;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--green);flex:none}
+.devices{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.devices li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #dbe4df;border-radius:10px;font-size:13px}
+.devices small{display:block;font-size:12.5px;color:#64736d;line-height:1.5}
+.devices .secondary{width:auto;padding:0 14px;flex:none}

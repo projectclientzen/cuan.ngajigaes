@@ -121,7 +121,7 @@ export async function currentContext(opts: AuthOpts = {}): Promise<AuthContext |
   const store = access.find((a) => a.storeUuid === storeUuid)!;
   const roles = storeRoles(access, storeUuid);
   const role = roles[0]!;
-  const mustVerifyMfa = r.user.roles.includes("owner") && !r.mfaVerifiedAt;
+  const mustVerifyMfa = r.user.roles.includes("owner") && !r.mfaVerifiedAt && !r.viaTrustedDevice;
   return {
     user: { id: r.user.id, login: r.user.login, name: r.user.name, initials: r.user.initials, role, roles },
     role,
