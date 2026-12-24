@@ -12,7 +12,7 @@ export interface CspOptions {
 }
 
 /** Satu-satunya asal gambar luar: CDN gambar produk Scalev. Host persis, tanpa wildcard. */
-export const IMAGE_HOSTS = ["https://cdn.scalev.id"];
+export const IMAGE_HOSTS = ["https://cdn.scalev.id", "https://cdn.scalev.com"];
 
 export function buildCsp({ nonce, dev = false, upgradeInsecure = false }: CspOptions): string {
   const script = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(dev ? ["'unsafe-eval'"] : [])];

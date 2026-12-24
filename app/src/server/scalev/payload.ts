@@ -212,10 +212,13 @@ const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ut
 const NESTED_KEYS = ["utm", "utm_data", "utm_params", "attribution", "tracking", "metadata"] as const;
 const FBC_RE = /^fb\.\d\.(\d{13})\.[\w-]{1,400}$/;
 
-/** Teks pendek. Angka di atas 2^53 sudah kehilangan digit saat JSON diurai, jadi ID seperti itu tidak dipercaya. */
+/**
+ * Teks pendek. Angka di atas 2^53 sudah kehilangan digit saat JSON diurai, jadi ID seperti itu tidak dipercaya.
+ * NUL dan surrogate tunggal (bisa muncul dari potongan emoji) ditolak jsonb, jadi dibuang.
+ */
 const utmText = (v: unknown): string | null => {
   if (typeof v === "number") return Number.isSafeInteger(v) ? String(v) : null;
-  return typeof v === "string" ? v.trim().slice(0, 600) || null : null;
+  return typeof v === "string" ? v.trim().slice(0, 600).replace(/[\0\p{Surrogate}]/gu, "") || null : null;
 };
 
 /** Nama kunci (tanpa nilai) yang tampak berkaitan dengan atribusi: untuk memastikan bentuk payload nyata. */
@@ -231,12 +234,14 @@ export function parseAttribution(data: Obj): SnapshotAttribution | null {
   const utm: Record<string, string> = {};
   let click: SnapshotAttribution["click"] = null;
   let fbclid: string | null = null;
+  const urls: string[] = [];
   const read = (o: Obj, short: boolean) => {
     for (const k of UTM_KEYS) {
       const v = utmText(o[k]) ?? (short ? utmText(o[k.slice(4)]) : null);
       if (v !== null) utm[k] ??= v;
     }
     fbclid ??= utmText(o.fbclid);
+    if (typeof o.event_source_url === "string") urls.push(o.event_source_url);
     for (const k of ["_fbc", "fbc"]) {
       const ref = utmText(o[k]) === null ? null : String(o[k]).trim();
       const m = ref ? FBC_RE.exec(ref) : null;
@@ -249,6 +254,20 @@ export function parseAttribution(data: Obj): SnapshotAttribution | null {
     if (!isObj(o)) continue;
     read(o, k.startsWith("utm"));
     if (isObj(o.utm)) read(o.utm, true);
+  }
+  // Webhook Scalev hanya membawa UTM di query URL halaman checkout. Bidang UTM eksplisit tetap menang.
+  for (const raw of urls) {
+    let query: URLSearchParams;
+    try {
+      query = new URL(raw).searchParams;
+    } catch {
+      continue;
+    }
+    for (const k of UTM_KEYS) {
+      const v = utmText(query.get(k));
+      if (v !== null) utm[k] ??= v;
+    }
+    fbclid ??= utmText(query.get("fbclid"));
   }
   return Object.keys(utm).length > 0 || click || fbclid ? { utm, click, ...(fbclid ? { fbclid } : {}) } : null;
 }

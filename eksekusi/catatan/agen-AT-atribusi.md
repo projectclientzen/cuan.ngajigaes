@@ -123,14 +123,20 @@ $EG exec -T worker tsx scripts/scalev-touches.ts --terapkan --api --sejak=2026-1
 
 Pastikan sinkron Meta sudah memuat iklan sejak tanggal itu. Laporkan baris "cocok ID iklan · cocok nama · ambigu · order tanpa UTM" dan "nama bidang atribusi terlihat". `--kering` menulis nol baris. Order yang sudah punya jejak dinilai ulang dari UTM tersimpan; `--api` hanya membaca order yang belum punya jejak.
 
-Risiko terbesar: sampel API Scalev sebelumnya tidak memuat bidang UTM (`hermes-scalev-nyata.md` bagian 8). Webhook asli sudah Delivered, tetapi nama bidang UTM di payload belum diperiksa. Bila "order tanpa UTM" mendekati seluruh order dan bidang atribusi "tidak ada", parser tidak menemukan apa-apa dan aturan ini tidak berdampak.
+### Temuan produksi 24 Des (STATUS, uji kering attr-1) dan tindak lanjutnya
 
-### Yang dicek pemilik (parameter URL iklan Meta)
+- UTM ada di detail order (`metadata.utm_*`, `metadata.fbc`), webhook hanya membawa `metadata.event_source_url`. Parser sekarang juga membaca query `event_source_url`; bidang UTM eksplisit menang. Order baru dapat jejak langsung dari webhook, dan backfill tanpa `--api` ikut membacanya dari payload tersimpan.
+- `metadata.fbc` sudah terbaca sebagai bukti klik sejak sebelumnya (10 order cocok ID).
+- Gambar juga datang dari `cdn.scalev.com`: host itu masuk `IMAGE_HOSTS`.
+- NUL dan potongan emoji di nilai UTM dibuang, karena jsonb menolaknya dan order bisa gagal diterapkan.
 
-1. Tambahkan `utm_term={{ad.id}}`:
-   `utm_source=FacebookAds&utm_medium={{placement}}&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{ad.id}}`
-2. Sampai `utm_term` terpasang: nama iklan harus unik di semua kampanye, dan jangan ganti nama iklan yang sudah terbit.
-3. Buat satu order uji dari link iklan, lalu pastikan UTM terlihat pada order di Scalev.
+### Yang dicek pemilik
+
+Pemilik memutuskan format UTM iklan berjalan tidak diubah (`KEPUTUSAN-B1-B5.md`). Dengan format itu:
+
+1. Nama iklan perlu unik di semua kampanye, termasuk hasil duplikat. Nama ganda membuat order jadi "Ambigu".
+2. Jangan ganti nama iklan yang sudah terbit (lihat bagian Riwayat nama).
+3. Untuk iklan baru saja, menambah `utm_term={{ad.id}}` membuat pencocokan memakai ID. Ini pilihan.
 
 ### Hasil uji attr-2
 

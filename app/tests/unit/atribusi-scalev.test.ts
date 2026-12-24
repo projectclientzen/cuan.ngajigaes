@@ -27,6 +27,25 @@ describe("parseAttribution", () => {
     expect(parseAttribution({ fbc: "bukan-cookie" })).toBeNull();
   });
 
+  it("UTM dan fbclid dari query event_source_url (bentuk webhook nyata); bidang eksplisit menang", () => {
+    const url = "https://toko.example/checkout?utm_source=FacebookAds&utm_medium=Instagram_Reels&utm_content=Kajian+Sore+%7C+A%20%2B%20B&fbclid=IwAR-x";
+    expect(parseAttribution({ metadata: { event_source_url: url } })).toEqual({
+      utm: { utm_source: "FacebookAds", utm_medium: "Instagram_Reels", utm_content: "Kajian Sore | A + B" },
+      click: null,
+      fbclid: "IwAR-x",
+    });
+    expect(parseAttribution({ event_source_url: url, metadata: { utm_content: "eksplisit" } })?.utm.utm_content).toBe("eksplisit");
+    expect(parseAttribution({ metadata: { event_source_url: "bukan url" } })).toBeNull();
+    expect(parseAttribution({ metadata: { event_source_url: "https://toko.example/p" } })).toBeNull();
+  });
+
+  it("karakter yang ditolak basis data dibuang, order tidak terkarantina", () => {
+    expect(parseAttribution({ metadata: { event_source_url: "https://toko.example/?utm_content=a%00b" } })?.utm.utm_content).toBe("ab");
+    const emoji = "x".repeat(599) + "\u{1F600}";
+    expect(parseAttribution({ utm_content: emoji })?.utm.utm_content).toBe("x".repeat(599));
+    expect(parseAttribution({ utm_content: "ok \u{1F600}" })?.utm.utm_content).toBe("ok \u{1F600}");
+  });
+
   it("nama iklan ter-encode yang panjang tidak terpotong", () => {
     const nama = encodeURIComponent("Materi Panjang | ".repeat(20).trim());
     expect(nama.length).toBeGreaterThan(200);

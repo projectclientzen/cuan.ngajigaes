@@ -1,6 +1,6 @@
 // Mengisi database "produksi kosong" dengan data minimal lewat peran dan kode yang sama seperti produksi:
 // 1 akun iklan (peran web), 1 baris insight Meta lewat sinkron dan 1 order lunas Scalev beratribusi (peran worker).
-// Argumen "nama": hanya menambah order kedua ber-URL iklan asli (utm_content = nama iklan, tanpa _fbc).
+// Argumen "nama": hanya menambah order kedua seperti webhook asli (UTM hanya di event_source_url, utm_content = nama iklan, tanpa _fbc).
 import { Pool } from "pg";
 import { wibDate } from "../../src/domain/metrics";
 import { registerAdAccount } from "../../src/server/meta/accounts";
@@ -37,7 +37,8 @@ async function main() {
     withTx((tx) => applySnapshot(tx, { storeUuid: store_id, snapshot, eventTime: now, origin: "backfill", eventId: null }), worker);
 
   if (process.argv[2] === "nama") {
-    await terapkan(order("LIVE-2", { utm_source: "FacebookAds", utm_medium: "Facebook_Mobile_Feed", utm_content: "Iklan%20Uji%20Live", fbclid: "IwAR-uji" }));
+    const url = "https://toko.example/checkout?utm_source=FacebookAds&utm_medium=Facebook_Mobile_Feed&utm_content=Iklan%20Uji%20Live&fbclid=IwAR-uji";
+    await terapkan(order("LIVE-2", { metadata: { event_source_url: url } }));
     await app.end();
     await worker.end();
     return;

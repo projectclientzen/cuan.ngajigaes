@@ -93,6 +93,13 @@ describe("cocok nama iklan (attr-2)", () => {
     expect((await state(await order("NMG", { utm_source: "google", utm_medium: "cpc", utm_content: NAMA })))[0]).toMatchObject({ match_status: "unmatched", ad_id: null });
   });
 
+  it("webhook yang hanya membawa metadata.event_source_url berkredit lewat nama", async () => {
+    const id = await iklan("Materi Dari URL");
+    const url = "https://toko.example/checkout?utm_source=FacebookAds&utm_medium=Facebook_Mobile_Feed&utm_content=Materi+Dari+URL&fbclid=IwAR-url";
+    const o = await order("URL", { metadata: { event_source_url: url } });
+    expect((await state(o))[0]).toMatchObject({ match_status: "matched", match_by: "name", ad_id: id, kind: "primary", fbclid: "IwAR-url" });
+  });
+
   it("nama dipakai dua iklan = ambigu tanpa kredit; hasil lama tidak berubah saat nama diganti atau digandakan", async () => {
     await iklan("Nama Ganda");
     await iklan("Nama Ganda");
