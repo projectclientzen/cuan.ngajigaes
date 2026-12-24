@@ -230,3 +230,10 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - Aturan: ID iklan cocok persis (dari `utm_id`/`utm_term`/`utm_content` berisi digit) = kredit. Nama iklan cocok persis dengan **tepat satu** iklan di akun yang terhubung = kredit berlabel "cocok nama"; nama yang dipakai lebih dari satu iklan = ambigu, tanpa kredit. Ini pengecualian sadar atas larangan join nama di PRD 16, disetujui pemilik.
 - Saran ke pemilik: tambahkan `utm_term={{ad.id}}` di parameter URL iklan supaya pencocokan memakai ID, tanpa mengubah laporan berbasis nama.
 - Webhook Scalev terbukti: order asli 24 Des 08.44–08.47 WIB tercatat Delivered.
+
+### Keputusan MZ 24 Des 2026: perangkat tepercaya untuk kode authenticator
+
+- MZ: "autentifikasi ini jangan setiap login ... cukup sekali aja bisa tandai device atau cache browsernya". Format UTM iklan yang ada mengikuti format bawaan Scalev dan tidak diubah pada iklan berjalan.
+- Setelah kode authenticator benar, pengguna bisa mencentang "Ingat perangkat ini" (bawaan tercentang). Login berikutnya dari browser itu cukup sandi selama 30 hari.
+- Tetap butuh kode baru: mengubah Pengaturan atau Integrasi (`settings.write`, jendela 10 menit), ekspor dan tindakan lain yang kini memeriksa MFA segar, perangkat baru, setelah ganti sandi atau reset MFA (semua perangkat tepercaya dicabut).
+- Pengguna bisa melihat dan mencabut perangkat tepercaya. Risiko diterima: browser yang tercuri bersama sandinya bisa masuk tanpa kode selama 30 hari.
