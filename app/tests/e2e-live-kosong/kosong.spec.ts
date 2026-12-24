@@ -130,6 +130,8 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
   // Data masuk: 1 order lunas Rp150.000 dan belanja Meta Rp50.000 hari ini; target Rp25.000.000 sudah diisi lewat layar.
   const envDb = (info.config.metadata as { env: Record<string, string> }).env;
   execFileSync("npx", ["tsx", "tests/e2e-live-kosong/isi.ts"], { env: { ...process.env, ...envDb }, stdio: "pipe" });
+  const CDN = "https://cdn.scalev.id/**";
+  await page.route(CDN, (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="31" height="41"><rect width="31" height="41" fill="#0c6453"/></svg>' }));
   for (const [lebar, width, height] of [["desktop", 1280, 800], ["ponsel", 390, 844]] as const) {
     await page.setViewportSize({ width, height });
     await buka("/ringkasan", lebar);
@@ -158,7 +160,15 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
     await expect(page.locator("main")).toContainText("Iklan Uji Live");
     await expect(page.locator("main")).not.toContainText(/Contoh memakai|sintetis|1–15 Des/);
     await expect(page.locator("main")).toContainText(/Belanja Meta\s+Rp50\.000/, { useInnerText: true });
+    // Order ber-UTM dan ber-cookie klik teratribusi ke iklannya (ROAS internal 150.000 ÷ 50.000).
+    await expect(page.locator("main")).toContainText(/Order teratribusi\s+1\s+0 tanpa atribusi iklan/, { useInnerText: true });
+    await expect(page.locator("main")).toContainText(/ROAS internal\s+3,00/, { useInnerText: true });
   }
+  // Gambar CDN lolos CSP dan benar-benar dimuat.
+  await buka("/produk", "ponsel");
+  const gambar = page.locator('main img[src^="https://cdn.scalev.id/"]').first();
+  await expect(gambar).toHaveAttribute("alt", /.+/);
+  await expect.poll(() => gambar.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   di = "";
 
   expect(logWorker, "worker tidak berjalan").toContain("berjalan");
@@ -168,4 +178,11 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
     if (baris.length) galat.push(`log ${nama}:\n${[...new Set(baris)].slice(0, 30).join("\n")}`);
   }
   expect([...new Set(galat)].join("\n")).toBe("");
+
+  // CDN gagal: kembali ke sampul warna (sesudah pemeriksaan galat, karena peramban mencatat muat gagal di console).
+  await page.unroute(CDN);
+  await page.route(CDN, (r) => r.abort());
+  await page.goto("/produk");
+  await expect(page.locator('main i[aria-hidden="true"]').first()).toBeVisible();
+  await expect(page.locator('main img[src^="https://cdn.scalev.id/"]')).toHaveCount(0);
 });
