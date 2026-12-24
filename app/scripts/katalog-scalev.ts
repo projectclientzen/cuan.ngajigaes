@@ -27,6 +27,9 @@ const simpanBentuk = (apa: string, body: unknown) => void (contoh[apa] ??= bentu
 const cetakBentuk = () => console.log(`Bentuk respons (tanpa nilai):\n${JSON.stringify(contoh, null, 2)}`);
 const daftar = (nama: string[]) => nama.slice(0, 20).join("; ") + (nama.length > 20 ? ` (+${nama.length - 20} lagi)` : "");
 
+const cetakGambar = (g: { varian: number; host: string[] } | undefined) =>
+  console.log(g ? `    gambar: ${g.varian} varian · host: ${g.host.join(", ")} (yang tampil hanya host di CSP)` : "    gambar: tidak ada di respons katalog");
+
 async function bandingkanNyata(kode: string | null) {
   const { mode } = lingkungan();
   const r = await rencanaNyata(getPool(), klienNyata(), { env: loadEnv(), kode, storeId: process.env.SCALEV_STORE_ID || null, onSample: simpanBentuk });
@@ -34,6 +37,7 @@ async function bandingkanNyata(kode: string | null) {
   for (const h of r.hasil) {
     console.log(`  ${h.toko} (store_id: ${h.filter_toko ?? "tanpa filter"}): ${h.varian} varian · ${h.baru} akan ditambah · ${h.berubah} akan diubah · ${h.hilang} hilang · ${h.tidak_cocok} tidak cocok · ${h.bentrok} bentrok · ${h.tanpa_harga} tanpa harga · ${h.fisik} fisik`);
     for (const [label, nama] of [["tambah", h.rincian?.baru], ["ubah", h.rincian?.berubah], ["hilang", h.rincian?.hilang]] as const) if (nama?.length) console.log(`    ${label}: ${daftar(nama)}`);
+    cetakGambar(h.gambar);
     const { total, cocok } = h.varian_order;
     console.log(total ? `    ID varian di order: ${cocok} dari ${total} ada di katalog` : "    ID varian di order: belum ada order di database, kecocokan belum bisa dibuktikan");
   }
@@ -69,6 +73,7 @@ async function main() {
   const r = await sinkronSemuaToko(getPool(), { env, terapkan: values.terapkan }, values.toko ?? null);
   console.log(`${values.terapkan ? "DITERAPKAN" : "DRY-RUN (tidak ada yang ditulis)"} · APP_MODE=${mode}${mode === "live" ? "" : " · katalog SINTETIS, bukan data Scalev"}`);
   for (const h of r.hasil) console.log(`  ${h.toko}: ${h.varian} varian · ${h.baru} baru · ${h.berubah} berubah · ${h.hilang} hilang · ${h.tidak_cocok} tidak cocok · ${h.bentrok} bentrok · ${h.tanpa_harga} tanpa harga · ${h.fisik} fisik`);
+  for (const h of r.hasil) cetakGambar(h.gambar);
   for (const g of r.galat) console.log(`  ${g.toko}: GAGAL, tidak ada yang diubah. ${g.pesan}`);
   if (!r.hasil.length && !r.galat.length) console.log("Tidak ada toko yang cocok (live: butuh koneksi Scalev live).");
   if (r.galat.length || !r.hasil.length) process.exitCode = 1;

@@ -15,6 +15,8 @@ export interface VarianKatalog {
   /** null = tidak ada harga yang dikenali; harga lokal tidak ditimpa. */
   harga: number | null;
   ref: string | null;
+  /** URL https gambar pertama (varian, lalu produk). */
+  gambar?: string | null;
 }
 
 export const PAGE_SIZE = 25; // batas atas GET /v3/products
@@ -22,8 +24,8 @@ const MAX_PAGES = 400;
 
 const id = z.union([z.string().min(1), z.number().int()]).transform(String);
 const teks = z.string().nullish();
-const varian = z.object({ id, name: teks, price: z.unknown().optional(), unique_id: teks, sku: teks });
-const produk = z.object({ id, name: z.string().trim().min(1), item_type: teks, label: z.unknown().optional(), labels: z.unknown().optional(), variants: z.array(varian).nullish() });
+const varian = z.object({ id, name: teks, price: z.unknown().optional(), unique_id: teks, sku: teks, images: z.unknown().optional() });
+const produk = z.object({ id, name: z.string().trim().min(1), item_type: teks, label: z.unknown().optional(), labels: z.unknown().optional(), variants: z.array(varian).nullish(), images: z.unknown().optional() });
 type Produk = z.infer<typeof produk>;
 
 type Obj = Record<string, unknown>;
@@ -75,6 +77,17 @@ function harga(v: unknown): number | null {
   }
 }
 
+/** URL https pertama dari `images` (teks atau objek ber-url). Bentuk pada respons nyata belum terbukti. */
+export function gambarPertama(v: unknown): string | null {
+  for (const x of Array.isArray(v) ? v : [v]) {
+    const s = typeof x === "string" ? x : (obj(x)?.url ?? obj(x)?.src ?? obj(x)?.image_url);
+    if (typeof s !== "string" || s.length > 2000 || !URL.canParse(s)) continue;
+    const u = new URL(s);
+    if (u.protocol === "https:" && !u.username && !u.password) return u.href;
+  }
+  return null;
+}
+
 function varianDari(p: Produk): VarianKatalog[] {
   const list = p.variants ?? [];
   const jenis = jenisDari(p.item_type ?? null, [p.label, p.labels]);
@@ -88,6 +101,7 @@ function varianDari(p: Produk): VarianKatalog[] {
       jenis,
       harga: harga(v.price),
       ref: v.unique_id ?? v.sku ?? null,
+      gambar: gambarPertama(v.images) ?? gambarPertama(p.images),
     };
   });
 }

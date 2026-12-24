@@ -4,7 +4,8 @@
 import type { Pool } from "pg";
 import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { resolveSecret } from "../secrets";
-import { applySnapshot, type Origin } from "./apply";
+import { attributeOrderTx, recordOrderTouch } from "../meta/attribution";
+import { applySnapshot, mergeAttribution, type Origin } from "./apply";
 import { DetailUnavailableError, safeErrorMessage } from "./errors";
 import type { ScalevReadClient } from "./read-client";
 import { isComplete, type OrderSnapshot } from "./types";
@@ -117,7 +118,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   };
   const seen = new Set<string>();
 
-  const applyOne = async (externalId: string, hint: Date | null): Promise<void> => {
+  const applyOne = async (externalId: string, hint: Date | null, listed: OrderSnapshot["attribution"] = null): Promise<void> => {
     seen.add(externalId);
     let snap: OrderSnapshot | null;
     try {
@@ -137,7 +138,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
     }
     try {
       const r = await withTxRetry((tx) => applySnapshot(tx, {
-        storeUuid: conn.store_id, snapshot: snap, eventTime: snap.updatedAt ?? hint ?? now(), origin, eventId: null,
+        storeUuid: conn.store_id, snapshot: { ...snap, attribution: mergeAttribution(snap.attribution, listed) }, eventTime: snap.updatedAt ?? hint ?? now(), origin, eventId: null,
         now, postpurchaseMaxAgeHours: opts.postpurchaseMaxAgeHours,
       }), pool);
       if (r.changed) out.changed++;
@@ -170,7 +171,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
         if (!out.watermark || it.updatedAt > out.watermark) out.watermark = it.updatedAt;
         const cur = existing.get(it.externalId);
         const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing;
-        if (need) await applyOne(it.externalId, it.updatedAt);
+        if (need) await applyOne(it.externalId, it.updatedAt, it.attribution);
         else seen.add(it.externalId);
       }
       cursor = res.nextCursor;
@@ -193,6 +194,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
       );
       for (const m of feeless) if (!seen.has(m.external_id)) await applyOne(m.external_id, null);
     }
+    await rematchTouches(pool, conn.store_id, now());
   } catch (e) {
     out.errors.push({ message: safeErrorMessage(e) });
     out.status = "failed";
@@ -208,4 +210,22 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   );
   if (out.status === "succeeded") await pool.query("update connections set last_success_at = $2, status = case when mode = 'live' then 'live' else status end where id = $1", [conn.id, now()]);
   return out;
+}
+
+/** Order bisa datang sebelum iklannya tersinkron dari Meta: jejak ber-ID yang belum cocok dicoba lagi (30 hari). */
+async function rematchTouches(pool: Pool, storeUuid: string, now: Date): Promise<void> {
+  const open = await rows<{ order_id: string; ordered_at: Date }>(
+    pool,
+    `select t.order_id::text, o.ordered_at from touches t join orders o on o.id = t.order_id
+      where t.store_id = $1 and t.origin = 'scalev' and t.match_status = 'unmatched' and o.ordered_at > $2::timestamptz - interval '30 days'
+        and exists (select 1 from ads a where a.ad_ext in (t.utm->>'utm_content', t.utm->>'utm_id', t.utm->>'utm_term'))`,
+    [storeUuid, now],
+  );
+  for (const t of open) {
+    await withTxRetry(async (tx) => {
+      await tx.query("select 1 from orders where id = $1 for update", [t.order_id]);
+      const r = await recordOrderTouch(tx, { storeId: storeUuid, orderId: t.order_id, orderedAt: t.ordered_at, attribution: null });
+      if (r === "diperbarui") await attributeOrderTx(tx, storeUuid, t.order_id);
+    }, pool);
+  }
 }

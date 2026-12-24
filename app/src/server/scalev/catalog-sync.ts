@@ -58,11 +58,11 @@ async function terapkanKatalog(tx: Queryable, storeUuid: string, varian: VarianK
       await tx.query("update order_items set product_id = $3 where store_id = $1 and external_variant_id = $2 and product_id is null", [storeUuid, v.variantId, produk.id]);
     }
     const meta = await tx.query(
-      `update product_map set source = 'scalev', missing_at = null, item_type = $3, jenis = $4, external_product_id = $5, external_ref = $6, external_price = $7
+      `update product_map set source = 'scalev', missing_at = null, item_type = $3, jenis = $4, external_product_id = $5, external_ref = $6, external_price = $7, image_url = $8
         where store_id = $1 and external_variant_id = $2
-          and (source, item_type, jenis, external_product_id, external_ref, external_price, missing_at)
-              is distinct from ('scalev', $3::text, $4::text, $5::text, $6::text, $7::bigint, null::timestamptz)`,
-      [storeUuid, v.variantId, v.itemType, v.jenis, v.productId, v.ref, v.harga],
+          and (source, item_type, jenis, external_product_id, external_ref, external_price, missing_at, image_url)
+              is distinct from ('scalev', $3::text, $4::text, $5::text, $6::text, $7::bigint, null::timestamptz, $8::text)`,
+      [storeUuid, v.variantId, v.itemType, v.jenis, v.productId, v.ref, v.harga, v.gambar ?? null],
     );
     const map = (await maybeOne<{ id: string; product_id: string }>(tx, "update product_map set synced_at = $3 where store_id = $1 and external_variant_id = $2 returning id, product_id", [storeUuid, v.variantId, now]))!;
     const prod = await tx.query(
@@ -125,6 +125,8 @@ export async function sinkronToko(pool: Pool, toko: TokoKatalog, o: OpsiSinkron)
         tanpa_harga: varian.filter((v) => v.harga === null).length,
         fisik: varian.filter((v) => v.itemType === "physical").length,
       };
+      const url = varian.flatMap((v) => (v.gambar ? [v.gambar] : []));
+      if (url.length) r.gambar = { varian: url.length, host: [...new Set(url.map((u) => new URL(u).host))].sort() };
       if (!o.terapkan) throw new Batal(r);
       await catat(tx, "succeeded", r.varian, []);
       await audit(tx, { action: "catalog.sync", entity: "store", entityId: toko.code, storeUuid: toko.id, actorId: o.actorId ?? null, after: r });

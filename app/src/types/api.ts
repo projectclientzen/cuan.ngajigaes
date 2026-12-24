@@ -138,6 +138,8 @@ export interface TopProduct {
   kind: string;
   /** Warna sampul mini. */
   color: string;
+  /** Gambar dari katalog Scalev; tidak ada = sampul warna. */
+  image?: string;
   units: number;
   paid_revenue: Money;
   /** Belanja iklan produk ini; null bila peran tanpa ads.read. */

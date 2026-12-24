@@ -19,14 +19,17 @@ describe("CSP halaman", () => {
   it("dev menambah unsafe-eval untuk React refresh, produksi tidak", () => {
     expect(buildCsp({ nonce: "n", dev: true })).toMatch(/script-src[^;]*'unsafe-eval'/);
   });
-  it("tidak bisa dibingkai, tanpa objek, base dan form hanya self, font dan gambar same-origin", () => {
+  it("tidak bisa dibingkai, tanpa objek, base dan form hanya self, font same-origin", () => {
     expect(dir("frame-ancestors")).toBe("frame-ancestors 'none'");
     expect(dir("object-src")).toBe("object-src 'none'");
     expect(dir("base-uri")).toBe("base-uri 'self'");
     expect(dir("form-action")).toBe("form-action 'self'");
     expect(dir("font-src")).toBe("font-src 'self'");
     expect(dir("connect-src")).toBe("connect-src 'self'");
-    expect(csp).not.toMatch(/https?:\/\//);
+    // Satu-satunya asal luar: CDN gambar produk Scalev, host persis, hanya di img-src.
+    expect(dir("img-src")).toBe("img-src 'self' data: blob: https://cdn.scalev.id");
+    expect(csp.split("; ").filter((d) => /https?:\/\//.test(d))).toEqual([dir("img-src")]);
+    expect(csp).not.toContain("*");
   });
   it("upgrade-insecure-requests hanya bila diminta (di belakang TLS)", () => {
     expect(csp).not.toContain("upgrade-insecure-requests");

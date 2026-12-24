@@ -52,7 +52,7 @@ export function ProdukView({ permissions }: { permissions: Permission[] }) {
       widths: { 767: "1.7fr" },
       cell: (p) => (
         <span className={styles.prodName}>
-          <ProductCover color={p.color} label={/^\d+/.exec(p.name)?.[0]} />
+          <ProductCover color={p.color} label={/^\d+/.exec(p.name)?.[0]} src={p.image} alt={p.name} />
           <span>
             <b>{p.name}</b>
             <small>{p.kind}</small>

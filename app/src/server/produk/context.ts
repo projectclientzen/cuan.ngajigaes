@@ -171,6 +171,7 @@ export function buildProductRow(
     short: raw?.short ?? "",
     kind: raw?.kind ?? "",
     color: raw?.color ?? "#64748b",
+    ...(raw?.image ? { image: raw.image } : {}),
     price: money(raw?.price ?? 0),
     readiness: meta.readiness,
     sales_status: meta.salesStatus === "testing" ? "inactive" : meta.salesStatus,

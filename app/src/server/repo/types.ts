@@ -12,6 +12,7 @@ export interface RawProduct {
   price: number;
   status: "Aktif" | "Diuji" | "Siap";
   color: string;
+  image?: string;
 }
 export interface RawAd {
   id: number;

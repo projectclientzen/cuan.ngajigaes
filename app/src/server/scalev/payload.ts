@@ -4,7 +4,7 @@
 import { PayloadInvalidError } from "./errors";
 import { allocateProportional } from "../../domain/finance";
 import type {
-  Envelope, EventClass, OrderSnapshot, OrderStatus, PaymentRowStatus, PaymentStatus, RefundStatus, SnapshotItem, SnapshotPayment, SnapshotRefund,
+  Envelope, EventClass, OrderSnapshot, OrderStatus, PaymentRowStatus, PaymentStatus, RefundStatus, SnapshotAttribution, SnapshotItem, SnapshotPayment, SnapshotRefund,
 } from "./types";
 
 type Obj = Record<string, unknown>;
@@ -206,6 +206,51 @@ function mapRefund(v: unknown): SnapshotRefund | null {
   };
 }
 
+// Atribusi: bentuk pada payload order Scalev BELUM terbukti, jadi beberapa tempat diterima. Tidak pernah melempar:
+// UTM yang cacat tidak boleh membuat order lunas terkarantina.
+const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id"] as const;
+const NESTED_KEYS = ["utm", "utm_data", "utm_params", "attribution", "tracking", "metadata"] as const;
+const FBC_RE = /^fb\.\d\.(\d{13})\.[\w-]{1,400}$/;
+
+/** Teks pendek. Angka di atas 2^53 sudah kehilangan digit saat JSON diurai, jadi ID seperti itu tidak dipercaya. */
+const utmText = (v: unknown): string | null => {
+  if (typeof v === "number") return Number.isSafeInteger(v) ? String(v) : null;
+  return typeof v === "string" ? v.trim().slice(0, 200) || null : null;
+};
+
+/** Nama kunci (tanpa nilai) yang tampak berkaitan dengan atribusi: untuk memastikan bentuk payload nyata. */
+export function attributionKeys(o: unknown, prefix = "", depth = 0): string[] {
+  if (!isObj(o) || depth > 2) return [];
+  return Object.entries(o).flatMap(([k, v]) => [
+    ...(/utm|fbc|fbclid|fbp|click|campaign|referr?er|source|attribution|tracking/i.test(k) && /^[\w-]{1,40}$/.test(k) ? [prefix + k] : []),
+    ...attributionKeys(v, `${prefix}${k.slice(0, 40)}.`, depth + 1),
+  ]);
+}
+
+export function parseAttribution(data: Obj): SnapshotAttribution | null {
+  const utm: Record<string, string> = {};
+  let click: SnapshotAttribution["click"] = null;
+  const read = (o: Obj, short: boolean) => {
+    for (const k of UTM_KEYS) {
+      const v = utmText(o[k]) ?? (short ? utmText(o[k.slice(4)]) : null);
+      if (v !== null) utm[k] ??= v;
+    }
+    for (const k of ["_fbc", "fbc"]) {
+      const ref = utmText(o[k]) === null ? null : String(o[k]).trim();
+      const m = ref ? FBC_RE.exec(ref) : null;
+      if (m) click ??= { ref: ref!, at: new Date(Number(m[1])) };
+    }
+  };
+  read(data, false); // tingkat atas menang
+  for (const k of NESTED_KEYS) {
+    const o = data[k];
+    if (!isObj(o)) continue;
+    read(o, k.startsWith("utm"));
+    if (isObj(o.utm)) read(o.utm, true);
+  }
+  return Object.keys(utm).length > 0 || click ? { utm, click } : null;
+}
+
 /**
  * Data order (webhook `data` atau respons API baca) menjadi snapshot. `kind` hanya memberi nilai bawaan:
  * payment.received tanpa status = paid, payment.failed = failed, order.deleted = deleted.
@@ -268,6 +313,8 @@ export function normalizeOrderData(data: Obj, opts: { kind?: string; occurredAt?
     refund: mapRefund(data.refund),
     paymentFee: parseFee(data.payment_fee),
     scalevFee: parseFee(data.scalev_fee),
+    attribution: parseAttribution(data),
+    attributionKeys: attributionKeys(data),
     updatedAt: parseTime(data.updated_at, "updated_at") ?? parseTime(data.last_updated_at, "last_updated_at"),
   };
   // payment.status memberi petunjuk status order bila order tidak melaporkannya

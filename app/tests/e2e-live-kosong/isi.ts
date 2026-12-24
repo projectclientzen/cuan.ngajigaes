@@ -1,11 +1,14 @@
 // Mengisi database "produksi kosong" dengan data minimal lewat peran dan kode yang sama seperti produksi:
-// 1 order lunas Scalev (peran worker), 1 akun iklan (peran web) dan 1 baris insight Meta lewat sinkron (peran worker).
+// 1 akun iklan (peran web), 1 baris insight Meta lewat sinkron dan 1 order lunas Scalev beratribusi (peran worker).
 import { Pool } from "pg";
 import { wibDate } from "../../src/domain/metrics";
 import { registerAdAccount } from "../../src/server/meta/accounts";
 import { loadMetaConfig } from "../../src/server/meta/config";
 import { FakeMetaSource } from "../../src/server/meta/source";
 import { runDailySync } from "../../src/server/meta/sync";
+import { withTx } from "../../src/server/db/tx";
+import { applySnapshot } from "../../src/server/scalev/apply";
+import { normalizeOrderData } from "../../src/server/scalev/payload";
 
 async function main() {
   const url = (peran: "app" | "worker") => {
@@ -20,15 +23,7 @@ async function main() {
   const hari = wibDate(now);
   const satu = async <T>(pool: Pool, sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows[0] as T;
 
-  const { store_id, product_id } = await satu<{ store_id: string; product_id: string }>(worker, "select store_id::text, product_id::text from product_map order by created_at, id limit 1");
-  const order = await satu<{ id: string }>(
-    worker,
-    `insert into orders (store_id, external_id, ordered_at, paid_at, order_status, payment_status, goods_net, invoice_total)
-     values ($1, 'LIVE-1', $2, $2, 'confirmed', 'paid', 150000, 150000) returning id::text`,
-    [store_id, now],
-  );
-  await worker.query("insert into order_items (store_id, order_id, product_id, external_line, qty, line_net) values ($1, $2, $3, '1', 1, 150000)", [store_id, order.id, product_id]);
-  await worker.query("update connections set status = 'connected', last_success_at = $2 where store_id = $1 and provider = 'scalev'", [store_id, now]);
+  const { store_id, variant } = await satu<{ store_id: string; variant: string }>(worker, "select store_id::text, external_variant_id as variant from product_map order by created_at, id limit 1");
 
   const identity = { accountExt: "7000000001", name: "Akun iklan uji", currency: "IDR", timezoneName: "Asia/Jakarta" };
   const conn = await satu<{ id: string }>(
@@ -43,6 +38,19 @@ async function main() {
   ]);
   const sync = await runDailySync(worker, { client: src, now: () => now, config: loadMetaConfig({}), sleep: async () => undefined }, { accountId, kind: "daily" });
   if (sync.status !== "published") throw new Error(`sinkron ${sync.status}: ${sync.message}`);
+
+  // Order lewat jalur Scalev yang sama dengan produksi: utm_content = ID iklan, cookie klik sejam sebelum order.
+  const snapshot = normalizeOrderData({
+    order_id: "LIVE-1", status: "confirmed", payment_status: "paid", draft_time: now.toISOString(), paid_time: now.toISOString(),
+    gross_revenue: "150000.00", net_revenue: "150000.00",
+    orderlines: [{ id: "1", quantity: 1, variant, variant_price: "150000.00" }],
+    utm_source: "facebook", utm_medium: "paid_social", utm_content: "9201",
+    metadata: { _fbc: `fb.1.${now.getTime() - 3_600_000}.klik-uji` },
+  });
+  await withTx((tx) => applySnapshot(tx, { storeUuid: store_id, snapshot, eventTime: now, origin: "backfill", eventId: null }), worker);
+  await worker.query("update connections set status = 'connected', last_success_at = $2 where store_id = $1 and provider = 'scalev'", [store_id, now]);
+  // Gambar seperti hasil sinkron katalog; spec memalsukan CDN-nya.
+  await worker.query("update product_map set image_url = 'https://cdn.scalev.id/uji/sampul.svg' where store_id = $1 and external_variant_id = $2", [store_id, variant]);
   await app.end();
   await worker.end();
 }

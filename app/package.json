@@ -25,6 +25,7 @@
     "db:seed:woowa": "tsx scripts/seed-woowa.ts",
     "woowa:cek-kontrak": "tsx scripts/woowa-cek-kontrak.ts",
     "scalev:replay": "tsx scripts/scalev-replay.ts",
+    "scalev:touches": "tsx scripts/scalev-touches.ts",
     "fase0:samarkan": "tsx scripts/fase0/samarkan.ts",
     "fase0:cocokkan": "tsx scripts/fase0/cocokkan.ts",
     "test:e2e:p4": "playwright test -c playwright.p4.config.ts",

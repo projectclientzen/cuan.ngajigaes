@@ -17,6 +17,7 @@
 //  - Refund dihitung menurut waktu konfirmasi (refunds.refunded_at) dan hanya bila ada bukti.
 import type { Pool } from "pg";
 import { audit } from "../audit";
+import { attributeOrderTx, recordOrderTouch } from "../meta/attribution";
 import { enqueue } from "../db/jobs";
 import { getEnv } from "../env";
 import { appendOutbox, type OutboxKind } from "../db/outbox";
@@ -270,6 +271,10 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   if (refundChanged) kinds.push("refund");
   for (const k of kinds) await appendOutbox(tx, storeUuid, k, s.externalId, eventId);
 
+  // ---- atribusi: satu jejak per order, lalu klasifikasi ulang (paid_at bisa mengubah kelas). Tanpa jejak = dilewati.
+  const touch = await recordOrderTouch(tx, { storeId: storeUuid, orderId: row.id, orderedAt, attribution: s.attribution ?? null });
+  if (touch !== "kosong") await attributeOrderTx(tx, storeUuid, row.id);
+
   return {
     orderId: row.id,
     created,
@@ -419,6 +424,10 @@ interface InboxRow {
   payload: unknown;
 }
 
+/** Gabungan atribusi dua sumber; `utama` menang per kunci. */
+export const mergeAttribution = (utama: OrderSnapshot["attribution"], lain: OrderSnapshot["attribution"]): OrderSnapshot["attribution"] =>
+  utama && lain ? { utm: { ...lain.utm, ...utama.utm }, click: utama.click ?? lain.click } : (utama ?? lain ?? null);
+
 function mergeDetail(ev: OrderSnapshot, d: OrderSnapshot): OrderSnapshot {
   return {
     ...d,
@@ -430,6 +439,7 @@ function mergeDetail(ev: OrderSnapshot, d: OrderSnapshot): OrderSnapshot {
     paymentFee: d.paymentFee ?? ev.paymentFee,
     scalevFee: d.scalevFee ?? ev.scalevFee,
     customer: d.customer ?? ev.customer,
+    attribution: mergeAttribution(d.attribution, ev.attribution),
     payment: ev.payment ?? d.payment,
     refund: ev.refund ?? d.refund,
   };

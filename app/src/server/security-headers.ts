@@ -11,13 +11,16 @@ export interface CspOptions {
   upgradeInsecure?: boolean;
 }
 
+/** Satu-satunya asal gambar luar: CDN gambar produk Scalev. Host persis, tanpa wildcard. */
+export const IMAGE_HOSTS = ["https://cdn.scalev.id"];
+
 export function buildCsp({ nonce, dev = false, upgradeInsecure = false }: CspOptions): string {
   const script = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(dev ? ["'unsafe-eval'"] : [])];
   const directives = [
     "default-src 'self'",
     `script-src ${script.join(" ")}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob: ${IMAGE_HOSTS.join(" ")}`,
     "font-src 'self'",
     "connect-src 'self'",
     "manifest-src 'self'",
