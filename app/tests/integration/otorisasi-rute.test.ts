@@ -45,6 +45,7 @@ const ATURAN: Record<string, Aturan[]> = {
   "PUT alerts/config": [A("settings.write")],
   "POST alerts/evaluate": [A("settings.write")],
   "GET auth/mfa": [A("sesi")],
+  "POST auth/devices": [A("sesi")], // hanya milik sendiri: perangkat-tepercaya.test.ts
   "POST auth/mfa/confirm": [A("sesi")],
   "POST auth/mfa/enroll": [A("sesi")],
   "POST auth/mfa/verify": [A("sesi")],
