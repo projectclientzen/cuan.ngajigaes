@@ -143,4 +143,4 @@ Pemilik memutuskan format UTM iklan berjalan tidak diubah (`KEPUTUSAN-B1-B5.md`)
 
 ### Hasil uji attr-2
 
-lint 0, typecheck 0, unit 931, integrasi 571, build lulus, e2e demo 176 + 7 skip, P4 15, live-kosong 1 (sekarang termasuk order ber-`utm_content` nama iklan).
+Sesudah gabung main `a678000` (Agen AU): lint 0, typecheck 0, unit 934, integrasi 586, build lulus, e2e demo 176 + 7 skip, P4 16, live-kosong 1 (termasuk order ber-`utm_content` nama iklan lewat `event_source_url`).
