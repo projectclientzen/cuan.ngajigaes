@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { currentContext } from "@/server/auth";
 import { mfaStatus } from "@/server/auth-mfa";
 import { getPool } from "@/server/db/pool";
 import { getEnv } from "@/server/env";
+import { DEVICE_COOKIE, listTrustedDevices } from "@/server/trusted-device";
 import styles from "../login.module.css";
+import { DeviceList } from "./DeviceList";
 import { MfaPanel } from "./MfaPanel";
 
 export const metadata: Metadata = { title: "Verifikasi dua langkah" };
@@ -15,6 +18,8 @@ export default async function MfaPage() {
   if (!ctx) redirect("/masuk");
   const demo = getEnv().mode === "demo";
   const st = demo ? null : await mfaStatus(getPool(), ctx.user.id);
+  // Sesi pemilik yang belum lolos kode tidak melihat daftar perangkat.
+  const devices = demo || ctx.mustVerifyMfa ? null : await listTrustedDevices(getPool(), ctx.user.id, (await cookies()).get(DEVICE_COOKIE)?.value ?? null);
 
   return (
     <div className={styles.page}>
@@ -28,6 +33,7 @@ export default async function MfaPage() {
         ) : (
           <MfaPanel enrolled={st.enrolled} verifiedAt={ctx.mfaVerifiedAt?.toISOString() ?? null} recoveryLeft={st.recoveryLeft} wajib={ctx.mustVerifyMfa === true} />
         )}
+        {devices && <DeviceList devices={devices} />}
       </main>
     </div>
   );

@@ -16,9 +16,12 @@ export function PasswordLoginForm({ next }: { next: string }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const body: Record<string, string> = { login: String(f.get("login") ?? ""), password: String(f.get("password") ?? "") };
+    const body: Record<string, string | boolean> = { login: String(f.get("login") ?? ""), password: String(f.get("password") ?? "") };
     const code = String(f.get("code") ?? "").trim();
-    if (code) body.code = code;
+    if (code) {
+      body.code = code;
+      body.remember = f.get("remember") === "on";
+    }
     setPending(true);
     setError(null);
     try {
@@ -67,6 +70,12 @@ export function PasswordLoginForm({ next }: { next: string }) {
           <input id="code" name="code" type="text" className={`${styles.input} ${styles.mono}`} inputMode="text" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required autoFocus readOnly={pending} aria-describedby="code-hint" />
           <small id="code-hint">Kode 6 digit atau kode cadangan sekali pakai.</small>
         </div>
+      )}
+      {needCode && (
+        <label className={styles.check}>
+          <input type="checkbox" name="remember" defaultChecked />
+          Ingat perangkat ini selama 30 hari
+        </label>
       )}
       <button type="submit" className={styles.primary} disabled={pending}>
         {pending ? "Memeriksa..." : "Masuk"}
