@@ -126,7 +126,10 @@ Pastikan sinkron Meta sudah memuat iklan sejak tanggal itu. Laporkan baris "coco
 ### Temuan produksi 24 Des (STATUS, uji kering attr-1) dan tindak lanjutnya
 
 - UTM ada di detail order (`metadata.utm_*`, `metadata.fbc`), webhook hanya membawa `metadata.event_source_url`. Parser sekarang juga membaca query `event_source_url`; bidang UTM eksplisit menang. Order baru dapat jejak langsung dari webhook, dan backfill tanpa `--api` ikut membacanya dari payload tersimpan.
-- `metadata.fbc` sudah terbaca sebagai bukti klik sejak sebelumnya (10 order cocok ID).
+- `metadata.fbc` dibaca sebagai bukti klik; waktunya diambil dari nilai `fb.1.<ms>.<id>`. Karena hanya ada di detail, rekonsiliasi malam (02.30 WIB) sekarang juga membaca detail order lunas yang baru dikenal dari URL webhook atau belum punya jejak. Paling banyak tiga kali per order (jendela 3 hari). Akibatnya bukti klik bisa terlambat sampai satu hari; atribusi dari UTM langsung.
+- Prioritas per kunci: bidang `utm_*` dari detail menang atas query `event_source_url`, apa pun urutan datangnya. Asal tiap kunci disimpan di `touches.utm_url`. Satu order tetap satu jejak.
+- `--api` pada backfill juga membaca ulang order yang jejaknya baru dari URL.
+- `--kering` melaporkan "sumber UTM": bidang `utm_*` (detail) atau query `event_source_url`.
 - Gambar juga datang dari `cdn.scalev.com`: host itu masuk `IMAGE_HOSTS`.
 - NUL dan potongan emoji di nilai UTM dibuang, karena jsonb menolaknya dan order bisa gagal diterapkan.
 
@@ -140,4 +143,4 @@ Pemilik memutuskan format UTM iklan berjalan tidak diubah (`KEPUTUSAN-B1-B5.md`)
 
 ### Hasil uji attr-2
 
-lint 0, typecheck 0, unit 928, integrasi 569, build lulus, e2e demo 176 + 7 skip, P4 15, live-kosong 1 (sekarang termasuk order ber-`utm_content` nama iklan).
+lint 0, typecheck 0, unit 931, integrasi 571, build lulus, e2e demo 176 + 7 skip, P4 15, live-kosong 1 (sekarang termasuk order ber-`utm_content` nama iklan).

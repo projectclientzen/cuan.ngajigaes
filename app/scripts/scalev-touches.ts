@@ -28,6 +28,7 @@ async function main() {
   console.log(`  order dengan UTM/klik: ${r.order_beratribusi}`);
   console.log(`  jejak: ${r.jejak_baru} baru · ${r.jejak_diperbarui} diperbarui · ${r.jejak_sama} sama`);
   console.log(`  cocok ID iklan: ${r.cocok_id} · cocok nama: ${r.cocok_nama} · ambigu: ${r.ambigu} · order tanpa UTM: ${r.tanpa_utm}`);
+  console.log(`  sumber UTM: bidang utm_* (detail) ${r.utm_detail} · query event_source_url ${r.utm_url}`);
   console.log(`  kelas: ${Object.entries(r.kelas).map(([k, n]) => `${k}=${n}`).join(" · ") || "-"}`);
   console.log(`  nama bidang atribusi terlihat (tanpa nilai): ${r.bidang.join(", ") || "tidak ada"}`);
   if (r.galat.length) {

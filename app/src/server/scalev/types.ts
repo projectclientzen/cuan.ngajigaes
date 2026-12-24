@@ -47,6 +47,8 @@ export interface SnapshotRefund {
 
 export interface SnapshotAttribution {
   utm: Record<string, string>;
+  /** Kunci utm yang berasal dari query event_source_url, bukan bidang utm_*. */
+  utmUrl?: string[];
   /** Cookie _fbc; waktu klik tertanam di nilainya. null = waktu klik tidak diketahui. */
   click: { ref: string; at: Date } | null;
   /** fbclid polos dari URL: tanpa waktu klik, disimpan untuk audit saja. */

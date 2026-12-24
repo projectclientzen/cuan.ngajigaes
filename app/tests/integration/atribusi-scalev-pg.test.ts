@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { backfillTouches } from "../../src/server/scalev/backfill-touches";
 import { sinkronToko } from "../../src/server/scalev/catalog-sync";
+import { parseAttribution } from "../../src/server/scalev/payload";
 import { FakeScalevSource } from "../../src/server/scalev/read-client";
 import { runScalevReconcile } from "../../src/server/scalev/reconcile";
 import { createPostgresRepository } from "../../src/server/repo/postgres";
@@ -100,6 +101,31 @@ describe("cocok nama iklan (attr-2)", () => {
     expect((await state(o))[0]).toMatchObject({ match_status: "matched", match_by: "name", ad_id: id, kind: "primary", fbclid: "IwAR-url" });
   });
 
+  it("detail dari rekonsiliasi malam melengkapi jejak webhook yang sama: utm_* menang, fbc jadi klik, webhook ulang tidak menimpa", async () => {
+    const id = await iklan("Materi Detail");
+    const url = "https://toko.example/c?utm_source=FacebookAds&utm_medium=Feed&utm_content=nama-basi-di-url";
+    const o = await order("DTL", { metadata: { event_source_url: url } });
+    expect((await state(o))[0]).toMatchObject({ kind: "checkout_utm", evidence_kind: "checkout_utm" });
+    const klik = fbc(20);
+    const at = new Date("2026-12-10T03:00:00Z");
+    const src = new FakeScalevSource().put({
+      externalId: o, orderedAt: ORDERED, orderStatus: "confirmed", paymentStatus: "paid", paidAt: at, settledAt: null, goodsNet: 150000, invoiceTotal: 160000, payRef: null,
+      customer: null, items: [{ line: "L1", variantId: "0", qty: 1, net: 100000 }, { line: "L2", variantId: "1", qty: 1, net: 50000 }], payment: null, refund: null,
+      attribution: parseAttribution({ metadata: { utm_source: "FacebookAds", utm_content: "Materi Detail", fbc: klik, event_source_url: url } }), updatedAt: ORDERED,
+    });
+    const run = (kind: "reconcile" | "nightly") => runScalevReconcile(ctx.pool, src, { connectionId: ctx.demo.connectionId, kind, from: ORDERED, to: null, now: () => at });
+    const biasa = await run("reconcile");
+    expect(biasa.fetched).toBe(0); // order tidak berubah: rekonsiliasi biasa tidak membaca detail
+    expect((await run("nightly")).fetched).toBeGreaterThanOrEqual(1);
+    const sesudah = { evidence_kind: "click_id", click_ref: klik, match_by: "name", ad_id: id, kind: "primary", touched_at: new Date(ORDERED.getTime() - 20 * 60_000) };
+    expect((await state(o))[0]).toMatchObject(sesudah);
+    await ingest(ctx, fx("payment-received", o, uid("evt"), { data: { metadata: { event_source_url: url } } }));
+    const s = await state(o);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject(sesudah);
+    expect(s[0]!.utm).toMatchObject({ utm_content: "Materi Detail", utm_medium: "Feed" });
+  });
+
   it("nama dipakai dua iklan = ambigu tanpa kredit; hasil lama tidak berubah saat nama diganti atau digandakan", async () => {
     await iklan("Nama Ganda");
     await iklan("Nama Ganda");
@@ -133,6 +159,8 @@ describe("cocok nama iklan (attr-2)", () => {
     expect(kering.ambigu).toBe(1);
     const total = (await ctx.pool.query<{ n: number }>("select count(*)::int as n from orders o where ordered_at >= $1 and order_status <> 'draft' and not exists (select 1 from touches t where t.order_id = o.id and t.origin = 'scalev' and t.utm <> '{}'::jsonb)", [sejak])).rows[0]!.n;
     expect(kering.tanpa_utm).toBe(total);
+    expect(kering.utm_url).toBeGreaterThanOrEqual(1);
+    expect(kering.utm_detail).toBeGreaterThanOrEqual(1);
     expect((await state(o))[0]).toMatchObject({ kind: "checkout_utm" });
     await backfillTouches(ctx.pool, { terapkan: true, sejak });
     expect((await state(o))[0]).toMatchObject({ match_by: "name", kind: "primary" });

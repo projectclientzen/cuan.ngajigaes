@@ -3,3 +3,5 @@
 -- fbclid: disimpan untuk audit saja; tanpa waktu klik, jadi bukan click_ref dan tidak memberi kredit.
 alter table touches add column match_by text check (match_by in ('id', 'name'));
 alter table touches add column fbclid text;
+-- Kunci UTM yang berasal dari query event_source_url (webhook); bidang utm_* dari detail order selalu menang atasnya.
+alter table touches add column utm_url text[] not null default '{}';

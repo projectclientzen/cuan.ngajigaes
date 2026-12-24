@@ -6,6 +6,7 @@
 import type { Pool } from "pg";
 import { ATTRIBUTION_RULE_VERSION, CLICK_WINDOW_MS, classifyOrder, type EvidenceKind, type MatchStatus, type TouchInput, type TouchSource } from "@/domain/attribution";
 import { appendOutbox } from "../db/outbox";
+import { mergeAttribution } from "../scalev/payload";
 import type { SnapshotAttribution } from "../scalev/types";
 import { maybeOne, rows, withTx, type Queryable } from "../db/tx";
 
@@ -42,6 +43,10 @@ async function matchAd(q: Queryable, storeId: string, candidates: readonly strin
   return { adId: null, match: "unmatched" };
 }
 
+/** Jejak Scalev yang belum memuat apa pun dari detail order (hanya URL webhook, atau belum ada). Alias order: o. */
+export const BELUM_BACA_DETAIL = `not exists (select 1 from touches t where t.order_id = o.id and t.origin = 'scalev'
+  and (t.click_ref is not null or (select count(*) from jsonb_object_keys(t.utm)) > cardinality(t.utm_url)))`;
+
 /** Spasi ganda dan spasi tepi diabaikan; selebihnya nama harus sama persis (huruf besar-kecil berbeda = beda). */
 const rapikan = (v: string) => v.replace(/\s+/g, " ").trim();
 const decode = (v: string) => {
@@ -51,6 +56,9 @@ const decode = (v: string) => {
     return v;
   }
 };
+
+/** Nilai yang sama walau satu sumber ter-encode dan yang lain tidak. */
+const kunciNama = (v: string | undefined) => rapikan(decode((v ?? "").replace(/\+/g, " ")));
 
 /**
  * Nama iklan dari utm_content. Sumber bisa mengirim teks mentah atau ter-encode ('+' bisa berarti spasi atau '+'),
@@ -105,19 +113,24 @@ export async function recordOrderTouch(
   q: Queryable,
   i: { storeId: string; orderId: string; orderedAt: Date; attribution: SnapshotAttribution | null },
 ): Promise<OrderTouchResult> {
-  const old = await maybeOne<{ ad_id: string | null; source: TouchSource; utm: Record<string, string>; click_ref: string | null; evidence_kind: EvidenceKind; match_status: MatchStatus; match_by: "id" | "name" | null; fbclid: string | null; touched_at: Date }>(
-    q, "select ad_id::text, source, utm, click_ref, evidence_kind, match_status, match_by, fbclid, touched_at from touches where order_id = $1 and origin = 'scalev'", [i.orderId]);
+  const old = await maybeOne<{ ad_id: string | null; source: TouchSource; utm: Record<string, string>; click_ref: string | null; evidence_kind: EvidenceKind; match_status: MatchStatus; match_by: "id" | "name" | null; fbclid: string | null; utm_url: string[]; touched_at: Date }>(
+    q, "select ad_id::text, source, utm, click_ref, evidence_kind, match_status, match_by, fbclid, utm_url, touched_at from touches where order_id = $1 and origin = 'scalev'", [i.orderId]);
   if (!old && !i.attribution) return "kosong";
 
-  const utm = clean({ ...old?.utm, ...i.attribution?.utm });
-  const click = i.attribution?.click ?? (old?.click_ref ? { ref: old.click_ref, at: old.touched_at } : null);
+  const data = mergeAttribution(i.attribution, old && {
+    utm: old.utm, utmUrl: old.utm_url, fbclid: old.fbclid ?? undefined,
+    click: old.click_ref ? { ref: old.click_ref, at: old.touched_at } : null,
+  });
+  const utm = clean(data?.utm);
+  const utmUrl = (data?.utmUrl ?? []).filter((k) => k in utm);
+  const click = data?.click ?? null;
   const ids = [utm.utm_content, utm.utm_id, utm.utm_term].map((v) => (v ?? "").trim()).filter((v) => /^\d+$/.test(v));
   const src = utm.utm_source ?? "";
   const medium = utm.utm_medium ?? "";
   const byId = await matchAd(q, i.storeId, ids);
   let ad: { adId: string | null; match: MatchStatus; by: "id" | "name" | null } = { ...byId, by: byId.match === "unmatched" ? null : "id" };
   if (byId.match === "unmatched") {
-    if (old?.match_by === "name" && old.utm.utm_content === utm.utm_content) {
+    if (old?.match_by === "name" && kunciNama(old.utm.utm_content) === kunciNama(utm.utm_content)) {
       // Hasil pencocokan nama dipertahankan: ganti nama atau duplikat iklan sesudahnya tidak mengubah order lama.
       ad = { adId: old.ad_id, match: old.match_status, by: "name" };
     } else if (!ORGANIC_MEDIUM.test(medium) && (src === "" || META_SOURCE.test(src))) {
@@ -138,22 +151,22 @@ export async function recordOrderTouch(
   // Cookie klik juga disimpan bila belum terbukti berbayar, supaya iklan yang tersinkron belakangan tetap mendapat kliknya.
   const keep = click !== null && evidence !== "checkout_utm" ? click : null;
   // Tanpa klik, waktu jejak = waktu checkout; tidak pernah waktu bayar.
-  const fbclid = i.attribution?.fbclid ?? old?.fbclid ?? null;
-  const values = [ad.adId, source, JSON.stringify(utm), keep?.ref ?? null, evidence, ad.match, keep?.at ?? i.orderedAt, ad.by, fbclid];
+  const fbclid = data?.fbclid ?? null;
+  const values = [ad.adId, source, JSON.stringify(utm), keep?.ref ?? null, evidence, ad.match, keep?.at ?? i.orderedAt, ad.by, fbclid, utmUrl];
 
   if (!old) {
     await q.query(
-      `insert into touches (store_id, order_id, ad_id, source, utm, click_ref, evidence_kind, match_status, touched_at, match_by, fbclid, origin)
-       values ($10, $11, $1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, 'scalev')`,
+      `insert into touches (store_id, order_id, ad_id, source, utm, click_ref, evidence_kind, match_status, touched_at, match_by, fbclid, utm_url, origin)
+       values ($11, $12, $1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, 'scalev')`,
       [...values, i.storeId, i.orderId],
     );
     return "baru";
   }
   const r = await q.query(
-    `update touches set ad_id = $1, source = $2, utm = $3::jsonb, click_ref = $4, evidence_kind = $5, match_status = $6, touched_at = $7, match_by = $8, fbclid = $9
-      where order_id = $10 and origin = 'scalev'
-        and (ad_id, source, utm, click_ref, evidence_kind, match_status, touched_at, match_by, fbclid)
-            is distinct from ($1::uuid, $2::text, $3::jsonb, $4::text, $5::text, $6::text, $7::timestamptz, $8::text, $9::text)`,
+    `update touches set ad_id = $1, source = $2, utm = $3::jsonb, click_ref = $4, evidence_kind = $5, match_status = $6, touched_at = $7, match_by = $8, fbclid = $9, utm_url = $10
+      where order_id = $11 and origin = 'scalev'
+        and (ad_id, source, utm, click_ref, evidence_kind, match_status, touched_at, match_by, fbclid, utm_url)
+            is distinct from ($1::uuid, $2::text, $3::jsonb, $4::text, $5::text, $6::text, $7::timestamptz, $8::text, $9::text, $10::text[])`,
     [...values, i.orderId],
   );
   return r.rowCount ? "diperbarui" : "sama";

@@ -230,6 +230,25 @@ export function attributionKeys(o: unknown, prefix = "", depth = 0): string[] {
   ]);
 }
 
+/**
+ * Gabung dua bacaan atribusi. Per kunci: bidang utm_* (detail order) selalu menang atas query event_source_url,
+ * apa pun urutan datangnya; sesama sumber, `utama` menang.
+ */
+export function mergeAttribution(utama: SnapshotAttribution | null | undefined, lain: SnapshotAttribution | null | undefined): SnapshotAttribution | null {
+  if (!utama || !lain) return utama ?? lain ?? null;
+  const utm = { ...lain.utm };
+  const dariUrl = new Set(lain.utmUrl);
+  for (const [k, v] of Object.entries(utama.utm)) {
+    const url = utama.utmUrl?.includes(k) ?? false;
+    if (url && k in utm && !dariUrl.has(k)) continue;
+    utm[k] = v;
+    if (url) dariUrl.add(k);
+    else dariUrl.delete(k);
+  }
+  const fbclid = utama.fbclid ?? lain.fbclid;
+  return { utm, ...(dariUrl.size > 0 ? { utmUrl: [...dariUrl].sort() } : {}), click: utama.click ?? lain.click, ...(fbclid ? { fbclid } : {}) };
+}
+
 export function parseAttribution(data: Obj): SnapshotAttribution | null {
   const utm: Record<string, string> = {};
   let click: SnapshotAttribution["click"] = null;
@@ -256,6 +275,7 @@ export function parseAttribution(data: Obj): SnapshotAttribution | null {
     if (isObj(o.utm)) read(o.utm, true);
   }
   // Webhook Scalev hanya membawa UTM di query URL halaman checkout. Bidang UTM eksplisit tetap menang.
+  const utmUrl = new Set<string>();
   for (const raw of urls) {
     let query: URLSearchParams;
     try {
@@ -265,11 +285,13 @@ export function parseAttribution(data: Obj): SnapshotAttribution | null {
     }
     for (const k of UTM_KEYS) {
       const v = utmText(query.get(k));
-      if (v !== null) utm[k] ??= v;
+      if (v === null || k in utm) continue;
+      utm[k] = v;
+      utmUrl.add(k);
     }
     fbclid ??= utmText(query.get("fbclid"));
   }
-  return Object.keys(utm).length > 0 || click || fbclid ? { utm, click, ...(fbclid ? { fbclid } : {}) } : null;
+  return Object.keys(utm).length > 0 || click || fbclid ? { utm, ...(utmUrl.size > 0 ? { utmUrl: [...utmUrl].sort() } : {}), click, ...(fbclid ? { fbclid } : {}) } : null;
 }
 
 /**

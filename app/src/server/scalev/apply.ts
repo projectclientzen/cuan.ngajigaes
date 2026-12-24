@@ -23,7 +23,7 @@ import { getEnv } from "../env";
 import { appendOutbox, type OutboxKind } from "../db/outbox";
 import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { DetailUnavailableError, PayloadInvalidError, safeErrorMessage } from "./errors";
-import { classifyKind, normalizeOrderData, parseEnvelope } from "./payload";
+import { classifyKind, normalizeOrderData, parseEnvelope, mergeAttribution } from "./payload";
 import type { ScalevReadClient } from "./read-client";
 import {
   isComplete, isPaidIsh, PAYMENT_RANK, PAYMENT_ROW_RANK,
@@ -423,10 +423,6 @@ interface InboxRow {
   received_at: Date;
   payload: unknown;
 }
-
-/** Gabungan atribusi dua sumber; `utama` menang per kunci. */
-export const mergeAttribution = (utama: OrderSnapshot["attribution"], lain: OrderSnapshot["attribution"]): OrderSnapshot["attribution"] =>
-  utama && lain ? { ...lain, ...utama, utm: { ...lain.utm, ...utama.utm }, click: utama.click ?? lain.click } : (utama ?? lain ?? null);
 
 function mergeDetail(ev: OrderSnapshot, d: OrderSnapshot): OrderSnapshot {
   return {

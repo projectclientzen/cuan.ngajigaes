@@ -4,8 +4,9 @@
 import type { Pool } from "pg";
 import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { resolveSecret } from "../secrets";
-import { attributeOrderTx, recordOrderTouch } from "../meta/attribution";
-import { applySnapshot, mergeAttribution, type Origin } from "./apply";
+import { attributeOrderTx, BELUM_BACA_DETAIL, recordOrderTouch } from "../meta/attribution";
+import { applySnapshot, type Origin } from "./apply";
+import { mergeAttribution } from "./payload";
 import { DetailUnavailableError, safeErrorMessage } from "./errors";
 import type { ScalevReadClient } from "./read-client";
 import { isComplete, type OrderSnapshot } from "./types";
@@ -160,17 +161,19 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
       out.pages++;
       out.examined += res.items.length;
       // Hanya order yang tidak ada atau lebih tua dari sumber yang diambil detailnya (hemat kuota API).
+      // Malam: order lunas yang baru dikenal dari URL webhook dibaca detailnya (metadata.fbc hanya ada di sana).
       const existing = new Map(
-        (await rows<{ external_id: string; last_event_at: Date | null; paid_at_missing: boolean; fee_missing: boolean }>(
+        (await rows<{ external_id: string; last_event_at: Date | null; paid_at_missing: boolean; fee_missing: boolean; detail_belum: boolean }>(
           pool,
-          "select external_id, last_event_at, paid_at_missing, (paid_at is not null and (payment_fee is null or scalev_fee is null)) as fee_missing from orders where store_id = $1 and external_id = any($2)",
+          `select external_id, last_event_at, paid_at_missing, (paid_at is not null and (payment_fee is null or scalev_fee is null)) as fee_missing,
+                  (paid_at is not null and ${BELUM_BACA_DETAIL}) as detail_belum from orders o where store_id = $1 and external_id = any($2)`,
           [conn.store_id, res.items.map((i) => i.externalId)],
         )).map((r) => [r.external_id, r]),
       );
       for (const it of res.items) {
         if (!out.watermark || it.updatedAt > out.watermark) out.watermark = it.updatedAt;
         const cur = existing.get(it.externalId);
-        const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing;
+        const need = !cur || cur.last_event_at === null || cur.last_event_at.getTime() < it.updatedAt.getTime() || cur.paid_at_missing || cur.fee_missing || (opts.kind === "nightly" && cur.detail_belum);
         if (need) await applyOne(it.externalId, it.updatedAt, it.attribution);
         else seen.add(it.externalId);
       }
