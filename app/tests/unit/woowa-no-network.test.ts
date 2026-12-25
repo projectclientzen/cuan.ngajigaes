@@ -54,6 +54,20 @@ describe("tidak ada permintaan jaringan ke WooWa atau penyedia WhatsApp", () => 
 });
 
 describe("pemilihan transport dan gerbang pengiriman", () => {
+  it("adaptor nyata hanya dibuat oleh selectTransport: tidak ada jalur kirim lain", () => {
+    const root = new URL("../../", import.meta.url);
+    const pembuat = ["src", "workers", "scripts"].flatMap((d) =>
+      readdirSync(new URL(d, root), { recursive: true, encoding: "utf8" })
+        .filter((f) => /\.tsx?$/.test(f) && /new\s+NotifapiTransport\b/.test(readFileSync(new URL(`${d}/${f}`, root), "utf8")))
+        .map((f) => `${d}/${f}`),
+    );
+    expect(pembuat).toEqual(["src/server/woowa/index.ts"]);
+  });
+  it("fase 4a baca saja: konektor lain menyala dan kunci terisi pun tetap perekam", () => {
+    const env = loadEnv({ APP_MODE: "live", SESSION_SECRET: LIVE_SESSION_SECRET, DATABASE_URL: "postgres://x", MFA_ENCRYPTION_KEY: LIVE_MFA_KEY, IDENTITY_KEY: LIVE_IDENTITY_KEY, CONNECTORS_ENABLED: "true", WOOWA_SEND_ENABLED: "false" });
+    expect(woowaSendUnlocked(env)).toBe(false);
+    expect(selectTransport(env, { WOOWA_API_KEY: "kunci-uji-bukan-asli-123" })).toBeInstanceOf(RecordingTransport);
+  });
   const base = { SESSION_SECRET: "x".repeat(40) };
   it("demo dan test selalu perekam walau flag keliru menyala (env.ts memaksa mati, selectTransport memeriksa lagi)", () => {
     for (const mode of ["demo", "test"] as const) {

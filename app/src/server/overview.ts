@@ -22,6 +22,9 @@ import { computeSuggestions } from "./saran";
 import { ctxCan, type AuthContext } from "./auth";
 import { buildEnvelope, loadContext, type Dataset } from "./dataset";
 import { metaHold } from "./meta-hold";
+import { getEnv } from "./env";
+import { inboundOpen } from "./woowa/inbound";
+import { woowaSendUnlocked } from "./woowa/locked";
 import type { DemoState } from "./demo-state";
 import { fmtTime } from "@/domain/format";
 import { adSpendStateOf, overviewProfit } from "./finance/report";
@@ -155,6 +158,8 @@ export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsR
   const s = env.sources;
   const meta = s.meta;
   const sim = env.simulation;
+  const server = getEnv();
+  const woowaBacaSaja = server.mode !== "demo" && !woowaSendUnlocked(server) && inboundOpen();
   return {
     ...env,
     integrations: [
@@ -176,7 +181,7 @@ export async function buildIntegrations(ctx: AuthContext): Promise<IntegrationsR
                 ? "Adaptor simulasi baca saja. Belum divalidasi ke akun Meta asli."
                 : "Baca saja dari Meta Ads.",
       },
-      { key: "woowa", name: "WooWa Eco", status: s.woowa.status, last_success_at: s.woowa.last_success_at, simulated: sim, message: sim ? "Adaptor simulasi. Pengiriman pesan nonaktif." : "Pesan dan balasan WhatsApp." },
+      { key: "woowa", name: "WooWa Eco", status: s.woowa.status, last_success_at: s.woowa.last_success_at, simulated: sim, message: sim ? "Adaptor simulasi. Pengiriman pesan nonaktif." : "Pesan dan balasan WhatsApp.", read_only: woowaBacaSaja },
     ],
   };
 }

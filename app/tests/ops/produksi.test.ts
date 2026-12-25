@@ -42,6 +42,8 @@ esac`,
     `a="$*"
 case "$a" in
   "ps -aq "*) [ -e "${dir}/batas" ] && echo abc123; true;;
+  *'WOOWA_SEND_ENABLED:-'*) (cd "${dir}"; f=deploy/env.production; [ ! -e kontainer.env ] || f=kontainer.env; env -i $(grep -E '^WOOWA_' "$f") sh -c "\${@: -1}");;
+  *"select code from stores"*) echo ngajigaes;;
   *"printenv HTTPS_PROXY"*) [ -e "${dir}/orphan" ] || echo http://proksi-keluar:3128;;
   *"--entrypoint /srv/deploy-scripts/backup-offsite.sh"*) [ -e "${dir}/backup-gagal" ] && exit 1; echo "x backup-offsite: selesai 1 dtk";;
   *db:migrate*) echo "[x] 0001_a.sql"; grep -q ${BARU} "${dir}/head" && echo "[x] 0002_b.sql"; true;;
@@ -157,7 +159,44 @@ describe("cek-produksi.sh", () => {
     expect(panggilan()).not.toMatch(/ up | build|git checkout|docker tag| stop | rm /);
   });
 
-  it.each(["SESSION_SECRET", "MFA_ENCRYPTION_KEY", "IDENTITY_KEY", "META_ACCESS_TOKEN"])("butir 12: %s di kontainer backup = GAGAL", (nama) => {
+  const TOKEN = "f3".repeat(32);
+  const woowa = (isi: string) => writeFileSync(join(dir, "deploy/env.production"), `APP_MODE=live\nWOOWA_SEND_ENABLED=false\n${isi}`);
+  const BACA = `WOOWA_WEBHOOK_TOKEN=${TOKEN}\nWOOWA_WEBHOOK_STORE=ngajigaes\n`;
+
+  it("WooWa: mati dan baca saja lulus tanpa mencetak token", () => {
+    expect(jalankan("cek-produksi.sh").stdout).toContain("woowa: mode=mati LULUS");
+    woowa(BACA);
+    const r = jalankan("cek-produksi.sh");
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).toContain("woowa: mode=baca saja LULUS");
+    expect(r.stdout).toContain("WOOWA_WEBHOOK_TOKEN=set");
+    expect(r.stdout + r.stderr).not.toContain(TOKEN);
+    expect(baris(r.stdout).length).toBeLessThanOrEqual(25);
+  });
+
+  it.each([
+    ["kirim tanpa izin", () => woowa(`WOOWA_SEND_ENABLED=true\n${BACA}`), /mode=kirim GAGAL \(kirim menyala tanpa izin/],
+    ["kirim=1", () => woowa("WOOWA_SEND_ENABLED=1\n"), /mode=kirim GAGAL/],
+    ["kirim hanya di kontainer", () => { woowa(BACA); writeFileSync(join(dir, "kontainer.env"), `WOOWA_SEND_ENABLED=true\n${BACA}`); }, /mode=kirim GAGAL/],
+    ["API key saat baca saja", () => woowa(`WOOWA_API_KEY=${RAHASIA}\n${BACA}`), /mode=baca saja GAGAL \(WOOWA_API_KEY terisi/],
+    ["API key saat mati", () => woowa(`WOOWA_API_KEY=${RAHASIA}\n`), /mode=mati GAGAL/],
+    ["app belum dibuat ulang", () => { woowa(BACA); writeFileSync(join(dir, "kontainer.env"), "WOOWA_SEND_ENABLED=false\n"); }, /kontainer app beda/],
+    ["token pendek", () => woowa("WOOWA_WEBHOOK_TOKEN=pendek\nWOOWA_WEBHOOK_STORE=ngajigaes\n"), /token kurang dari 32/],
+    ["kode toko salah", () => woowa(`WOOWA_WEBHOOK_TOKEN=${TOKEN}\nWOOWA_WEBHOOK_STORE=ngajigae\n`), /bukan kode toko aktif/],
+  ])("WooWa GAGAL: %s", (_n, siapkan, pesan) => {
+    siapkan();
+    const r = jalankan("cek-produksi.sh");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(pesan);
+    expect(r.stdout + r.stderr).not.toMatch(new RegExp(`${TOKEN}|${RAHASIA}`));
+  });
+
+  it("WooWa kirim dengan izin eksplisit tidak digagalkan", () => {
+    woowa("WOOWA_SEND_ENABLED=true\n");
+    expect(jalankan("cek-produksi.sh", [], { WOOWA_KIRIM_DIIZINKAN: "ya" }).stdout).toContain("woowa: mode=kirim LULUS");
+  });
+
+  it.each(["SESSION_SECRET", "MFA_ENCRYPTION_KEY", "IDENTITY_KEY", "META_ACCESS_TOKEN", "WOOWA_WEBHOOK_TOKEN"])("butir 12: %s di kontainer backup = GAGAL", (nama) => {
     writeFileSync(join(dir, "bocor"), `${nama}=x`);
     const r = jalankan("cek-produksi.sh");
     expect(r.status).toBe(1);
