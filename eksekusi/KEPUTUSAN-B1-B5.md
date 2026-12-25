@@ -237,3 +237,9 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - Setelah kode authenticator benar, pengguna bisa mencentang "Ingat perangkat ini" (bawaan tercentang). Login berikutnya dari browser itu cukup sandi selama 30 hari.
 - Tetap butuh kode baru: mengubah Pengaturan atau Integrasi (`settings.write`, jendela 10 menit), ekspor dan tindakan lain yang kini memeriksa MFA segar, perangkat baru, setelah ganti sandi atau reset MFA (semua perangkat tepercaya dicabut).
 - Pengguna bisa melihat dan mencabut perangkat tepercaya. Risiko diterima: browser yang tercuri bersama sandinya bisa masuk tanpa kode selama 30 hari.
+
+### Keputusan MZ 25 Des 2026: WooWa tahap 1 baca saja
+
+- MZ: "Gas tahap 1". Webhook masuk WooWa menyala di produksi, pengiriman tetap mati (`WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`). Nomor = nomor utama FU, jadi nol pesan keluar.
+- Tujuan: bentuk payload asli tercatat tersamar, balasan dan STOP dari kontak dikenal tercatat, dasar tahap 2 (uji ke nomor internal) dan tahap 3 (layanan, opsi A tanpa broadcast promo).
+- URL webhook memuat token rahasia: Hermes menyerahkannya langsung ke pemilik.
