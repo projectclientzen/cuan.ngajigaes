@@ -3,6 +3,7 @@
 // Pesan galat tidak memuat nilai payload.
 import { PayloadInvalidError } from "./errors";
 import { allocateProportional } from "../../domain/finance";
+import { normalizePhoneId } from "../../domain/woowa/phone";
 import type {
   Envelope, EventClass, OrderSnapshot, OrderStatus, PaymentRowStatus, PaymentStatus, RefundStatus, SnapshotAttribution, SnapshotItem, SnapshotPayment, SnapshotRefund,
 } from "./types";
@@ -221,13 +222,43 @@ const utmText = (v: unknown): string | null => {
   return typeof v === "string" ? v.trim().slice(0, 600).replace(/[\0\p{Surrogate}]/gu, "") || null : null;
 };
 
-/** Nama kunci (tanpa nilai) yang tampak berkaitan dengan atribusi: untuk memastikan bentuk payload nyata. */
-export function attributionKeys(o: unknown, prefix = "", depth = 0): string[] {
+/** Nama kunci (tanpa nilai) yang cocok pola: untuk memastikan bentuk payload nyata. */
+function keyNames(o: unknown, re: RegExp, prefix = "", depth = 0): string[] {
   if (!isObj(o) || depth > 2) return [];
   return Object.entries(o).flatMap(([k, v]) => [
-    ...(/utm|fbc|fbclid|fbp|click|campaign|referr?er|source|attribution|tracking/i.test(k) && /^[\w-]{1,40}$/.test(k) ? [prefix + k] : []),
-    ...attributionKeys(v, `${prefix}${k.slice(0, 40)}.`, depth + 1),
+    ...(re.test(k) && /^[\w-]{1,40}$/.test(k) ? [prefix + k] : []),
+    ...keyNames(v, re, `${prefix}${k.slice(0, 40)}.`, depth + 1),
   ]);
+}
+export const attributionKeys = (o: unknown): string[] => keyNames(o, /utm|fbc|fbclid|fbp|click|campaign|referr?er|source|attribution|tracking/i);
+export const phoneKeys = (o: unknown): string[] => keyNames(o, /phone|telp|telepon|whatsapp|mobile|(^|_)(hp|wa)$/i);
+
+// Bidang nomor pada payload order Scalev BELUM terbukti di contoh tersanitasi (hanya `customer.phone` disebut catatan
+// hermes-scalev-nyata.md), jadi beberapa nama diterima.
+const PHONE_FIELDS = ["phone", "phone_number", "whatsapp", "mobile"] as const;
+const ADDRESS_KEYS = ["destination_address", "shipping_address"] as const;
+
+/**
+ * Nomor pembeli dalam E.164. undefined = tidak ada bidang nomor, null = ada tetapi tidak valid. Nomor alamat tujuan
+ * (bisa milik penerima, bukan pembeli) hanya dipakai bila objek customer tidak membawa nomor. Tidak pernah melempar.
+ */
+function parsePhone(data: Obj, customer: Obj): string | null | undefined {
+  for (const src of [[customer], ADDRESS_KEYS.map((k) => data[k])]) {
+    const raw = src.flatMap((o) => (isObj(o) ? PHONE_FIELDS.map((f) => o[f]) : [])).filter((v) => (typeof v === "string" && v.trim() !== "") || Number.isSafeInteger(v));
+    if (raw.length === 0) continue;
+    // "+81..." akan dibaca normalizePhoneId sebagai seluler Indonesia tanpa kode negara: tolak kode negara lain.
+    return raw.map((v) => String(v).trim()).filter((v) => !/^\+(?!62)/.test(v)).map((v) => normalizePhoneId(v)).find((v) => v !== null) ?? null;
+  }
+  return undefined;
+}
+
+/** Pembeli pada data order; null bila tidak ada ID (tanpa ID tidak ada kontak). */
+export function parseCustomer(data: Obj): OrderSnapshot["customer"] {
+  const c = data.customer;
+  if (c === undefined || c === null) return null;
+  if (!isObj(c)) throw new PayloadInvalidError("Bidang customer bukan objek.");
+  const externalId = str(c.id, "customer.id");
+  return externalId ? { externalId, name: str(c.name, "customer.name") ?? "Pelanggan", phone: parsePhone(data, c) } : null;
 }
 
 /**
@@ -313,13 +344,7 @@ export function normalizeOrderData(data: Obj, opts: { kind?: string; occurredAt?
   paidAt ??= payment0 ? parseTime(payment0.paid_at, "payment.paid_at") : null;
   if (!paidAt && kind === "payment.received" && paymentStatus === "paid") paidAt = opts.occurredAt ?? null;
 
-  const customerRaw = data.customer;
-  let customer: OrderSnapshot["customer"] = null;
-  if (customerRaw !== undefined && customerRaw !== null) {
-    if (!isObj(customerRaw)) throw new PayloadInvalidError("Bidang customer bukan objek.");
-    const cid = str(customerRaw.id, "customer.id");
-    if (cid) customer = { externalId: cid, name: str(customerRaw.name, "customer.name") ?? "Pelanggan" };
-  }
+  const customer = parseCustomer(data);
 
   const items = mapItems(data.items) ?? mapOrderlines(data.orderlines);
   // Scalev nyata: `gross_revenue` = `net_revenue` + `other_income` (mis. "Biaya Payment (QRIS)").
@@ -358,6 +383,7 @@ export function normalizeOrderData(data: Obj, opts: { kind?: string; occurredAt?
     scalevFee: parseFee(data.scalev_fee),
     attribution: parseAttribution(data),
     attributionKeys: attributionKeys(data),
+    phoneKeys: phoneKeys(data),
     updatedAt: parseTime(data.updated_at, "updated_at") ?? parseTime(data.last_updated_at, "last_updated_at"),
   };
   // payment.status memberi petunjuk status order bila order tidak melaporkannya

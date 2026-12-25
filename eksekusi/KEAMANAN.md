@@ -329,3 +329,19 @@ Webhook masuk menyala, pengiriman mati (`WOOWA_SEND_ENABLED=false`, tanpa `WOOWA
 - `maskShape` kini juga menyamarkan kunci JSON yang memuat nomor, spasi atau karakter di luar nama field. Kunci satu kata berupa nama orang tetap lolos.
 - `cek-produksi.sh` menilai mode WooWa dari `env.production` dan kontainer berjalan; kirim tanpa `WOOWA_KIRIM_DIIZINKAN=ya` atau kunci terisi = GAGAL.
 - Risiko diterima: R-23 (token bocor = STOP palsu). Balasan pelanggan tidak cocok ke kontak karena order Scalev tidak menyimpan nomor telepon.
+
+## Nomor HP pelanggan dari order Scalev (25 Des 2026, branch `agen/nomor-pelanggan`, keputusan MZ)
+
+Data pribadi baru yang disimpan: nomor HP pembeli, sebagai identitas `phone` (HMAC `IDENTITY_KEY` untuk pencarian, AES-256-GCM untuk nilai). Diperiksa dengan tes lokal (`scalev-nomor-pg.test.ts`), belum dengan payload atau server nyata. Menggantikan catatan fase 4a di atas bahwa order Scalev tidak menyimpan nomor.
+
+- Identitas tanpa `verified_at`: cukup untuk mencocokkan balasan dan STOP, tidak dipakai kirim (ERD 9). Menyalakan kirim ke nomor ini butuh keputusan terpisah.
+- Nomor tidak masuk log, audit, revisi live/SSE, antrean, respons API atau ringkasan backfill. Detail kontak hanya menampilkan jenis "Nomor telepon" dan status belum terverifikasi.
+- Hapus data pelanggan mengosongkan nilai dan mengacak hash; order lama yang diterapkan lagi tidak menghidupkannya (kontak sudah tanpa ID pelanggan). Order **baru** dari pelanggan yang sama membuat kontak baru beserta nomornya.
+- Retensi "nomor tanpa order, pesan atau izin baru" (usulan 730 hari) berlaku. Nomor yang sudah dikosongkan hanya terisi lagi oleh order baru, bukan backfill atau tarik ulang order lama.
+- Payload webhook mentah (`event_inbox`) sudah lebih dulu memuat nomor polos sampai disamarkan retensi (30 hari) atau hapus data. Tidak berubah.
+
+| Risiko diterima pemilik | Tingkat |
+|---|---|
+| R-64: database dan backup kini memuat nomor seluruh pembeli (terenkripsi). `IDENTITY_KEY` bocor bersama backup = nomor terbaca. | Sedang |
+| R-65: nomor diketik pembeli, tidak diverifikasi. Nomor salah, pinjaman atau nomor CS yang dipakai banyak order: satu balasan membuat tugas di semua kontak itu dan satu STOP mencabut izin semuanya. | Rendah |
+| R-66: bila `customer` tidak membawa nomor, dipakai nomor alamat tujuan yang bisa milik penerima. | Rendah |
