@@ -24,6 +24,7 @@ import { appendOutbox, type OutboxKind } from "../db/outbox";
 import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { DetailUnavailableError, PayloadInvalidError, safeErrorMessage } from "./errors";
 import { classifyKind, normalizeOrderData, parseEnvelope, mergeAttribution } from "./payload";
+import { saveOrderPhone } from "./phone";
 import type { ScalevReadClient } from "./read-client";
 import {
   isComplete, isPaidIsh, PAYMENT_RANK, PAYMENT_ROW_RANK,
@@ -173,6 +174,10 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   // ---- kontak
   let contactId = row.contact_id;
   if (!contactId && s.customer) contactId = await ensureContact(tx, storeUuid, s.customer);
+  // Nomor pembeli: dicocokkan dengan balasan dan STOP WooWa. Tidak menambah revisi outbox (bukan selisih rekonsiliasi).
+  if (contactId && s.customer?.phone) {
+    await saveOrderPhone(tx, { storeUuid, contactId, customerId: s.customer.externalId, e164: s.customer.phone, restore: created });
+  }
 
   // ---- pembayaran (fakta; baris pembayaran dikunci menurut ID penyedia)
   let paymentChanged = false;
@@ -434,7 +439,7 @@ function mergeDetail(ev: OrderSnapshot, d: OrderSnapshot): OrderSnapshot {
     payRef: d.payRef ?? ev.payRef,
     paymentFee: d.paymentFee ?? ev.paymentFee,
     scalevFee: d.scalevFee ?? ev.scalevFee,
-    customer: d.customer ?? ev.customer,
+    customer: d.customer && d.customer.externalId === ev.customer?.externalId ? { ...d.customer, phone: d.customer.phone ?? ev.customer.phone } : (d.customer ?? ev.customer),
     attribution: mergeAttribution(d.attribution, ev.attribution),
     payment: ev.payment ?? d.payment,
     refund: ev.refund ?? d.refund,

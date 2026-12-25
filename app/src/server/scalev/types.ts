@@ -66,7 +66,8 @@ export interface OrderSnapshot {
   goodsNet: number | null;
   invoiceTotal: number | null;
   payRef: string | null;
-  customer: { externalId: string; name: string } | null;
+  /** phone: E.164; undefined = payload tanpa bidang nomor, null = bidang ada tetapi tidak valid. Jangan dicatat ke log. */
+  customer: { externalId: string; name: string; phone?: string | null } | null;
   items: SnapshotItem[] | null;
   payment: SnapshotPayment | null;
   refund: SnapshotRefund | null;
@@ -77,6 +78,8 @@ export interface OrderSnapshot {
   attribution?: SnapshotAttribution | null;
   /** Nama kunci atribusi yang terlihat di payload (tanpa nilai). */
   attributionKeys?: string[];
+  /** Nama bidang nomor telepon yang terlihat (tanpa nilai). */
+  phoneKeys?: string[];
   /** Waktu pembaruan terakhir menurut sumber (API baca). */
   updatedAt: Date | null;
 }
