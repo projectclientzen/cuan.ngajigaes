@@ -243,3 +243,9 @@ UTM opsional (link bio), bukan dependensi. Tindak lanjut MZ: cek di setelan pixe
 - MZ: "Gas tahap 1". Webhook masuk WooWa menyala di produksi, pengiriman tetap mati (`WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`). Nomor = nomor utama FU, jadi nol pesan keluar.
 - Tujuan: bentuk payload asli tercatat tersamar, balasan dan STOP dari kontak dikenal tercatat, dasar tahap 2 (uji ke nomor internal) dan tahap 3 (layanan, opsi A tanpa broadcast promo).
 - URL webhook memuat token rahasia: Hermes menyerahkannya langsung ke pemilik.
+
+### Keputusan MZ 25 Des 2026: simpan nomor HP pelanggan dari order Scalev
+
+- MZ menyetujui ("oke gas") opsi simpan nomor terenkripsi. Nomor HP dari order Scalev disimpan sebagai identitas `phone` terenkripsi pada kontak toko itu, supaya balasan WhatsApp dan STOP terhubung ke kontak dan order.
+- Enkripsi dan indeks pencarian memakai mekanisme identitas yang ada; nomor tidak tampil utuh di log, ekspor default, atau laporan. Ikut terhapus saat hapus data pelanggan.
+- Rilis digabung dengan WooWa tahap 1 supaya Hermes cukup sekali rilis.
