@@ -374,7 +374,7 @@ Yang **tidak** dibatasi: akses kontainer ke layanan di VPS itu sendiri dan situs
 
 Keputusan pemilik 25 Des: webhook masuk WooWa menyala, **pengiriman tetap mati**. Nomor yang dipakai adalah nomor utama FU, jadi tidak boleh ada satu pun pesan keluar. `WOOWA_SEND_ENABLED` tetap `false`, `WOOWA_API_KEY` tetap kosong. Jangan jalankan langkah OPERASI.md bagian 12.
 
-**Batas yang perlu pemilik tahu.** Order Scalev tidak menyimpan nomor telepon kontak. Selama belum ada, balasan pelanggan tercatat sebagai `unknown_number` (bentuk payload saja), tanpa tugas "Balas pelanggan". STOP tetap memblokir nomornya, dikenal atau tidak.
+**Batas yang perlu pemilik tahu.** Balasan hanya menjadi tugas "Balas pelanggan" bila nomornya sudah tersimpan dari order Scalev; selain itu tercatat `unknown_number`. STOP tetap memblokir nomornya, dikenal atau tidak. Sesudah rilis, isi nomor order lama: [OPERASI.md](../eksekusi/OPERASI.md) bagian 16 (dry-run dulu).
 
 Butuh rilis yang memuat bagian ini (`deploy/scripts/rilis-produksi.sh <hash>`; `grep -c 'woowa: mode' deploy/scripts/cek-produksi.sh` lebih dari 0). Jalankan sebagai root, `PROD_HOST` terisi:
 

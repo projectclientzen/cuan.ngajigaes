@@ -424,3 +424,22 @@ Nama referensi harus `env:SCALEV_...`. Nilai rahasia dan variabel lain ditolak.
 1. Hermes menaruh `META_ACCESS_TOKEN`, `META_GRAPH_VERSION` (mis. `v<mayor>.<minor>` yang sudah divalidasi), `META_AD_ACCOUNT_IDS` (angka tanpa `act_`, dipisah koma) dan `META_SYNC_ENABLED=true`, lalu membuat ulang `web` dan `worker`.
 2. Pemilik membuka panel **Akun iklan Meta**, isi `act_<angka>`, simpan. Akun terhubung ke toko yang sedang aktif, status "Menunggu validasi" sampai sinkron pertama berhasil. Akun yang belum ada di `META_AD_ACCOUNT_IDS` ditandai dan tidak akan disinkronkan.
 3. Menyimpan ulang atau mengaktifkan akun menghapus status "Akses gagal" sehingga sinkron mencobanya lagi.
+
+## 16. Nomor HP pelanggan dari order Scalev (teruji lokal dengan data sintetis; nama bidang belum terbukti di akun nyata)
+
+Order dari webhook dan tarik ulang menyimpan nomor pembeli sebagai identitas telepon terenkripsi, supaya balasan WhatsApp dan STOP terhubung ke kontak. Nomor berubah menambah identitas baru, yang lama tetap. Rincian dan risiko di [KEAMANAN.md](KEAMANAN.md). Butuh migrasi 1250.
+
+Bidang yang dibaca, urut: `customer.phone`, `phone_number`, `whatsapp`, `mobile`; bila `customer` tanpa nomor, bidang yang sama pada `destination_address` lalu `shipping_address`.
+
+Order lama diisi sekali dengan backfill. Keluarannya hanya angka dan nama bidang.
+
+```sh
+npm run scalev:nomor -- --sejak=YYYY-MM-DD                      # dry-run dari payload webhook tersimpan
+npm run scalev:nomor -- --api --sejak=YYYY-MM-DD                # dry-run, baca detail order dari Scalev
+npm run scalev:nomor -- --api --sejak=YYYY-MM-DD --terapkan     # menulis
+```
+
+Di server: `$UP exec -T worker npm run --silent scalev:nomor -- --api --sejak=YYYY-MM-DD` (`$UP` dari deploy/README-produksi.md). `--api` butuh `APP_MODE=live`, `CONNECTORS_ENABLED=true`, `SCALEV_API_KEY` dan jalan keluar ke `api.scalev.com`. Satu GET per kontak yang belum punya nomor (lebih bila order terbarunya tanpa nomor). Dry-run `--api` memakai kuota API sama seperti `--terapkan`. Tanpa `--sejak`: 30 hari.
+
+Baca hasil dry-run sebelum `--terapkan`: bila "nomor valid: 0" sedangkan "tanpa bidang nomor" tinggi, nama bidang di payload nyata berbeda. Laporkan baris "nama bidang nomor terlihat", jangan terapkan.
+
