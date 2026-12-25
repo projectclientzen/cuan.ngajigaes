@@ -296,7 +296,7 @@ Minta pemilik masuk dan membuka Ringkasan. Semua lulus: hapus URL superuser lama
 
 **BERHENTI dulu**: semua butir bagian 9 kolom "Sebelum" harus lulus.
 
-Urutan: Scalev, lalu Meta. **WooWa tetap mati** (Fase 4): `WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY` dan `WOOWA_WEBHOOK_TOKEN`.
+Urutan: Scalev, lalu Meta. **Kirim WooWa tetap mati** (Fase 4): `WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`. `WOOWA_WEBHOOK_TOKEN` kosong kecuali pemilik mengizinkan [Fase 4a baca saja](#fase-4a-woowa-baca-saja).
 
 Koneksi diatur pemilik di **Pengaturan > Integrasi**, bukan dengan SQL (rincian: [OPERASI.md](../eksekusi/OPERASI.md) bagian 15). Hermes hanya mengisi env dan membuat ulang kontainer. Aplikasi menyimpan nama variabel, bukan nilainya.
 
@@ -370,6 +370,107 @@ Cabut: `$EG down` (ikut menghapus kontainer `proksi-keluar`, sehingga skrip kemb
 
 Yang **tidak** dibatasi: akses kontainer ke layanan di VPS itu sendiri dan situs lain di VPS. Periksa terpisah.
 
+## Fase 4a WooWa baca saja
+
+Keputusan pemilik 25 Des: webhook masuk WooWa menyala, **pengiriman tetap mati**. Nomor yang dipakai adalah nomor utama FU, jadi tidak boleh ada satu pun pesan keluar. `WOOWA_SEND_ENABLED` tetap `false`, `WOOWA_API_KEY` tetap kosong. Jangan jalankan langkah OPERASI.md bagian 12.
+
+**Batas yang perlu pemilik tahu.** Order Scalev tidak menyimpan nomor telepon kontak. Selama belum ada, balasan pelanggan tercatat sebagai `unknown_number` (bentuk payload saja), tanpa tugas "Balas pelanggan". STOP tetap memblokir nomornya, dikenal atau tidak.
+
+Butuh rilis yang memuat bagian ini (`deploy/scripts/rilis-produksi.sh <hash>`; `grep -c 'woowa: mode' deploy/scripts/cek-produksi.sh` lebih dari 0). Jalankan sebagai root, `PROD_HOST` terisi:
+
+```sh
+cd /srv/ngajigaes-produksi/deploy
+F=docker-compose.egress.yml
+[ -n "$(docker ps -aq --filter label=com.docker.compose.project=ngajigaes-produksi --filter label=com.docker.compose.service=proksi-keluar)" ] && F=docker-compose.batas-egress.yml
+UP="docker compose --env-file env.production --env-file env.ops.production -f docker-compose.production.yml -f $F --profile ops"
+PSQL="$UP exec -T db psql -v ON_ERROR_STOP=1 -U ngajigaes -d ngajigaes_prod"
+```
+
+### 1. Isi env
+
+Kode toko milik nomor WooWa itu. Bila lebih dari satu baris, tanya pemilik:
+
+```sh
+$PSQL -Atc "select code, name from stores where status = 'active' order by code"
+TOKO=isi-kode-dari-baris-di-atas
+```
+
+```sh
+install -d -m 0700 /root/ngajigaes-aktivasi
+cp -p env.production /root/ngajigaes-aktivasi/env.production.sebelum-4a
+isi() { if grep -q "^$1=" env.production; then sed -i "s|^$1=.*|$1=$2|" env.production; else printf '%s=%s\n' "$1" "$2" >> env.production; fi; }
+[ -z "$(tail -c1 env.production)" ] || echo >> env.production
+isi WOOWA_WEBHOOK_TOKEN "$(openssl rand -hex 32)"      # 32 byte acak, aman di URL; tidak dicetak
+isi WOOWA_WEBHOOK_STORE "$TOKO"
+stat -c '%a' env.production                             # 600
+$UP up -d --no-deps app                                 # hanya web yang membaca token dan kode toko
+```
+
+### 2. Periksa
+
+nginx dulu (R-36): zona laju dan log WooWa. Harus `2` atau lebih; kalau kurang, jalankan "Butir 9, pasang ulang" (bagian 9).
+
+```sh
+nginx -T 2>/dev/null | grep -c 'zone=woowa_webhooks_produksi'
+```
+
+Token salah 404, token benar 200, baris bertambah satu:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$PROD_HOST/api/webhooks/woowa/x      # 404
+T=$(grep '^WOOWA_WEBHOOK_TOKEN=' env.production | cut -d= -f2-)
+$PSQL -Atc "select count(*) from woowa_inbound"
+printf 'url = "https://%s/api/webhooks/woowa/%s"\n' "$PROD_HOST" "$T" |
+  curl -s -w ' %{http_code}\n' -K - -H 'Content-Type: application/json' -d "{\"uji\":\"hermes-$(date +%s)\"}"   # {"status":"diterima"} 200
+$PSQL -Atc "select count(*) from woowa_inbound"                                                # +1
+printf '%s\n' "${T:?}" | grep -rlF -f - /var/log/nginx/ | wc -l                                # 0 = token tidak tercatat
+```
+
+Tidak bisa mengirim:
+
+```sh
+./scripts/cek-produksi.sh                                   # "woowa: mode=baca saja LULUS"
+$UP exec -T worker-woowa sh -c 'echo "$WOOWA_SEND_ENABLED,${WOOWA_API_KEY:+ADA}"'            # false,
+$UP logs worker-woowa | grep 'transport' | tail -1          # "transport recording"
+$PSQL -Atc "select count(*) from woowa_live_switch where enabled"                              # 0
+$PSQL -Atc "select count(*) from messages where mode <> 'simulation' and status not in ('queued','blocked','cancelled','failed')"   # 0
+grep -c notifapi env.ops.production                         # 0: notifapi.com tidak masuk daftar jalan keluar
+```
+
+Satu baris beda dari komentarnya: matikan (bagian 4) dan lapor.
+
+### 3. Serahkan URL ke pemilik
+
+URL memuat token, jadi URL = rahasia. Kirim **langsung ke pemilik** lewat jalur pribadi. Jangan ke repo, laporan, log, atau chat Claude.
+
+```sh
+echo "https://$PROD_HOST/api/webhooks/woowa/$T"; unset T
+```
+
+Pemilik menempelnya di dashboard WooWa, menu My WhatsApp, Set Webhook (lokasi menu dari catatan PRD 11, belum diverifikasi dengan akun). Bila sudah ada URL webhook lain di sana, catat dulu: WooWa bisa menimpanya. Yang dibaca aplikasi hanya pesan pribadi masuk; grup dan pesan keluar sendiri diabaikan.
+
+Sesudah pemilik memasang, minta satu pesan biasa dari nomor lain, lalu lihat bentuknya (hanya kunci dan jenis nilai, tanpa nomor atau isi):
+
+```sh
+$UP exec -T worker npm run --silent woowa:bentuk -- --hari 7
+```
+
+Keluaran ini boleh masuk laporan. Tidak ada baris baru = webhook belum sampai, atau WooWa mengirim selain JSON (aplikasi menjawab 400 dan tidak menyimpan): lapor. Uji STOP hanya dari nomor cadangan: nomor itu terblokir permanen, jadi jangan pakai nomor uji internal.
+
+### 4. Mematikan
+
+Di shell yang sama (`UP` dan `isi` dari atas):
+
+```sh
+isi WOOWA_WEBHOOK_TOKEN ""
+isi WOOWA_WEBHOOK_TOKEN_PREVIOUS ""
+$UP up -d --no-deps app
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$PROD_HOST/api/webhooks/woowa/x     # 404
+./scripts/cek-produksi.sh                                   # "woowa: mode=mati LULUS"
+```
+
+Minta pemilik menghapus URL di dashboard WooWa. Selama mati, STOP yang masuk tidak tercatat.
+
 ## 9. Gerbang keamanan live (daftar periksa final, KESIAPAN butir 11)
 
 Pemeriksaan rutin: `deploy/scripts/cek-produksi.sh` (health, butir 12 dan 17, umur backup). Tabel di bawah tetap dipakai penuh sebelum menyalakan konektor; skrip tidak menggantikannya.
@@ -381,7 +482,7 @@ Jalankan dari `/srv/ngajigaes-produksi/deploy` dengan `DC`, `DCO`, `EG`, `PSQL` 
 | # | Periksa | Perintah | Lulus bila |
 |---|---|---|---|
 | 1 | Mode dan flag | `$DC exec -T app printenv APP_MODE CONNECTORS_ENABLED META_SYNC_ENABLED WOOWA_SEND_ENABLED ALERTS_ENABLED` | `live`, lalu `false` empat kali (atau `true` hanya untuk konektor yang sudah diizinkan) |
-| 2 | WooWa mati | `$DC exec -T worker sh -c 'echo "$WOOWA_SEND_ENABLED,${WOOWA_API_KEY:+ADA},${WOOWA_WEBHOOK_TOKEN:+ADA}"'`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$PROD_HOST/api/webhooks/woowa/x` | `false,,`; `404` |
+| 2 | WooWa tidak mengirim | `$DC exec -T app sh -c 'echo "$WOOWA_SEND_ENABLED,${WOOWA_API_KEY:+ADA},${WOOWA_WEBHOOK_TOKEN:+ADA}"'`; `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$PROD_HOST/api/webhooks/woowa/x`; baris `woowa:` di `cek-produksi.sh` | mati: `false,,`; `404`; `mode=mati LULUS`. Atau baca saja (Fase 4a, seizin pemilik): `false,,ADA`; `404`; `mode=baca saja LULUS` |
 | 3 | Rahasia beda dari staging, berkas 0600 | perulangan `SAMA` bagian 2; `stat -c '%a %n' env.production env.ops.production` | tidak ada `SAMA`; `600` |
 | 4 | Header | `curl -sI https://$PROD_HOST/masuk` | CSP dengan `nonce-`, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`; `Strict-Transport-Security` tepat satu |
 | 5 | Cookie | bagian 7 | `__Host-ng_session`, `Secure`, `HttpOnly`, `SameSite=lax` |
@@ -391,7 +492,7 @@ Jalankan dari `/srv/ngajigaes-produksi/deploy` dengan `DC`, `DCO`, `EG`, `PSQL` 
 | 9 | Batas laju masuk di nginx | `for i in $(seq 30); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H 'Content-Type: application/json' -H "Origin: https://$PROD_HOST" -d '{}' https://$PROD_HOST/api/v1/session; done; echo` (isi kosong: tidak mengunci akun) | awalnya `422`, lalu muncul `429`. Semua `422` = server block lama: jalankan "Butir 9, pasang ulang" |
 | 10 | Webhook menolak yang tidak sah | `W=https://$PROD_HOST/api/webhooks/orderscalev; curl -s -o /dev/null -w '%{http_code} ' -H 'Content-Type: text/plain' -d x $W; head -c 600000 /dev/zero \| curl -s -o /dev/null -w '%{http_code} ' -H 'Content-Type: application/json' --data-binary @- $W; curl -s -w ' %{http_code}\n' -H 'Content-Type: application/json' -H 'x-scalev-hmac-sha256: salah' -d '{}' $W` | `415 413`, lalu `503` (belum ada koneksi) |
 | 11 | Jalan keluar worker tertutup | `for s in worker worker-crm worker-woowa; do echo -n "$s "; $DC exec -T $s node -e "fetch('https://api.scalev.com',{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),()=>console.log('GAGAL'))"; done` | tiga `GAGAL` |
-| 12 | Backup tidak memegang rahasia konektor dan aplikasi | `$DCO run --rm --no-deps --entrypoint sh backup -c 'printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY \| grep -c .'` | `0` |
+| 12 | Backup tidak memegang rahasia konektor dan aplikasi | `$DCO run --rm --no-deps --entrypoint sh backup -c 'printenv SCALEV_API_KEY SCALEV_WEBHOOK_SIGNING_SECRET META_ACCESS_TOKEN WOOWA_API_KEY WOOWA_WEBHOOK_TOKEN SESSION_SECRET MFA_ENCRYPTION_KEY IDENTITY_KEY \| grep -c .'` | `0` |
 | 13 | Rahasia tidak di image | `for i in web worker ops; do docker run --rm --entrypoint sh ngajigaes-$i:produksi -c 'find / -xdev \( -name "env.production*" -o -name "env.staging*" -o -name "env.ops*" -o -name ".env*" \) 2>/dev/null; env'; done` | tidak ada berkas env tercetak; `env` tanpa nilai rahasia |
 | 14 | Backup terenkripsi, restore lulus (R2 menyusul, bagian 10) | bagian 5 dan 6 | `age-encryption.org/v1`; `VERIFIKASI LULUS` |
 | 15 | Tanpa akun uji | query bagian 4 | `1\|0` |

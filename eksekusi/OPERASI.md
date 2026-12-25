@@ -317,6 +317,8 @@ Prasyarat: subdomain dengan TLS, persetujuan eksplisit pemilik, daftar nomor int
 
 **Mematikan:** `WOOWA_SEND_ENABLED=false` lalu mulai ulang, atau henti darurat di UI. Webhook masuk (STOP) tetap diproses; untuk menutupnya kosongkan token. **Kunci bocor:** buat ulang di dashboard WooWa, ganti `WOOWA_API_KEY`.
 
+**Fase 4a, baca saja (25 Des 2026).** Untuk produksi tahap 1 pakai [deploy/README-produksi.md](../deploy/README-produksi.md) "Fase 4a WooWa baca saja", bukan langkah di atas: token dan kode toko saja, tanpa `WOOWA_API_KEY`, tanpa jalan keluar ke `notifapi.com`, webhook dipasang pemilik lewat dashboard. Status di Pengaturan: "Baca saja (tidak mengirim)". Ringkasan bentuk payload: `npm run woowa:bentuk`.
+
 ## 13. Katalog produk dari Scalev (teruji lokal dengan data sintetis; belum dengan akun nyata)
 
 Daftar produk mengikuti katalog Scalev. Satu varian Scalev = satu produk internal; varian yang sama di toko lain memakai produk yang sama.
