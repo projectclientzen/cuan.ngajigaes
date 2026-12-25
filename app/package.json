@@ -24,6 +24,7 @@
     "db:seed:crm": "tsx scripts/seed-crm.ts",
     "db:seed:woowa": "tsx scripts/seed-woowa.ts",
     "woowa:cek-kontrak": "tsx scripts/woowa-cek-kontrak.ts",
+    "woowa:bentuk": "tsx scripts/woowa-bentuk.ts",
     "scalev:replay": "tsx scripts/scalev-replay.ts",
     "scalev:touches": "tsx scripts/scalev-touches.ts",
     "fase0:samarkan": "tsx scripts/fase0/samarkan.ts",

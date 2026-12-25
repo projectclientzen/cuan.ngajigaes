@@ -18,12 +18,20 @@ const PER_MINUTE = 120;
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
+/** Token pendek (dan di live, lemah) dianggap tidak ada. */
+function usableTokens(env: Record<string, string | undefined>): string[] {
+  return [env.WOOWA_WEBHOOK_TOKEN, env.WOOWA_WEBHOOK_TOKEN_PREVIOUS]
+    .map((v) => v?.trim() ?? "")
+    .filter((w) => w.length >= MIN_TOKEN_LENGTH && !(env.APP_MODE === "live" && weakSecretReason(w)));
+}
+
+/** true bila webhook masuk menerima sesuatu. */
+export const inboundOpen = (env: Record<string, string | undefined> = process.env): boolean => usableTokens(env).length > 0;
+
 /** Token aktif atau sebelumnya (rotasi). Perbandingan waktu-konstan; token pendek (dan di live, lemah) tidak pernah diterima. */
 export function tokenMatches(got: string, env: Record<string, string | undefined> = process.env): boolean {
   let ok = false;
-  for (const want of [env.WOOWA_WEBHOOK_TOKEN, env.WOOWA_WEBHOOK_TOKEN_PREVIOUS]) {
-    const w = want?.trim();
-    if (!w || w.length < MIN_TOKEN_LENGTH || (env.APP_MODE === "live" && weakSecretReason(w))) continue;
+  for (const w of usableTokens(env)) {
     if (timingSafeEqual(digest(got), digest(w))) ok = true;
   }
   return ok;

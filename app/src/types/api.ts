@@ -555,6 +555,8 @@ export interface IntegrationItem {
   /** true bila data berasal dari adaptor simulasi. */
   simulated: boolean;
   message?: string;
+  /** WooWa: webhook masuk menyala, pengiriman terkunci. */
+  read_only?: boolean;
 }
 
 export interface IntegrationsResponse extends Envelope {

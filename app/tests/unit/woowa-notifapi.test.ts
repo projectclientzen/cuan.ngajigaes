@@ -11,6 +11,7 @@ import { rateLimited, tokenMatches } from "@/server/woowa/inbound";
 import { LockedWoowaTransport } from "@/server/woowa/locked";
 import { NotifapiTransport } from "@/server/woowa/notifapi";
 import { isDisconnected, isNotRegistered, maskShape, parseInbound, parseReport, parseSendResponse, parseStatusResponse } from "@/server/woowa/parse";
+import { ringkas } from "../../scripts/woowa-bentuk";
 import { RecordingTransport } from "@/server/woowa/recording";
 import { periksa } from "../../scripts/woowa-cek-kontrak";
 import { crossOriginReason } from "@/server/security-headers";
@@ -108,6 +109,11 @@ describe("pengurai respons yang toleran tetapi tidak menebak", () => {
     expect(s).not.toMatch(/6281233|rahasia|Budi/);
     expect(s).toContain("message");
   });
+  it("kunci yang memuat nama, nomor berpemisah atau teks ikut disamarkan", () => {
+    const s = JSON.stringify(maskShape({ "Budi Santoso": 1, "+62 812-3300-0001": 2, "6281233000001@c.us": "x", "halo kak": 3, data: [{ msg_id: "abc", from_me: false, "x-output": "y", pushName: "Budi" }] }));
+    expect(s).not.toMatch(/Budi|812|halo/);
+    expect(s).toContain('"msg_id":"«teks:3»","from_me":false,"x-output":"«teks:1»","pushName":"«teks:4»"');
+  });
 });
 
 describe("token webhook dan batas laju", () => {
@@ -180,5 +186,17 @@ describe("woowa:cek-kontrak", () => {
     expect(r.gagal).toBe(1);
     expect(r.lines.join("\n")).not.toMatch(/6281233|isi pribadi/);
     expect(periksa(join(dir, "kosong")).gagal).toBe(1);
+  });
+});
+
+describe("woowa:bentuk", () => {
+  it("ringkasan memuat jumlah, jalur dan contoh tersamar tanpa nilai asli", () => {
+    const shape = maskShape({ data: [{ from: "6281233000001", message: "rahasia" }] });
+    const out = ringkas([{ outcome: "unknown_number", shape, received_at: new Date("2026-12-25T01:00:00Z") }]).join("\n");
+    expect(out).toContain("unknown_number: 1");
+    expect(out).toContain("data[].from");
+    expect(out).toContain("terakhir 2026-12-25T01:00:00.000Z");
+    expect(out).not.toMatch(/6281233|rahasia/);
+    expect(ringkas([])).toEqual(["Belum ada event."]);
   });
 });

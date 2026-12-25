@@ -79,7 +79,13 @@ export function PengaturanView({ akun }: { akun: boolean }) {
                   key={i.key}
                   label={i.name}
                   sub={`${PURPOSE[i.key]}${i.last_success_at ? ` · ${fmtTime(i.last_success_at)} WIB` : ""}`}
-                  value={<StatusBadge tone={STATUS[i.status].tone}>{i.key === "meta" && i.status === "live" ? "Terhubung" : STATUS[i.status].label}</StatusBadge>}
+                  value={
+                    i.read_only ? (
+                      <StatusBadge tone="amber">Baca saja (tidak mengirim)</StatusBadge>
+                    ) : (
+                      <StatusBadge tone={STATUS[i.status].tone}>{i.key === "meta" && i.status === "live" ? "Terhubung" : STATUS[i.status].label}</StatusBadge>
+                    )
+                  }
                 />
               ))}
               {data.simulation ? <Notice>Ini simulasi 15 Desember 2026. Tidak ada permintaan ke akun asli.</Notice> : null}

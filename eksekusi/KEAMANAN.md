@@ -320,3 +320,12 @@ Cek ulang pada commit yang dipasang. Jangan nyalakan konektor bila ada butir yan
 - [ ] `woowa_inbound` (hanya bentuk payload, tanpa nomor atau isi) masuk retensi setelah adaptor digabung.
 - [ ] Batas frekuensi, jam kirim, opt-out dan tombol henti diuji lagi pada jalur kirim nyata; di luar mode live transport tetap perekam.
 - [ ] Pemilik menerima risiko nomor diblokir WhatsApp (otomasi tidak resmi).
+
+## Fase 4a: WooWa baca saja di produksi (25 Des 2026, branch `agen/woowa-baca`)
+
+Webhook masuk menyala, pengiriman mati (`WOOWA_SEND_ENABLED=false`, tanpa `WOOWA_API_KEY`). Diperiksa dari kode dan tes lokal, belum di server atau dengan WooWa nyata.
+
+- Satu-satunya pembuat adaptor nyata adalah `selectTransport`; selama kirim mati ia memberi perekam, apa pun isi token, kunci atau `CONNECTORS_ENABLED`. Dijaga tes (`woowa-no-network`, `live-mati-pg`). Uji kirim, saklar, persetujuan broadcast produksi ditolak `SEND_DISABLED`; worker dan Buka kembali hanya sampai ke perekam.
+- `maskShape` kini juga menyamarkan kunci JSON yang memuat nomor, spasi atau karakter di luar nama field. Kunci satu kata berupa nama orang tetap lolos.
+- `cek-produksi.sh` menilai mode WooWa dari `env.production` dan kontainer berjalan; kirim tanpa `WOOWA_KIRIM_DIIZINKAN=ya` atau kunci terisi = GAGAL.
+- Risiko diterima: R-23 (token bocor = STOP palsu). Balasan pelanggan tidak cocok ke kontak karena order Scalev tidak menyimpan nomor telepon.

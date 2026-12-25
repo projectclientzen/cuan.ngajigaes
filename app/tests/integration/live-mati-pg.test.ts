@@ -135,6 +135,37 @@ describe("worker live, semua konektor mati", () => {
   });
 });
 
+describe("fase 4a: WooWa baca saja di live", () => {
+  it("webhook menerima tanpa CONNECTORS_ENABLED; balasan dan STOP tercatat; putaran kirim tidak menyentuh jaringan", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("jaringan dilarang"));
+    const TOKEN = "9f2c7a1e4b8d0365c1a9e7f4d2b6803591ce4a7b";
+    const toko = (await rowsOf<{ code: string }>("select code from stores where id = $1", [sc.demo.storeUuid]))[0]!.code;
+    useEnv(liveEnv());
+    vi.stubEnv("WOOWA_WEBHOOK_TOKEN", TOKEN);
+    vi.stubEnv("WOOWA_WEBHOOK_STORE", toko);
+    vi.resetModules();
+    const { POST } = await import("@/app/api/webhooks/woowa/[token]/route");
+    const post = async (token: string, body: object) =>
+      (await POST(new Request("http://localhost/x", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ token }) })).status;
+    expect(await post("salah", {})).toBe(404);
+    expect(await post(TOKEN, { uji: "hermes" })).toBe(200);
+    expect(await post(TOKEN, { from: "6281299990001", message: "STOP", id: "4A-1" })).toBe(200);
+    expect((await rowsOf<{ outcome: string }>("select outcome from woowa_inbound order by received_at")).map((r) => r.outcome)).toEqual(["unrecognized", "stop"]);
+
+    // Konektor lain menyala dan kunci terisi: putaran worker-woowa tetap memakai perekam.
+    useEnv(liveEnv({ CONNECTORS_ENABLED: "true" }));
+    vi.stubEnv("WOOWA_API_KEY", "kunci-uji-bukan-asli-123");
+    vi.resetModules();
+    const { depsFor } = await import("@/server/woowa/tick");
+    const deps = depsFor(sc.demo.storeUuid, new Date());
+    expect(deps).toMatchObject({ sendEnabled: false, transport: { name: "recording" } });
+    const { tickAllStores } = await import("../../workers/woowa");
+    await tickAllStores();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("seed telepon APP_MODE=test", () => {
   it("membuat kontak berizin, tanpa izin, opt-out, ganda dan belum terverifikasi; idempoten", async () => {
     useEnv({ APP_MODE: "test", SESSION_SECRET: SECRET, DATABASE_URL: sc.url });

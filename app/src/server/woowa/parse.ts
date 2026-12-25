@@ -130,6 +130,9 @@ export function parseInbound(raw: unknown): Inbound {
   };
 }
 
+// Kunci pun bisa memuat nomor, nama atau teks: hanya yang berbentuk nama field yang dipertahankan.
+const maskKey = (k: string): string => (k.replace(/\D/g, "").length >= 6 ? "«kunci-angka»" : /^[A-Za-z_][\w.-]{0,59}$/.test(k) ? k : "«kunci-lain»");
+
 /** Bentuk payload tanpa isi: kunci dipertahankan, nilai diganti jenis dan panjang. Aman disimpan dan dicetak. */
 export function maskShape(v: unknown, depth = 0): unknown {
   if (v === null || typeof v === "boolean") return v;
@@ -138,5 +141,5 @@ export function maskShape(v: unknown, depth = 0): unknown {
   if (depth >= 5) return "«dalam»";
   if (Array.isArray(v)) return v.slice(0, 5).map((x) => maskShape(x, depth + 1));
   if (typeof v !== "object") return "«lain»";
-  return Object.fromEntries(Object.entries(v as Obj).slice(0, 40).map(([k, x]) => [/\d{6,}/.test(k) ? "«kunci-angka»" : k.slice(0, 60), maskShape(x, depth + 1)]));
+  return Object.fromEntries(Object.entries(v as Obj).slice(0, 40).map(([k, x]) => [maskKey(k), maskShape(x, depth + 1)]));
 }
