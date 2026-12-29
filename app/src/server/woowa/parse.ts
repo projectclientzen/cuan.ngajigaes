@@ -103,23 +103,37 @@ export interface Inbound {
   phone: string | null;
   text: string | null;
   msgId: string | null;
-  /** Gema pesan keluar kita atau pesan grup: diabaikan. */
+  /** Gema pesan keluar kita, pesan grup atau callback status: diabaikan. */
   ignore: boolean;
+  /** Callback status pesan keluar (`results.ack`). Membawa `results.apiKey`: tidak ada satu pun nilainya yang dibaca. */
+  ack?: true;
 }
+
+// Nilai `group_flag` dan `direction` belum terbukti (eksekusi/catatan/agen-AY-woowa.md): hanya yang jelas yang dianggap.
+const GROUP = /^(1|true|yes|y|group|grup)$/i;
+const OUTBOUND = /^(out|outgoing|outbound|outbox|sent|keluar)$/i;
+/** Nomor dari satu nilai payload; null bila bukan nomor (nama, `@lid`, id buram). Tanda arah teks bawaan WhatsApp dibuang. */
+const phoneOf = (v: unknown): string | null =>
+  typeof v === "string" || typeof v === "number" ? normalizePhoneId(String(v).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/@(c\.us|s\.whatsapp\.net)$/, "")) : null;
 
 export function parseInbound(raw: unknown): Inbound {
   const list = containers(raw);
+  const root = list[0];
+  if (root && typeof root.message !== "string" && asObj.safeParse(asObj.safeParse(root.results).data?.ack).success) return { phone: null, text: null, msgId: null, ignore: true, ack: true };
   // Nama yang jelas berarti "pengirim" menang di tingkat mana pun; "phone"/"number" bisa jadi nomor perangkat sendiri.
-  const senders = ["from", "sender", "chat_id", "chatId", "remoteJid", "phone_no", "phone", "wa_number", "number"].flatMap((k) =>
+  // Bentuk pesan nyata tidak punya field pengirim yang jelas. `contact_name` dipakai paling akhir dan hanya bila isinya memang
+  // nomor (kontak belum tersimpan); `sender_name` diisi pengirim sendiri dan `scan_number`/`quote_from` belum jelas artinya.
+  const senders = ["from", "sender", "chat_id", "chatId", "remoteJid", "phone_no", "phone", "wa_number", "number", "contact_name"].flatMap((k) =>
     list.flatMap((o) => {
       const r = phoneValue.safeParse(o[k]);
       return r.success ? [String(r.data)] : [];
     }),
   );
-  const group = senders.some((s) => s.endsWith("@g.us")) || list.some((o) => o.is_group === true || o.isGroup === true);
-  const fromMe = list.some((o) => o.from_me === true || o.fromMe === true);
+  const group = senders.some((s) => s.endsWith("@g.us")) || list.some((o) => o.is_group === true || o.isGroup === true || GROUP.test(String(o.group_flag)));
+  const fromMe = list.some((o) => o.from_me === true || o.fromMe === true || OUTBOUND.test(String(o.direction)));
   // Kandidat pertama yang benar-benar nomor: nama, `@lid` dan id buram dilewati, bukan menghentikan pencarian (R-27).
-  const phone = senders.map((s) => normalizePhoneId(s.replace(/@(c\.us|s\.whatsapp\.net)$/, ""))).find((p) => p !== null) ?? null;
+  const own = phoneOf(pick(list, ["my_number"], phoneValue));
+  const phone = senders.map(phoneOf).find((p) => p !== null && p !== own) ?? null;
   // Bukan `id` generik: bisa berupa id percakapan, sehingga pesan berbeda terlihat sama (R-21).
   const msgId = pick(list, MSG_ID, idValue);
   return {
@@ -133,13 +147,26 @@ export function parseInbound(raw: unknown): Inbound {
 // Kunci pun bisa memuat nomor, nama atau teks: hanya yang berbentuk nama field yang dipertahankan.
 const maskKey = (k: string): string => (k.replace(/\D/g, "").length >= 6 ? "«kunci-angka»" : /^[A-Za-z_][\w.-]{0,59}$/.test(k) ? k : "«kunci-lain»");
 
-/** Bentuk payload tanpa isi: kunci dipertahankan, nilai diganti jenis dan panjang. Aman disimpan dan dicetak. */
+// Nilai pilihan pendek yang boleh tampil apa adanya (tanpa angka panjang atau spasi, jadi bukan nomor atau kalimat).
+const ENUM_KEYS = new Set(["type", "direction", "message_type", "group_flag"]);
+const isEnum = (v: unknown): boolean => (typeof v === "string" || typeof v === "number") && /^([A-Za-z_-]{1,20}|\d)$/.test(String(v));
+
+/**
+ * Bentuk payload tanpa isi: kunci dipertahankan, nilai diganti jenis dan panjang. Aman disimpan dan dicetak.
+ * `«nomor:n»` = nilainya nomor seluler Indonesia; `«nomor-sendiri»` = sama dengan `my_number` di objek yang sama.
+ */
 export function maskShape(v: unknown, depth = 0): unknown {
   if (v === null || typeof v === "boolean") return v;
+  if ((typeof v === "number" || typeof v === "string") && phoneOf(v)) return `«nomor:${String(v).length}»`;
   if (typeof v === "number") return `«angka:${String(v).length}»`;
   if (typeof v === "string") return `«${/^\+?\d+(@\S+)?$/.test(v) ? "angka" : "teks"}:${v.length}»`;
   if (depth >= 5) return "«dalam»";
   if (Array.isArray(v)) return v.slice(0, 5).map((x) => maskShape(x, depth + 1));
   if (typeof v !== "object") return "«lain»";
-  return Object.fromEntries(Object.entries(v as Obj).slice(0, 40).map(([k, x]) => [maskKey(k), maskShape(x, depth + 1)]));
+  const own = phoneOf((v as Obj).my_number);
+  return Object.fromEntries(
+    Object.entries(v as Obj)
+      .slice(0, 40)
+      .map(([k, x]) => [maskKey(k), ENUM_KEYS.has(k) && isEnum(x) ? x : own && k !== "my_number" && phoneOf(x) === own ? "«nomor-sendiri»" : maskShape(x, depth + 1)]),
+  );
 }

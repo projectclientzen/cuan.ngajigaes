@@ -430,6 +430,18 @@ describe("webhook masuk", () => {
     expect(await contactCount()).toBe(before);
   });
 
+  it("bentuk pesan nyata: balasan kontak dikenal tercatat, STOP memblokir; ack tidak menyimpan apiKey", async () => {
+    const pesan = (contact_name: string, message: string) => ({ contact_name, direction: "in", group_flag: "0", message, message_type: "text", my_number: "6281200000009", sender_name: "Budi Palsu", hour: "10" });
+    const before = await count("select 1 from contact_replies where contact_id = $1", [contacts[4]]);
+    await post(pesan(`+62 ${phoneAt(4).slice(3)}`, "halo kak"));
+    expect(await count("select 1 from contact_replies where contact_id = $1", [contacts[4]])).toBe(before! + 1);
+    await post({ type: "message_ack", results: { ack: { id: "true_x", ack: 3, serialized: "s" }, apiKey: "kunci-rahasia-palsu-0001" } });
+    expect((await pool.query("select outcome from woowa_inbound order by received_at")).rows).toEqual([{ outcome: "reply" }, { outcome: "ack" }]);
+    expect(JSON.stringify((await pool.query("select * from woowa_inbound")).rows)).not.toMatch(/kunci-rahasia|true_x|Budi|halo/);
+    await post(pesan(phoneAt(4).slice(1), "STOP"));
+    expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(4))])).toBe(1);
+  });
+
   it("bentuk tak dikenal disimpan 200; bukan JSON 400; token salah 404 tanpa jejak", async () => {
     expect((await post({ aneh: true })).status).toBe(200);
     expect((await post("bukan json")).status).toBe(400);

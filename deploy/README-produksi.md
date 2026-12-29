@@ -449,7 +449,7 @@ echo "https://$PROD_HOST/api/webhooks/woowa/$T"; unset T
 
 Pemilik menempelnya di dashboard WooWa, menu My WhatsApp, Set Webhook (lokasi menu dari catatan PRD 11, belum diverifikasi dengan akun). Bila sudah ada URL webhook lain di sana, catat dulu: WooWa bisa menimpanya. Yang dibaca aplikasi hanya pesan pribadi masuk; grup dan pesan keluar sendiri diabaikan.
 
-Sesudah pemilik memasang, minta satu pesan biasa dari nomor lain, lalu lihat bentuknya (hanya kunci dan jenis nilai, tanpa nomor atau isi):
+Sesudah pemilik memasang, minta satu pesan biasa dari nomor lain, lalu lihat bentuknya (kunci dan jenis nilai, tanpa nomor atau isi; hanya nilai pilihan pendek `type`, `direction`, `message_type`, `group_flag` yang tampil):
 
 ```sh
 $UP exec -T worker npm run --silent woowa:bentuk -- --hari 7

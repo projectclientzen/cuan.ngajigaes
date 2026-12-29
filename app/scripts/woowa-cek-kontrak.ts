@@ -10,6 +10,7 @@ const cek: Record<string, (v: unknown) => string | null> = {
   send: (v) => (parseSendResponse(v) ? "msg_id ditemukan" : null),
   webhook: (v) => {
     const m = parseInbound(v);
+    if (m.ack) return "callback status pesan keluar (ack)";
     if (m.ignore) return "diabaikan (grup atau pesan keluar sendiri)";
     return m.phone && m.text !== null ? `pengirim dan teks ditemukan${m.msgId ? ", ID pesan ditemukan" : ", TANPA ID pesan"}` : null;
   },
