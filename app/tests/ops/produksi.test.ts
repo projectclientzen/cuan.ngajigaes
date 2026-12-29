@@ -21,7 +21,8 @@ const env = (flag = "false") =>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ng-rilis-"));
-  for (const d of ["bin", "deploy/scripts", "tmp"]) mkdirSync(join(dir, d), { recursive: true });
+  for (const d of ["bin", "deploy/scripts", "tmp", "vol"]) mkdirSync(join(dir, d), { recursive: true });
+  writeFileSync(join(dir, "vol/a.dump.age"), "x");
   for (const f of ["rilis-produksi.sh", "cek-produksi.sh"]) copyFileSync(join(SCRIPTS, f), join(dir, "deploy/scripts", f));
   env();
   writeFileSync(join(dir, "deploy/env.ops.production"), "OFFSITE_REMOTE=\n");
@@ -42,6 +43,7 @@ esac`,
     `a="$*"
 case "$a" in
   "ps -aq "*) [ -e "${dir}/batas" ] && echo abc123; true;;
+  *"exec -T worker sh -c"*/var/backups/ngajigaes*) s="\${@: -1}"; p=/var/backups/ngajigaes; r="${dir}/vol"; s="\${s//$p/$r}"; sh -c "$s";;
   *'WOOWA_SEND_ENABLED:-'*) (cd "${dir}"; f=deploy/env.production; [ ! -e kontainer.env ] || f=kontainer.env; env -i $(grep -E '^WOOWA_' "$f") sh -c "\${@: -1}");;
   *"select code from stores"*) echo ngajigaes;;
   *"printenv HTTPS_PROXY"*) [ -e "${dir}/orphan" ] || echo http://proksi-keluar:3128;;
@@ -153,10 +155,18 @@ describe("cek-produksi.sh", () => {
     expect(r.stdout).toContain("WOOWA_API_KEY=kosong");
     expect(r.stdout).toContain("CONNECTORS_ENABLED=false");
     expect(r.stdout).toContain("backup terakhir: 3 jam");
+    expect(r.stdout).toMatch(/backup di worker: uid=\d+.*; d[rwx-]{9}.*vol; \*\.dump\.age 1, terbaru 0 jam LULUS/);
     expect(r.stdout).toContain("7 hari: order 12");
     expect(r.stdout).toContain("2026-12-23 09:00 WIB");
     expect(r.stdout).not.toContain(RAHASIA);
     expect(panggilan()).not.toMatch(/ up | build|git checkout|docker tag| stop | rm /);
+  });
+
+  it("volume backup tidak ada di worker = GAGAL dengan sebabnya", () => {
+    rmSync(join(dir, "vol"), { recursive: true });
+    const r = jalankan("cek-produksi.sh");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/backup di worker: uid=.*No such file.*tidak terbaca, terbaru \? jam GAGAL/);
   });
 
   const TOKEN = "f3".repeat(32);

@@ -415,7 +415,7 @@ Nama referensi harus `env:SCALEV_...`. Nilai rahasia dan variabel lain ditolak.
 
 - Worker menjadwalkannya pukul 02.30 WIB untuk tiap koneksi Scalev live yang aktif (hanya bila `CONNECTORS_ENABLED=true`). Jendela: 3 hari ke belakang menurut waktu order terakhir diubah, ditambah order lunas yang fee-nya masih kosong.
 - Order dihitung sekali saat pertama lunas; refund mengikuti waktu konfirmasi. Menjalankannya berulang aman.
-- **Selisih** = order baru atau berubah (selain pengisian fee). Selisih lebih dari 0 memunculkan alarm kritis "Rekonsiliasi order harian": kemungkinan ada webhook yang tidak sampai. Periksa log webhook di Scalev. Alarm pulih bila run malam berikutnya bersih.
+- **Selisih** = order baru, atau berubah pada status, pembayaran, refund, item, total atau tanggal order. Fee, waktu pencairan order, pemetaan produk, kontak dan atribusi tidak dihitung. Selisih lebih dari 0 memunculkan alarm kritis "Rekonsiliasi order harian": kemungkinan ada webhook yang tidak sampai. Detail alarm menyebut alasannya. ID ordernya: `$DC exec -T worker npm run ops:selisih` (hanya baca), lalu cek order itu dan log webhook di Scalev. Alarm pulih bila run malam berikutnya bersih.
 - Malam pertama setelah tersambung bisa berselisih karena order sebelum webhook dipasang. Tarik ulang lebih dulu.
 - Daftar order Scalev tidak bisa disaring di server Scalev, jadi tiap run membaca semua halaman daftar. Lama run tumbuh bersama jumlah order (perlu diukur di akun nyata). Karena itu ambang "macet" dan "tertunda" antrean `reconcile` 6 jam.
 

@@ -99,6 +99,20 @@ maks="$(nilai OPS_BACKUP_MAX_AGE_HOURS)"; maks="${maks:-26}"
 vonis test -n "$u" -a "${u:-999999}" -le "$maks"
 echo "backup terakhir: ${u:-tidak ada} jam (batas $maks) $VONIS"
 
+# Alarm umur backup dibaca worker, bukan layanan backup: periksa volume dari dalam kontainer itu.
+w="$("${DC[@]}" exec -T worker sh -c 'd=/var/backups/ngajigaes
+echo "id $(id)"
+echo "dir $(ls -ld $d 2>&1)"
+if [ -r $d ] && [ -x $d ]; then
+  echo "berkas $(ls $d/*.dump.age 2>/dev/null | wc -l)"
+  f=$(ls -t $d/*.dump.age 2>/dev/null | head -1)
+  [ -z "$f" ] || echo "umur $(( ($(date +%s) - $(stat -c %Y "$f")) / 3600 ))"
+fi' </dev/null 2>/dev/null)"
+bagian() { sed -n "s/^$1 //p" <<<"$w"; }
+j="$(bagian berkas | tr -d ' ')"; uw="$(bagian umur)"
+vonis test "${j:-0}" -gt 0
+echo "backup di worker: $(bagian id); $(bagian dir); *.dump.age ${j:-tidak terbaca}, terbaru ${uw:-?} jam $VONIS"
+
 peran="$(sql "select rolname, rolsuper from pg_roles where rolname in ('ngajigaes_app','ngajigaes_worker') order by 1" | tr '\n' ' ')"
 konek="$(sql "select usename, count(*) from pg_stat_activity where datname = 'ngajigaes_prod' and backend_type = 'client backend' and pid <> pg_backend_pid() group by 1 order by 1" | tr '\n' ' ')"
 butir17() {

@@ -197,8 +197,11 @@ export function checkBackup(dir: string | null, maxAgeHours: number, now = new D
   let newest: Date | null;
   try {
     newest = newestBackup(dir);
-  } catch {
-    return { area: "umum", name: "backup", level: "alarm", detail: "direktori backup tidak dapat dibaca" };
+  } catch (e) {
+    // Hanya kode galat (pesan asli memuat path). Uid membantu mencocokkan kepemilikan volume saat soal izin.
+    const code = (e as NodeJS.ErrnoException).code ?? "tanpa kode";
+    const uid = code === "EACCES" || code === "EPERM" ? `, uid proses ${process.getuid?.() ?? "?"}` : "";
+    return { area: "umum", name: "backup", level: "alarm", detail: `direktori backup tidak dapat dibaca (${code}${uid})` };
   }
   if (!newest) return { area: "umum", name: "backup", level: "alarm", detail: "tidak ada berkas backup (*.dump.age) di direktori backup" };
   const ageH = (now.getTime() - newest.getTime()) / 3_600_000;
