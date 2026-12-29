@@ -105,7 +105,7 @@ export async function integrationStatus(ctx: AuthContext): Promise<Response> {
   const runs = s
     ? await rows<{ kind: string; status: string; started_at: Date; finished_at: Date | null; result: IntegrasiStatus["sync"]["runs"][number]["result"] }>(
         pool,
-        "select kind, status, started_at, finished_at, result from sync_runs where connection_id = $1 order by started_at desc limit 5",
+        "select kind, status, started_at, finished_at, result - 'rincian' as result from sync_runs where connection_id = $1 order by started_at desc limit 5",
         [s.id],
       )
     : [];

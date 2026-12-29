@@ -128,3 +128,74 @@ describe("U17: webhook terlewat lalu rekonsiliasi", () => {
     expect(await skipAudits(row.id)).toBe(0);
   });
 });
+
+// Alarm produksi 25-29 Des: selisih hanya untuk perubahan yang memengaruhi laporan uang/status.
+describe("selisih rekonsiliasi malam", () => {
+  const NOW = () => D("2026-12-10T19:30:00Z");
+  const nightly = (src: FakeScalevSource) =>
+    runScalevReconcile(ctx.pool, src, { connectionId: ctx.demo.connectionId, kind: "nightly", ...RANGE, now: NOW });
+  const stored = async (syncRunId: string) =>
+    (await ctx.pool.query<{ result: Record<string, unknown> }>("select result from sync_runs where id = $1", [syncRunId])).rows[0]!.result;
+
+  it("rekonsiliasi kedua atas snapshot yang sama: selisih 0, juga untuk refund ditolak", async () => {
+    const o = uid("SEL-A");
+    const src = new FakeScalevSource().put({
+      ...snapshotOf(o),
+      refund: { externalRef: `REF-${o}`, amount: 50000, status: "rejected", confirmedAt: null, evidenceRef: null, paymentExternalId: null, lines: [] },
+    });
+    expect((await nightly(src)).result).toMatchObject({ baru: 1, selisih: 1 });
+    const rev = await maxRevision(ctx);
+    const second = await nightly(src);
+    // Order lunas tanpa jejak atribusi dibaca detailnya lagi tiap malam: penerapan ulang tidak boleh mengubah apa pun.
+    expect(second.fetched).toBe(1);
+    expect(second).toMatchObject({ status: "succeeded", changed: 0, result: { baru: 0, berubah: 0, selisih: 0, gagal: 0 } });
+    expect(await maxRevision(ctx)).toBe(rev);
+  });
+
+  it("detail yang hanya menambah utm, fbc, nomor HP atau waktu pencairan bukan selisih", async () => {
+    const o = uid("SEL-B");
+    await ingest(ctx, fx("payment-received", o));
+    const base = snapshotOf(o);
+    const src = new FakeScalevSource().put({
+      ...base,
+      // Nama lain + ID baru: kontak order tidak ditautkan ulang; nomor tersimpan pada kontak yang sama.
+      customer: { ...base.customer!, phone: "+6281200000001" },
+      settledAt: D("2026-12-10T08:00:00Z"),
+      attribution: { utm: { utm_source: "facebook", utm_content: "120000000000000999" }, click: { ref: "fb.1.1791597600000.abc", at: D("2026-12-10T01:00:00Z") } },
+    });
+    const r = await nightly(src);
+    expect(r).toMatchObject({ status: "succeeded", result: { baru: 0, selisih: 0, atribusi: 1, kontak: 1, gagal: 0 } });
+    expect((await orderRow(ctx, o))!.settled_at).not.toBeNull();
+    expect((await stored(r.syncRunId)).rincian).toEqual([]);
+  });
+
+  it("produk yang baru dipetakan sesudah webhook bukan selisih", async () => {
+    const o = uid("SEL-C");
+    const varian = uid("VAR");
+    const items = [{ line_id: "L1", variant_id: varian, quantity: 1, net: 150000 }];
+    await ingest(ctx, fx("payment-received", o, uid("evt"), { data: { items } }));
+    const petakan = (dari: string, ke: string) =>
+      ctx.admin.query("update product_map set external_variant_id = $3 where store_id = $1 and external_variant_id = $2", [ctx.demo.storeUuid, dari, ke]);
+    expect((await petakan("1", varian)).rowCount).toBe(1);
+    const src = new FakeScalevSource().put({
+      ...snapshotOf(o), items: [{ line: "L1", variantId: varian, qty: 1, net: 150000 }], updatedAt: D("2026-12-10T05:00:00Z"),
+    });
+    const r = await nightly(src);
+    await petakan(varian, "1");
+    expect(r).toMatchObject({ status: "succeeded", result: { selisih: 0, gagal: 0 } });
+  });
+
+  it("order tanpa webhook dan status yang berubah = selisih, dengan alasan tanpa data pribadi", async () => {
+    const lama = uid("SEL-D");
+    const hilang = uid("SEL-E");
+    await ingest(ctx, fx("payment-received", lama));
+    const src = new FakeScalevSource()
+      .put({ ...snapshotOf(lama), orderStatus: "completed", updatedAt: D("2026-12-10T05:00:00Z") })
+      .put({ ...snapshotOf(hilang), customer: { externalId: `CUST-${hilang}`, name: "Pelanggan Rahasia", phone: "+6281200000002" } });
+    const r = await nightly(src);
+    expect(r.result).toMatchObject({ baru: 1, berubah: 1, selisih: 2, alasan: { baru: 1, status: 1 } });
+    const result = await stored(r.syncRunId);
+    expect(result.rincian).toEqual(expect.arrayContaining([{ order: lama, alasan: "status" }, { order: hilang, alasan: "baru" }]));
+    expect(JSON.stringify(result)).not.toMatch(/Rahasia|8120000/);
+  });
+});

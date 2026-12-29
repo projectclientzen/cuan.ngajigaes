@@ -5,7 +5,7 @@ import type { Pool } from "pg";
 import { maybeOne, rows, withTxRetry, type Queryable } from "../db/tx";
 import { resolveSecret } from "../secrets";
 import { attributeOrderTx, BELUM_BACA_DETAIL, recordOrderTouch } from "../meta/attribution";
-import { applySnapshot, type Origin } from "./apply";
+import { applySnapshot, type AlasanSelisih, type Origin } from "./apply";
 import { mergeAttribution } from "./payload";
 import { DetailUnavailableError, safeErrorMessage } from "./errors";
 import type { ScalevReadClient } from "./read-client";
@@ -34,10 +34,18 @@ export interface ReconcileCounts {
   baru: number;
   berubah: number;
   sama: number;
-  /** Order baru atau berubah selain pengisian fee: seharusnya sudah datang lewat webhook. */
+  /** Order baru atau berubah pada angka/status laporan: seharusnya sudah datang lewat webhook. */
   selisih: number;
   gagal: number;
+  /** Order yang jejak atribusinya / kontaknya bertambah; bukan selisih. */
+  atribusi: number;
+  kontak: number;
+  alasan: Partial<Record<AlasanSelisih, number>>;
+  /** Maks MAX_RINCIAN order selisih, untuk dicek pemilik di Scalev. Hanya ID order, tanpa nama/nomor. */
+  rincian: { order: string; alasan: AlasanSelisih }[];
 }
+
+const MAX_RINCIAN = 20;
 
 export interface ReconcileResult {
   syncRunId: string;
@@ -115,7 +123,7 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
   );
   const out: ReconcileResult = {
     syncRunId: run!.id, status: "succeeded", pages: 0, examined: 0, fetched: 0, changed: 0, created: 0, errors: [], watermark: null, cursor: opts.cursor ?? null,
-    result: { baru: 0, berubah: 0, sama: 0, selisih: 0, gagal: 0 },
+    result: { baru: 0, berubah: 0, sama: 0, selisih: 0, gagal: 0, atribusi: 0, kontak: 0, alasan: {}, rincian: [] },
   };
   const seen = new Set<string>();
 
@@ -147,7 +155,13 @@ export async function runScalevReconcile(pool: Pool, client: ScalevReadClient, o
         out.created++;
         out.result.baru++;
       } else if (r.changed) out.result.berubah++;
-      if (r.created || (r.changed && !r.feeOnly)) out.result.selisih++;
+      if (r.atribusi) out.result.atribusi++;
+      if (r.kontak) out.result.kontak++;
+      if (r.selisih) {
+        out.result.selisih++;
+        out.result.alasan[r.selisih] = (out.result.alasan[r.selisih] ?? 0) + 1;
+        if (out.result.rincian.length < MAX_RINCIAN) out.result.rincian.push({ order: externalId, alasan: r.selisih });
+      }
     } catch (e) {
       out.errors.push({ order: externalId, message: safeErrorMessage(e) });
     }
