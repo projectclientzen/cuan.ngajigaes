@@ -378,9 +378,9 @@ async function upsertRefund(tx: Queryable, storeUuid: string, orderId: string, r
   const payment = r.paymentExternalId
     ? await maybeOne<{ id: string }>(tx, "select id::text from payments where order_id = $1 and external_payment_id = $2", [orderId, r.paymentExternalId])
     : null;
-  const cur = await maybeOne<{ id: string; status: RefundStatus; amount: string; refunded_at: Date | null; evidence_ref: string | null }>(
+  const cur = await maybeOne<{ id: string; status: RefundStatus; amount: string }>(
     tx,
-    "select id::text, status, amount::text, refunded_at, evidence_ref from refunds where order_id = $1 and external_ref = $2 for update",
+    "select id::text, status, amount::text from refunds where order_id = $1 and external_ref = $2 for update",
     [orderId, r.externalRef],
   );
   let refundId: string;
@@ -398,7 +398,7 @@ async function upsertRefund(tx: Queryable, storeUuid: string, orderId: string, r
   } else {
     refundId = cur.id;
     if (cur.status === "confirmed") return false; // sudah terkonfirmasi: waktu, bukti dan nilai tidak digeser
-    if (next !== cur.status || (next === "confirmed" && !cur.refunded_at) || Number(cur.amount) !== r.amount) {
+    if (next !== cur.status || Number(cur.amount) !== r.amount) {
       await tx.query(
         "update refunds set status = $2, amount = $3, refunded_at = $4, evidence_ref = $5, payment_id = coalesce(payment_id, $6) where id = $1",
         [cur.id, next, r.amount, settle ? r.confirmedAt : null, settle ? r.evidenceRef : null, payment?.id ?? null],

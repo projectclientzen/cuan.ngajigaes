@@ -109,15 +109,16 @@ export async function runChecks(c: QueryClient, t: CheckThresholds = DEFAULT_THR
   }
   // Rekonsiliasi harian: order yang baru muncul di sini berarti webhook-nya kemungkinan hilang.
   // Kolom baru dibaca lewat to_jsonb: pemeriksa ini juga harus jalan saat migrasi masih tertunda.
-  const nightly = await q<{ code: string; status: string; selisih: string | null }>(
-    `select distinct on (c.id) lower(s.code) as code, r.status, to_jsonb(r)->'result'->>'selisih' as selisih
+  const nightly = await q<{ code: string; status: string; selisih: string | null; alasan: Record<string, number> | null }>(
+    `select distinct on (c.id) lower(s.code) as code, r.status, to_jsonb(r)->'result'->>'selisih' as selisih, to_jsonb(r)->'result'->'alasan' as alasan
        from sync_runs r join connections c on c.id = r.connection_id join stores s on s.id = c.store_id
       where r.kind = 'nightly' and r.finished_at is not null and c.provider = 'scalev' and c.mode = 'live' and coalesce(to_jsonb(c)->>'enabled', 'true') = 'true'
       order by c.id, r.started_at desc`,
   );
   for (const n of nightly) {
     const selisih = Number(n.selisih ?? 0);
-    out.push({ area: "scalev", name: `rekonsiliasi.${n.code}`, level: lvl(n.status === "failed" || selisih > 0, n.status === "partial"), detail: `run harian terakhir ${n.status}, selisih ${selisih} order${selisih > 0 ? " (webhook mungkin hilang; periksa Scalev)" : ""}` });
+    const alasan = Object.entries(n.alasan ?? {}).map(([k, v]) => `${k} ${v}`).join(", ");
+    out.push({ area: "scalev", name: `rekonsiliasi.${n.code}`, level: lvl(n.status === "failed" || selisih > 0, n.status === "partial"), detail: `run harian terakhir ${n.status}, selisih ${selisih} order${alasan ? ` (${alasan})` : ""}${selisih > 0 ? " (webhook mungkin hilang; periksa Scalev)" : ""}` });
   }
   const meta = await q<{ account_ext: string; status: string; stale_min: string | null; last_attempt_status: string | null; last_period_status: string | null }>(
     `select account_ext, status, (extract(epoch from ($1::timestamptz - last_complete_at)) / 60)::text as stale_min, last_attempt_status, last_period_status from ad_accounts where enabled`,

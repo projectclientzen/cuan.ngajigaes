@@ -36,6 +36,7 @@
     "perf:browser": "tsx scripts/perf-browser.ts",
     "ops:check": "tsx scripts/ops-check.ts",
     "ops:alerts": "tsx scripts/ops-alerts.ts",
+    "ops:selisih": "tsx scripts/selisih-terakhir.ts",
     "ops:mfa-reset": "tsx scripts/ops-mfa-reset.ts",
     "ops:snapshot": "tsx scripts/ops-snapshot.ts snapshot",
     "ops:verify": "tsx scripts/ops-snapshot.ts verify",

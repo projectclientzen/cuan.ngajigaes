@@ -1,6 +1,7 @@
 // U17: webhook terlewat dipulihkan rekonsiliasi API baca; webhook susulan tidak menggandakan omzet atau pesan.
 // Keputusan pemilik 16 Des 2026: order hasil rekonsiliasi mendapat tepat satu job pascapembelian bila paid_at
 // tidak lebih tua dari batas usia (bawaan 24 jam). Backfill tidak pernah membuat job.
+import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FakeScalevSource } from "../../src/server/scalev/read-client";
 import { runScalevReconcile } from "../../src/server/scalev/reconcile";
@@ -132,8 +133,8 @@ describe("U17: webhook terlewat lalu rekonsiliasi", () => {
 // Alarm produksi 25-29 Des: selisih hanya untuk perubahan yang memengaruhi laporan uang/status.
 describe("selisih rekonsiliasi malam", () => {
   const NOW = () => D("2026-12-10T19:30:00Z");
-  const nightly = (src: FakeScalevSource) =>
-    runScalevReconcile(ctx.pool, src, { connectionId: ctx.demo.connectionId, kind: "nightly", ...RANGE, now: NOW });
+  const nightly = (src: FakeScalevSource, now = NOW) =>
+    runScalevReconcile(ctx.pool, src, { connectionId: ctx.demo.connectionId, kind: "nightly", ...RANGE, now });
   const stored = async (syncRunId: string) =>
     (await ctx.pool.query<{ result: Record<string, unknown> }>("select result from sync_runs where id = $1", [syncRunId])).rows[0]!.result;
 
@@ -192,10 +193,16 @@ describe("selisih rekonsiliasi malam", () => {
     const src = new FakeScalevSource()
       .put({ ...snapshotOf(lama), orderStatus: "completed", updatedAt: D("2026-12-10T05:00:00Z") })
       .put({ ...snapshotOf(hilang), customer: { externalId: `CUST-${hilang}`, name: "Pelanggan Rahasia", phone: "+6281200000002" } });
-    const r = await nightly(src);
+    const r = await nightly(src, () => D("2026-12-11T19:30:00Z")); // malam berikutnya: jadi run terakhir
     expect(r.result).toMatchObject({ baru: 1, berubah: 1, selisih: 2, alasan: { baru: 1, status: 1 } });
     const result = await stored(r.syncRunId);
     expect(result.rincian).toEqual(expect.arrayContaining([{ order: lama, alasan: "status" }, { order: hilang, alasan: "baru" }]));
     expect(JSON.stringify(result)).not.toMatch(/Rahasia|8120000/);
+
+    const cli = spawnSync("npm", ["run", "--silent", "ops:selisih"], { encoding: "utf8", env: { ...process.env, DATABASE_URL: ctx.url } });
+    expect(cli.status, cli.stderr).toBe(0);
+    expect(cli.stdout).toContain("selisih 2 (baru 1, status 1)");
+    expect(cli.stdout).toContain(`  ${hilang}  baru`);
+    expect(cli.stdout).not.toMatch(/Rahasia|8120000/);
   });
 });
