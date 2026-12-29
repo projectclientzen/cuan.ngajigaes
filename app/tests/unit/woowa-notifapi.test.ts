@@ -116,6 +116,65 @@ describe("pengurai respons yang toleran tetapi tidak menebak", () => {
   });
 });
 
+describe("bentuk payload nyata (fase 4a)", () => {
+  const kunci = "kunci-rahasia-palsu-0001";
+  const pesan = {
+    contact_name: "",
+    direction: "in",
+    filename: "",
+    group_flag: "0",
+    hour: "10",
+    keyword: "",
+    media: "",
+    message: "STOP",
+    message_type: "text",
+    my_number: "628000000009",
+    quote_from: "",
+    quote_message: "",
+    scan_number: "628000000009",
+    sender_name: "Budi Palsu",
+  };
+  // Nomor palsu 6281200000xxx: pola 62800000xxxx ditolak normalizePhoneId (seluler wajib 628xx dengan 8 di depan).
+  const nomor = "6281200000001";
+  const masuk = { ...pesan, contact_name: "\u202a+62 812-0000-0001\u202c", my_number: "6281200000009", scan_number: "6281200000009" };
+  const ack = { type: "message_ack", results: { ack: { id: "true_x", ack: 3, serialized: "true_6281200000001@c.us_ABCDEF" }, apiKey: kunci } };
+
+  it("pesan masuk: pengirim dari contact_name yang berupa nomor; teks dan media dari message", () => {
+    expect(parseInbound(masuk)).toEqual({ phone: `+${nomor}`, text: "STOP", msgId: null, ignore: false });
+    expect(parseInbound({ ...masuk, message_type: "image", media: "x", filename: "a.jpg", message: "" })).toMatchObject({ phone: `+${nomor}`, ignore: false });
+  });
+  it("nama tersimpan, sender_name, scan_number dan nomor sendiri tidak dipakai sebagai pengirim", () => {
+    for (const v of [{ contact_name: "Budi Palsu" }, { contact_name: "Budi", sender_name: nomor, scan_number: nomor }, { contact_name: masuk.my_number }])
+      expect(parseInbound({ ...masuk, ...v }).phone, JSON.stringify(v)).toBeNull();
+  });
+  it("grup dan pesan keluar diabaikan", () => {
+    for (const v of [{ group_flag: "1" }, { group_flag: true }, { direction: "out" }, { direction: "OUTGOING" }]) expect(parseInbound({ ...masuk, ...v }).ignore, JSON.stringify(v)).toBe(true);
+    for (const v of [{ group_flag: 0 }, { group_flag: false }, { direction: "IN" }]) expect(parseInbound({ ...masuk, ...v }).ignore, JSON.stringify(v)).toBe(false);
+  });
+  it("callback ack dikenali; apiKey dan id tidak ikut ke hasil, bentuk tersimpan, ringkasan atau cek-kontrak", () => {
+    const m = parseInbound(ack);
+    expect(m).toEqual({ phone: null, text: null, msgId: null, ignore: true, ack: true });
+    const dir = mkdtempSync(join(tmpdir(), "woowa-"));
+    writeFileSync(join(dir, "webhook-ack.json"), JSON.stringify(ack));
+    const out = [JSON.stringify(m), JSON.stringify(maskShape(ack)), ...ringkas([{ outcome: "ack", shape: maskShape(ack), received_at: new Date() }]), ...periksa(dir).lines].join("\n");
+    for (const rahasia of [kunci, "true_x", "6281200000001", "ABCDEF"]) expect(out).not.toContain(rahasia);
+    expect(out).toContain('"apiKey":"«teks:24»"');
+    expect(out).toContain("ack");
+  });
+  it("bentuk tersamar: nilai pilihan tampil, nomor ditandai, nomor sendiri dibedakan, teks bebas tidak", () => {
+    expect(maskShape(masuk)).toMatchObject({ direction: "in", message_type: "text", group_flag: "0", contact_name: "«nomor:19»", my_number: "«nomor:13»", scan_number: "«nomor-sendiri»", sender_name: "«teks:10»", message: "«teks:4»" });
+    expect(maskShape({ type: "halo apa kabar", direction: nomor })).toEqual({ type: "«teks:14»", direction: "«nomor:13»" });
+  });
+  it("ringkasan: satu contoh per kombinasi kunci dan hitungan nilai pilihan", () => {
+    const baris = [masuk, masuk, ack, { uji: "x" }].map((v, i) => ({ outcome: "unrecognized", shape: maskShape(v), received_at: new Date(1000 * i) }));
+    const out = ringkas(baris).join("\n");
+    expect(out.match(/\[\d+x /g)).toHaveLength(3);
+    expect(out).toContain("[2x unrecognized]");
+    for (const s of ['"message_ack": 1', '"in": 2', '"text": 2']) expect(out).toContain(s);
+    expect(out).not.toMatch(/Budi|628\d{4}|kunci-rahasia/);
+  });
+});
+
 describe("token webhook dan batas laju", () => {
   const a = "a".repeat(32);
   const b = "b".repeat(32);

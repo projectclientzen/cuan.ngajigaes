@@ -11,17 +11,37 @@ export function jalur(v: unknown, awal = ""): string[] {
   return isi.length ? isi.flatMap(([k, x]) => jalur(x, awal ? `${awal}.${k}` : k)) : [awal || "(akar)"];
 }
 
+const ENUM_KEYS = ["type", "direction", "message_type", "group_flag"];
+
 export function ringkas(baris: { outcome: string; shape: unknown; received_at: Date }[]): string[] {
   if (!baris.length) return ["Belum ada event."];
   const urut = [...baris].sort((a, b) => b.received_at.getTime() - a.received_at.getTime());
-  const hasil = [...new Set(urut.map((b) => b.outcome))].sort();
+  const hitung = (nilai: string[]) => [...new Set(nilai)].sort().map((n) => `  ${n}: ${nilai.filter((x) => x === n).length}`);
+  // Nilai pilihan sudah disaring maskShape saat disimpan; yang lain tetap berbentuk «jenis:panjang».
+  const enumBaris = ENUM_KEYS.flatMap((k) => {
+    const nilai = urut.flatMap((b) => {
+      const v = (b.shape as Record<string, unknown> | null)?.[k];
+      return v === undefined ? [] : [JSON.stringify(v)];
+    });
+    return nilai.length ? [`${k}:`, ...hitung(nilai)] : [];
+  });
+  // Terbaru lebih dulu, jadi contoh pertama tiap kombinasi kunci adalah yang terbaru.
+  const kombinasi = new Map<string, { n: number; outcome: Set<string>; contoh: unknown }>();
+  for (const b of urut) {
+    const kunci = [...new Set(jalur(b.shape))].sort().join(",");
+    const k = kombinasi.get(kunci) ?? { n: 0, outcome: new Set<string>(), contoh: b.shape };
+    k.n++;
+    k.outcome.add(b.outcome);
+    kombinasi.set(kunci, k);
+  }
   return [
     `event: ${baris.length}; terakhir ${urut[0]!.received_at.toISOString()} (UTC)`,
-    ...hasil.map((o) => `  ${o}: ${urut.filter((b) => b.outcome === o).length}`),
+    ...hitung(urut.map((b) => b.outcome)),
+    ...enumBaris,
     "jalur JSON:",
     ...[...new Set(urut.flatMap((b) => jalur(b.shape)))].sort().map((j) => `  ${j}`),
-    "contoh bentuk terbaru per outcome:",
-    ...hasil.map((o) => `  ${o}: ${JSON.stringify(urut.find((b) => b.outcome === o)!.shape)}`),
+    "contoh bentuk terbaru per kombinasi kunci:",
+    ...[...kombinasi.values()].map((k) => `  [${k.n}x ${[...k.outcome].sort().join("+")}] ${JSON.stringify(k.contoh)}`),
   ];
 }
 

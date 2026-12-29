@@ -50,7 +50,7 @@ export function rateLimited(client: string, now = Date.now()): boolean {
   return ++h.n > PER_MINUTE;
 }
 
-export type InboundOutcome = "stop" | "reply" | "unknown_number" | "ignored" | "unrecognized";
+export type InboundOutcome = "stop" | "reply" | "unknown_number" | "ignored" | "ack" | "unrecognized";
 export interface InboundResult {
   status: number;
   body: { status: string };
@@ -83,7 +83,7 @@ export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Reco
   if (!stop && (await maybeOne(pool, "select 1 as x from woowa_inbound where event_key = $1", [key]))) return { status: 200, body: { status: "duplikat" } };
 
   // Pemrosesan di bawah idempoten (kunci unik per toko), jadi event baru dicatat SETELAH berhasil: gagal = penyedia boleh mengulang.
-  let outcome: InboundOutcome = m.ignore ? "ignored" : m.phone ? "unknown_number" : "unrecognized";
+  let outcome: InboundOutcome = m.ack ? "ack" : m.ignore ? "ignored" : m.phone ? "unknown_number" : "unrecognized";
   if (!m.ignore && m.phone) {
     // Satu token = satu toko (R-24): balasan hanya dicatat di toko itu. STOP tetap berlaku di semua toko.
     const bound = env.WOOWA_WEBHOOK_STORE?.trim();
