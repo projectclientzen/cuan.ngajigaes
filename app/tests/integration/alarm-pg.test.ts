@@ -7,7 +7,7 @@ import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { effectivePermissions } from "@/domain/permissions";
 import { PROPOSED_ALERT_CONFIG } from "@/domain/alerts";
-import { buildAlertsView, putAlertConfig, runPgAlertCycle } from "@/server/alerts/service";
+import { buildAlertsView, evaluateNow, putAlertConfig, runPgAlertCycle } from "@/server/alerts/service";
 import { LockedEmailNotifier, RecordingNotifier } from "@/server/alerts/notifier";
 import type { AuthContext } from "@/server/auth";
 import { UNRESTRICTED } from "@/server/auth-grants";
@@ -148,6 +148,29 @@ describe("worker mati dan backup", () => {
       process.env.OPS_BACKUP_DIR = join(dir, "tidak-ada");
       mkdirSync(dir, { recursive: true });
       expect((await runPgAlertCycle(pool, { now: new Date(), env, notifier: n }))).not.toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("evaluasi dari web (Pengaturan), tanpa volume backup", () => {
+  const aktif = async () => ((await (await evaluateNow(owner)).json()) as AlertsResponse).active.filter((x) => x.key === "umum:backup");
+
+  it("OPS_BACKUP_DIR dari env_file tanpa direktori tidak memunculkan alarm backup", async () => {
+    process.env.OPS_BACKUP_DIR = join(tmpdir(), "ng-backup-tidak-ada");
+    expect(await aktif()).toEqual([]);
+    expect((await events()).filter((e) => e.alert_key === "umum:backup")).toEqual([]);
+  });
+
+  it("alarm backup dari putaran worker dipertahankan apa adanya, tidak dipulihkan oleh web", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ng-backup-"));
+    try {
+      process.env.OPS_BACKUP_DIR = dir; // worker: direktori kosong
+      await runPgAlertCycle(pool, { env, notifier: rec() });
+      process.env.OPS_BACKUP_DIR = join(dir, "tidak-ada"); // web
+      expect(await aktif()).toMatchObject([{ detail: "tidak ada berkas backup (*.dump.age) di direktori backup", notify_count: 1 }]);
+      expect((await events()).filter((e) => e.alert_key === "umum:backup").map((e) => e.kind)).toEqual(["fire"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

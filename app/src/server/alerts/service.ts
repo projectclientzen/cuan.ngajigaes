@@ -65,26 +65,33 @@ export async function loadAlertConfig(settings: OpsSettingsStore) {
   return settings.get(ALERT_SETTING_KEY, alertConfigSchema, PROPOSED_ALERT_CONFIG);
 }
 
-/** Pemeriksaan untuk PostgreSQL: ops:check + umur backup. */
-async function pgCandidates(client: Pick<Pool, "query">, cfg: AlertConfig, now: Date, env: Env): Promise<AlertCandidate[]> {
+const BACKUP_KEY = "umum:backup";
+
+/**
+ * Pemeriksaan untuk PostgreSQL: ops:check + umur backup. `tanpaBackup` (proses web: volume backup tidak dipasang) tidak
+ * memeriksa direktori; status dari putaran worker diteruskan apa adanya agar tidak ikut dipulihkan.
+ */
+async function pgCandidates(client: Pick<Pool, "query">, cfg: AlertConfig, now: Date, env: Env, tanpaBackup = false): Promise<AlertCandidate[]> {
   const t = { ...thresholdsFromEnv(process.env, env.mode === "live"), heartbeatStaleMin: cfg.heartbeat_stale_minutes };
   const items = await runChecks(client, t, now);
-  if (process.env.OPS_BACKUP_DIR || env.mode === "live") items.push(checkBackup(process.env.OPS_BACKUP_DIR ?? null, cfg.backup_max_age_hours, now));
-  return toCandidates(items);
+  if (!tanpaBackup && (process.env.OPS_BACKUP_DIR || env.mode === "live")) items.push(checkBackup(process.env.OPS_BACKUP_DIR ?? null, cfg.backup_max_age_hours, now));
+  const out = toCandidates(items);
+  if (tanpaBackup) out.push(...(await pgAlertStore(client).loadStates()).filter((s) => s.key === BACKUP_KEY && s.state === "firing"));
+  return out;
 }
 
 /**
  * Satu putaran terhadap PostgreSQL di bawah kunci advisory (worker lain yang bersamaan dilewati). Detak "alerts" dicatat
  * agar Pengaturan dapat menunjukkan kapan terakhir dievaluasi. Mengembalikan null bila putaran lain sedang berjalan.
  */
-export async function runPgAlertCycle(pool: Pool = getPool(), opts: { now?: Date; env?: Env; dryRun?: boolean; notifier?: AlertNotifier } = {}): Promise<CycleResult | null> {
+export async function runPgAlertCycle(pool: Pool = getPool(), opts: { now?: Date; env?: Env; dryRun?: boolean; notifier?: AlertNotifier; tanpaBackup?: boolean } = {}): Promise<CycleResult | null> {
   const env = opts.env ?? getEnv();
   const now = opts.now ?? new Date();
   return withTx(async (tx) => {
     const lock = await tx.query<{ ok: boolean }>("select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as ok", [ALERT_LOCK]);
     if (!lock.rows[0]!.ok) return null;
     const { value: cfg } = await loadAlertConfig(pgSettings(tx));
-    const candidates = await pgCandidates(tx, cfg, now, env);
+    const candidates = await pgCandidates(tx, cfg, now, env, opts.tanpaBackup);
     const res = await runCycle({ store: pgAlertStore(tx), notifier: opts.notifier ?? selectNotifier(cfg, env), cfg, candidates, now, dryRun: opts.dryRun });
     if (!opts.dryRun) await recordBeat(tx, "alerts", { firing: res.firing, actions: res.actions.length }, now);
     return res;
@@ -175,7 +182,7 @@ export async function putAlertConfig(ctx: AuthContext, req: Request): Promise<Re
 export async function evaluateNow(ctx: AuthContext): Promise<Response> {
   if (!ctxCan(ctx, "settings.write")) return errorJson(403, "FORBIDDEN", "Anda tidak memiliki akses ke data ini.");
   if (hasDb(ctx)) {
-    const res = await runPgAlertCycle(getPool());
+    const res = await runPgAlertCycle(getPool(), { tanpaBackup: true });
     if (res === null) return errorJson(409, "BUSY", "Evaluasi lain sedang berjalan. Coba lagi sebentar.");
   }
   return json(await buildAlertsView(ctx));
