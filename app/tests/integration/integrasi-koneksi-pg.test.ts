@@ -248,8 +248,9 @@ describe("rekonsiliasi harian", () => {
     try {
       const item = async () => (await runChecks(ctx.pool)).find((i) => i.name.startsWith("rekonsiliasi."));
       expect((await item())?.level).toBe("ok");
-      await ctx.pool.query("update sync_runs set result = result || '{\"selisih\": 2}' where id = $1", [third.syncRunId]);
+      await ctx.pool.query("update sync_runs set result = result || '{\"selisih\": 2, \"alasan\": {\"baru\": 1, \"status\": 1}}' where id = $1", [third.syncRunId]);
       expect(await item()).toMatchObject({ level: "alarm", area: "scalev" });
+      expect((await item())!.detail).toContain("selisih 2 order (baru 1, status 1)");
     } finally {
       await ctx.pool.query("update connections set mode = 'simulation', secret_ref = null where id = $1", [ctx.demo.connectionId]);
     }

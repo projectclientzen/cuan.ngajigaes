@@ -33,6 +33,9 @@ import {
 
 export type Origin = "webhook" | "reconcile" | "backfill";
 
+/** Perubahan yang memengaruhi laporan uang/status. Fee, pencairan order, kontak dan atribusi tidak termasuk. */
+export type AlasanSelisih = "baru" | "status" | "bayar" | "refund" | "item" | "total" | "lain";
+
 export interface ApplyInput {
   storeUuid: string;
   snapshot: OrderSnapshot;
@@ -52,8 +55,12 @@ export interface ApplyResult {
   created: boolean;
   /** Perubahan bisnis (bukan sekadar kemajuan last_event_at). */
   changed: boolean;
-  /** Hanya fee yang terisi: bukan tanda webhook hilang (rekonsiliasi harian). */
-  feeOnly: boolean;
+  /** Alasan utama bila perubahan memengaruhi laporan (rekonsiliasi: webhook seharusnya sudah membawanya); null = tidak. */
+  selisih: AlasanSelisih | null;
+  /** Jejak atribusi dibuat atau diperbarui. */
+  atribusi: boolean;
+  /** Kontak ditautkan atau nomor HP disimpan. */
+  kontak: boolean;
   paidFirst: boolean;
   /** Revisi outbox yang ditulis. */
   revisions: number;
@@ -152,6 +159,7 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   let orderedAt = row.ordered_at;
   let payRef = row.pay_ref;
   let itemsChanged = false;
+  let itemsMoney = false;
   if (applyFields) {
     const existingSum = s.items === null && s.goodsNet !== null
       ? (await maybeOne<{ n: string; c: string }>(tx, "select coalesce(sum(line_net),0)::text as n, count(*)::text as c from order_items where order_id = $1", [row.id]))
@@ -167,7 +175,10 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     if (s.items !== null) {
       const sum = s.items.reduce((a, i) => a + i.net, 0);
       if (sum !== goodsNet) throw new PayloadInvalidError("Jumlah nilai item tidak sama dengan goods_net order.");
+      const sebelum = await sidikItem(tx, row.id);
       itemsChanged = await upsertItems(tx, storeUuid, row.id, s.items);
+      // Pemetaan produk yang baru ada mengubah baris item tanpa mengubah nilainya.
+      itemsMoney = itemsChanged && sebelum !== (await sidikItem(tx, row.id));
     }
   }
 
@@ -175,8 +186,9 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   let contactId = row.contact_id;
   if (!contactId && s.customer) contactId = await ensureContact(tx, storeUuid, s.customer);
   // Nomor pembeli: dicocokkan dengan balasan dan STOP WooWa. Tidak menambah revisi outbox (bukan selisih rekonsiliasi).
+  let phoneSaved = false;
   if (contactId && s.customer?.phone) {
-    await saveOrderPhone(tx, { storeUuid, contactId, customerId: s.customer.externalId, e164: s.customer.phone, restore: created });
+    phoneSaved = await saveOrderPhone(tx, { storeUuid, contactId, customerId: s.customer.externalId, e164: s.customer.phone, restore: created });
   }
 
   // ---- pembayaran (fakta; baris pembayaran dikunci menurut ID penyedia)
@@ -214,19 +226,27 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
   const feeChanged =
     paymentFee !== (row.payment_fee === null ? null : Number(row.payment_fee)) ||
     scalevFee !== (row.scalev_fee === null ? null : Number(row.scalev_fee));
-  const otherChanged =
+  const totalChanged = goodsNet !== Number(row.goods_net) || invoiceTotal !== Number(row.invoice_total);
+  const bizChanged =
     created ||
     ord.status !== row.order_status ||
     finalPay !== row.payment_status ||
     !eq(paidAt, row.paid_at) ||
     !eq(settledAt, row.settled_at) ||
-    goodsNet !== Number(row.goods_net) ||
-    invoiceTotal !== Number(row.invoice_total) ||
+    totalChanged ||
     !eq(orderedAt, row.ordered_at) ||
     payRef !== row.pay_ref ||
     contactId !== row.contact_id ||
-    itemsChanged;
-  const bizChanged = otherChanged || feeChanged;
+    itemsChanged ||
+    feeChanged;
+  const selisih: AlasanSelisih | null = created ? "baru"
+    : refundChanged ? "refund"
+    : ord.status !== row.order_status ? "status"
+    : finalPay !== row.payment_status || !eq(paidAt, row.paid_at) || paymentChanged ? "bayar"
+    : itemsMoney ? "item"
+    : totalChanged ? "total"
+    : !eq(orderedAt, row.ordered_at) ? "lain" // tanggal order memindahkan angka antar hari
+    : null;
 
   if (bizChanged || !eq(lastEventAt, row.last_event_at)) {
     await tx.query(
@@ -284,13 +304,18 @@ export async function applySnapshot(tx: Queryable, input: ApplyInput): Promise<A
     orderId: row.id,
     created,
     changed: kinds.length > 0,
-    feeOnly: feeChanged && !otherChanged && !paymentChanged && !refundChanged,
+    selisih,
+    atribusi: touch === "baru" || touch === "diperbarui",
+    kontak: contactId !== row.contact_id || phoneSaved,
     paidFirst,
     revisions: kinds.length,
     kinds,
     note: conflicts.length ? conflicts.join(",") : null,
   };
 }
+
+const sidikItem = async (tx: Queryable, orderId: string): Promise<string> =>
+  JSON.stringify(await rows(tx, "select external_line, qty, line_net::text, external_variant_id from order_items where order_id = $1 order by external_line", [orderId]));
 
 async function upsertItems(tx: Queryable, storeUuid: string, orderId: string, items: NonNullable<OrderSnapshot["items"]>): Promise<boolean> {
   let changed = false;
@@ -353,9 +378,9 @@ async function upsertRefund(tx: Queryable, storeUuid: string, orderId: string, r
   const payment = r.paymentExternalId
     ? await maybeOne<{ id: string }>(tx, "select id::text from payments where order_id = $1 and external_payment_id = $2", [orderId, r.paymentExternalId])
     : null;
-  const cur = await maybeOne<{ id: string; status: RefundStatus; amount: string; refunded_at: Date | null; evidence_ref: string | null }>(
+  const cur = await maybeOne<{ id: string; status: RefundStatus; amount: string }>(
     tx,
-    "select id::text, status, amount::text, refunded_at, evidence_ref from refunds where order_id = $1 and external_ref = $2 for update",
+    "select id::text, status, amount::text from refunds where order_id = $1 and external_ref = $2 for update",
     [orderId, r.externalRef],
   );
   let refundId: string;
@@ -373,7 +398,7 @@ async function upsertRefund(tx: Queryable, storeUuid: string, orderId: string, r
   } else {
     refundId = cur.id;
     if (cur.status === "confirmed") return false; // sudah terkonfirmasi: waktu, bukti dan nilai tidak digeser
-    if (next !== cur.status || (next !== "pending" && !cur.refunded_at) || Number(cur.amount) !== r.amount) {
+    if (next !== cur.status || Number(cur.amount) !== r.amount) {
       await tx.query(
         "update refunds set status = $2, amount = $3, refunded_at = $4, evidence_ref = $5, payment_id = coalesce(payment_id, $6) where id = $1",
         [cur.id, next, r.amount, settle ? r.confirmedAt : null, settle ? r.evidenceRef : null, payment?.id ?? null],
