@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { closePool } from "@/server/db/pool";
 import { recover } from "@/server/woowa/broadcasts";
 import { dispatchDue, dispatchMessage } from "@/server/woowa/controller";
+import { testSend } from "@/server/woowa/live-switch";
 import { encryptValue, phoneDestKey } from "@/server/woowa/identity";
 import { NotifapiTransport } from "@/server/woowa/notifapi";
 import { PgWoowaStore } from "@/server/woowa/pg";
@@ -24,7 +25,7 @@ const T0 = new Date("2027-03-01T10:00:00+07:00");
 type Mock = { status: number; body?: unknown; delayMs?: number };
 let server: Server;
 let baseUrl: string;
-let calls: { path: string; body: Record<string, string> }[] = [];
+let calls: { method: string; path: string; body: Record<string, string> }[] = [];
 let replies: Record<string, Mock[]> = {};
 const on = (path: string, ...m: Mock[]) => (replies[path] = m);
 const sent = (path: string) => calls.filter((c) => c.path === path);
@@ -59,7 +60,7 @@ beforeAll(async () => {
     req.on("data", (d) => (raw += d));
     req.on("end", () => {
       const path = req.url!.slice(1);
-      calls.push({ path, body: JSON.parse(raw) });
+      calls.push({ method: req.method!, path, body: JSON.parse(raw) });
       const queue = replies[path] ?? [{ status: 200, body: {} }];
       const m = queue.length > 1 ? queue.shift()! : queue[0]!;
       setTimeout(() => {
@@ -258,6 +259,23 @@ describe("kirim lewat server tiruan", () => {
   });
 });
 
+describe("kontrak permintaan sesuai collection.json", () => {
+  it("URL, metode dan nama field body tiap endpoint yang dipakai", async () => {
+    const t = api();
+    await t.send({ idempotencyKey: "k", to: phoneAt(0), text: "halo", template: { key: "x", version: 1 } });
+    await t.status("M-1");
+    await t.report("today");
+    await t.health();
+    expect(calls.map((c) => [c.method, c.path, Object.keys(c.body).sort().join(",")])).toEqual([
+      ["POST", "check_number", "key,phone_no"],
+      ["POST", "async_send_message", "key,message,phone_no"],
+      ["POST", "status_msg_id", "key,msg_id"],
+      ["POST", "report_json", "key,time_choose"],
+      ["POST", "qr_status", "key"],
+    ]);
+  });
+});
+
 describe("putaran worker dengan adaptor nyata", () => {
   it("paling banyak 5 kiriman per putaran dan pesan unknown tidak dihitung sebagai kerja (worker bisa tidur)", async () => {
     // Dua unknown lalu berhasil, dua kali: tidak pernah tiga beruntun, jadi pemutus tidak ikut campur.
@@ -440,6 +458,95 @@ describe("webhook masuk", () => {
     expect(JSON.stringify((await pool.query("select * from woowa_inbound")).rows)).not.toMatch(/kunci-rahasia|true_x|Budi|halo/);
     await post(pesan(phoneAt(4).slice(1), "STOP"));
     expect(await count("select 1 from message_blocks where store_id = $1 and dest_key = $2", [storeA, phoneDestKey(phoneAt(4))])).toBe(1);
+  });
+
+  describe("callback ack", () => {
+    const APIKEY = "kunci-rahasia-palsu-0001";
+    const ack = (id: string, level: unknown, extra: Record<string, unknown> = {}) => ({ type: "message_ack", results: { ack: { id, ack: level, serialized: `true_x@c.us_${id}`, ...extra }, apiKey: APIKEY } });
+    const events = async () => (await pool.query("select kind, matched from message_events where event_key like 'ack:%' order by recorded_at, kind")).rows;
+    const marks = async () => (await pool.query("select shape->>'_cocok' as c from woowa_inbound where outcome = 'ack' order by received_at")).rows.map((r) => r.c);
+    const sendOne = async (i: number, msgId: string) => {
+      on("async_send_message", { status: 200, body: { msg_id: msgId } });
+      const id = await message(i);
+      await dispatchMessage(deps(), id);
+      return id;
+    };
+
+    it("menaikkan status saja: diterima, sampai, dibaca; angka tak dikenal dan ack telat tidak mengubah", async () => {
+      const id = await sendOne(0, "WW-ACK-1");
+      const status = async () => (await state(id)).status;
+      for (const [level, want] of [[0, "accepted"], [-1, "accepted"], [9, "accepted"], [2, "accepted"], [3, "delivered"], [4, "read"], [1, "read"]] as const) {
+        expect((await post(ack("WW-ACK-1", level))).status).toBe(200);
+        expect(await status(), `ack ${level}`).toBe(want);
+      }
+      expect((await state(id)).block_code).toBeNull();
+      expect(await marks()).toEqual(Array(7).fill("pesan:id"));
+    });
+
+    it("idempoten: body sama = duplikat; arti sama dengan body lain hanya satu event", async () => {
+      const id = await sendOne(1, "WW-ACK-2");
+      expect((await post(ack("WW-ACK-2", 3))).body.status).toBe("diterima");
+      expect((await post(ack("WW-ACK-2", 3))).body.status).toBe("duplikat");
+      expect((await post(ack("WW-ACK-2", 3, { ulang: 1 }))).body.status).toBe("diterima");
+      expect(await events()).toEqual([{ kind: "delivered", matched: true }]);
+      expect((await state(id)).status).toBe("delivered");
+    });
+
+    it("cocok lewat serialized; pesan unknown ber-msg_id terbukti keluar", async () => {
+      on("async_send_message", { status: 200, body: { status: "error", msg_id: "true_x@c.us_S1" } });
+      const id = await message(2);
+      expect(await dispatchMessage(deps(), id)).toMatchObject({ result: "unknown" });
+      await post(ack("S1", 3));
+      expect((await state(id)).status).toBe("delivered");
+      expect(await marks()).toEqual(["pesan:serialized"]);
+    });
+
+    it("ack tanpa pesan cocok tetap 'ack' dan ID-nya tidak disimpan", async () => {
+      const id = await sendOne(3, "WW-ACK-3");
+      await post(ack("PESAN-MANUAL", 4));
+      expect((await state(id)).status).toBe("accepted");
+      expect(await events()).toEqual([]);
+      expect(await marks()).toEqual(["tidak"]);
+      expect(JSON.stringify((await pool.query("select * from woowa_inbound")).rows)).not.toContain("PESAN-MANUAL");
+    });
+
+    it("dibatasi toko pemilik nomor", async () => {
+      const id = await sendOne(9, "WW-ACK-4");
+      const code = process.env.WOOWA_WEBHOOK_STORE;
+      try {
+        process.env.WOOWA_WEBHOOK_STORE = (await pool.query<{ code: string }>("select code from stores where id = $1", [storeB])).rows[0]!.code;
+        await post(ack("WW-ACK-4", 4));
+        delete process.env.WOOWA_WEBHOOK_STORE;
+        await post(ack("WW-ACK-4", 3));
+      } finally {
+        process.env.WOOWA_WEBHOOK_STORE = code;
+      }
+      expect((await state(id)).status).toBe("accepted");
+      expect(await events()).toEqual([]);
+    });
+
+    it("apiKey tidak masuk basis data maupun log", async () => {
+      const id = await sendOne(0, "WW-ACK-5");
+      await post(ack("WW-ACK-5", 3));
+      expect((await state(id)).status).toBe("delivered");
+      for (const table of ["woowa_inbound", "message_events", "messages", "audit_log"]) expect(JSON.stringify((await pool.query(`select * from ${table}`)).rows), table).not.toContain(APIKEY);
+      expect(logs.join("\n")).not.toContain(APIKEY);
+    });
+
+    it("uji internal per alur: ack ditandai cocok dan audit menyimpan bentuk respons tanpa nilai", async () => {
+      const number = "+6281299990001";
+      const policy = await store().getPolicy();
+      await store().setPolicy({ ...policy, internalNumbers: [number] }, (await pool.query<{ id: string }>("select id from users limit 1")).rows[0]!.id, T0);
+      on("async_send_message", { status: 200, body: { data: { msg_id: "WW-UJI" }, info: "isi-rahasia-respons" } });
+      const actor = (await pool.query<{ id: string }>("select id from users limit 1")).rows[0]!.id;
+      const env = { mode: "live", woowaSendEnabled: true, connectorsEnabled: true } as const;
+      expect(await testSend({ pool, storeUuid: storeA, env, transport: api(), now: T0 }, actor, { flow_key: "postpurchase", number })).toMatchObject({ ok: true });
+      await post(ack("WW-UJI", 3));
+      expect(await marks()).toEqual(["uji:id"]);
+      const after = (await pool.query("select after_redacted as a from audit_log where action = 'woowa.flow_test' order by at desc limit 1")).rows[0].a;
+      expect(after.bentuk_respons).toEqual({ data: { msg_id: "«teks:6»" }, info: "«teks:19»" });
+      await store().setPolicy(policy, actor, T0);
+    });
   });
 
   it("bentuk tak dikenal disimpan 200; bukan JSON 400; token salah 404 tanpa jejak", async () => {

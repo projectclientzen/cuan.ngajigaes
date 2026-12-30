@@ -10,7 +10,7 @@ import { selectTransport } from "@/server/woowa";
 import { rateLimited, tokenMatches } from "@/server/woowa/inbound";
 import { LockedWoowaTransport } from "@/server/woowa/locked";
 import { NotifapiTransport } from "@/server/woowa/notifapi";
-import { isDisconnected, isNotRegistered, maskShape, parseInbound, parseReport, parseSendResponse, parseStatusResponse } from "@/server/woowa/parse";
+import { isDisconnected, isNotRegistered, maskShape, parseAck, parseInbound, parseReport, parseSendResponse, parseStatusResponse } from "@/server/woowa/parse";
 import { ringkas } from "../../scripts/woowa-bentuk";
 import { RecordingTransport } from "@/server/woowa/recording";
 import { periksa } from "../../scripts/woowa-cek-kontrak";
@@ -160,6 +160,14 @@ describe("bentuk payload nyata (fase 4a)", () => {
     for (const rahasia of [kunci, "true_x", "6281200000001", "ABCDEF"]) expect(out).not.toContain(rahasia);
     expect(out).toContain('"apiKey":"«teks:24»"');
     expect(out).toContain("ack");
+  });
+  it("parseAck: hanya id, serialized dan angka; arti terendah, angka tak dikenal tidak pernah berarti gagal", () => {
+    expect(parseAck(ack)).toEqual({ id: "true_x", serialized: "true_6281200000001@c.us_ABCDEF", kind: "delivered" });
+    const kind = (n: unknown) => parseAck({ results: { ack: { id: "A", ack: n } } }).kind;
+    expect([1, "2", 3, "4", 5].map(kind)).toEqual(["accepted", "accepted", "delivered", "read", "read"]);
+    for (const n of [0, -1, 6, 9, "x", null, undefined, true]) expect(kind(n), String(n)).toBeNull();
+    expect(parseAck({ results: { apiKey: kunci } })).toEqual({ id: null, serialized: null, kind: null });
+    expect(maskShape(ack)).toMatchObject({ results: { ack: { ack: 3, id: "«teks:6»" }, apiKey: "«teks:24»" } });
   });
   it("bentuk tersamar: nilai pilihan tampil, nomor ditandai, nomor sendiri dibedakan, teks bebas tidak", () => {
     expect(maskShape(masuk)).toMatchObject({ direction: "in", message_type: "text", group_flag: "0", contact_name: "«nomor:19»", my_number: "«nomor:13»", scan_number: "«nomor-sendiri»", sender_name: "«teks:10»", message: "«teks:4»" });
