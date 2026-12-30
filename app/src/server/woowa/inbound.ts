@@ -9,7 +9,8 @@ import { weakSecretReason } from "@/server/env";
 import { recordReply } from "@/server/crm/product-map";
 import { maybeOne, rows, withTx } from "@/server/db/tx";
 import { decryptValue } from "./identity";
-import { maskShape, parseInbound } from "./parse";
+import { syncBroadcast } from "./controller";
+import { maskShape, parseAck, parseInbound } from "./parse";
 import { PgWoowaStore } from "./pg";
 
 export const MAX_INBOUND_BYTES = 64 * 1024;
@@ -66,6 +67,32 @@ async function contactsByPhone(pool: Pool, storeId: string, e164: string): Promi
   return [...new Set(ids.filter((i) => normalizePhoneId(decryptValue(i.value_enc)) === e164).map((i) => i.contact_id))];
 }
 
+/**
+ * Hubungkan callback status ke pesan keluar milik toko pemilik nomor (WOOWA_WEBHOOK_STORE). Webhook tidak bertanda tangan:
+ * yang bisa dilakukan hanya menaikkan status pesan yang ID-nya persis sama. ID yang tidak dikenal tidak disimpan.
+ * Kembalian masuk ke bentuk tersimpan agar uji 4a bisa membuktikan field mana yang cocok dengan msg_id respons kirim.
+ */
+async function applyAck(pool: Pool, payload: unknown, storeCode: string | undefined): Promise<string> {
+  const a = parseAck(payload);
+  // shortcut: ack yang mendahului penyimpanan msg_id (balapan) tidak diulang; ack berikutnya atau status_msg_id menyusul.
+  const refs = [a.id, a.serialized].filter((r): r is string => r !== null && !r.startsWith("rec-"));
+  const store = storeCode && (await maybeOne<{ id: string }>(pool, "select id from stores where status = 'active' and code = $1", [storeCode]));
+  if (!store || !refs.length) return "tidak";
+  const field = (ref: string) => (ref === a.id ? "id" : "serialized");
+  const m = await maybeOne<{ provider_ref: string; broadcast_id: string | null }>(pool, "select provider_ref, broadcast_id from messages where store_id = $1 and provider_ref = any($2::text[]) limit 1", [store.id, refs]);
+  if (!m) {
+    const t = await maybeOne<{ provider_ref: string }>(pool, "select provider_ref from woowa_flow_tests where store_id = $1 and provider_ref = any($2::text[]) limit 1", [store.id, refs]);
+    return t ? `uji:${field(t.provider_ref)}` : "tidak";
+  }
+  if (a.kind) {
+    const now = await crmNow(store.id, pool);
+    const s = new PgWoowaStore(pool, store.id, () => now);
+    await s.recordProviderEvent({ eventKey: `ack:${m.provider_ref}:${a.kind}`, kind: a.kind, providerRef: m.provider_ref, occurredAt: now }, now);
+    await syncBroadcast(s, m.broadcast_id);
+  }
+  return `pesan:${field(m.provider_ref)}`;
+}
+
 export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Record<string, string | undefined> = process.env): Promise<InboundResult> {
   let payload: unknown;
   try {
@@ -84,6 +111,7 @@ export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Reco
 
   // Pemrosesan di bawah idempoten (kunci unik per toko), jadi event baru dicatat SETELAH berhasil: gagal = penyedia boleh mengulang.
   let outcome: InboundOutcome = m.ack ? "ack" : m.ignore ? "ignored" : m.phone ? "unknown_number" : "unrecognized";
+  const matched = m.ack ? await applyAck(pool, payload, env.WOOWA_WEBHOOK_STORE?.trim()) : null;
   if (!m.ignore && m.phone) {
     // Satu token = satu toko (R-24): balasan hanya dicatat di toko itu. STOP tetap berlaku di semua toko.
     const bound = env.WOOWA_WEBHOOK_STORE?.trim();
@@ -106,6 +134,6 @@ export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Reco
       }
     }
   }
-  await pool.query("insert into woowa_inbound (event_key, outcome, shape) values ($1, $2, $3::jsonb) on conflict do nothing", [key, outcome, JSON.stringify(maskShape(payload))]);
+  await pool.query("insert into woowa_inbound (event_key, outcome, shape) values ($1, $2, $3::jsonb) on conflict do nothing", [key, outcome, JSON.stringify(matched ? { ...(maskShape(payload) as object), _cocok: matched } : maskShape(payload))]);
   return { status: 200, body: { status: "diterima" } };
 }

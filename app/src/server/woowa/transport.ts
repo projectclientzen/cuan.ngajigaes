@@ -32,6 +32,8 @@ export interface WoowaTransport {
   readonly real?: boolean;
   /** true bila penyedia dapat dicari berdasarkan kunci idempotensi dan not_found berarti pasti belum diterima. */
   readonly authoritativeLookup: boolean;
+  /** Bentuk respons kirim terakhir tanpa nilai (maskShape). Kontraknya tidak didokumentasikan; dibaca uji 4a. */
+  lastShape?: unknown;
   /** Sesi pengirim siap. false = tahan semua pesan (TRANSPORT_DOWN) tanpa permintaan keluar. */
   ready(): boolean;
   send(req: SendRequest): Promise<SendResult>;

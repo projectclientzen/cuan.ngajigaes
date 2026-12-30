@@ -144,11 +144,26 @@ export function parseInbound(raw: unknown): Inbound {
   };
 }
 
+// WooWa tidak mendokumentasikan arti angka `ack` (collection.json tidak menyebutnya): BELUM TERBUKTI, dibuktikan di uji 4a.
+// Dua konvensi otomasi WhatsApp yang lazim bergeser satu angka (2 = sampai di yang satu, baru diterima server di yang lain),
+// jadi tiap angka diambil arti TERENDAH-nya. 0, negatif dan angka lain diabaikan: tidak pernah ada `failed` dari ack.
+const ACK_KIND: Record<string, EvidenceKind> = { "1": "accepted", "2": "accepted", "3": "delivered", "4": "read", "5": "read" };
+
+/** ID pesan dan arti callback `results.ack`. Hanya `ack.id`, `ack.serialized` dan `ack.ack` yang dibaca, bukan `apiKey`. */
+export function parseAck(raw: unknown): { id: string | null; serialized: string | null; kind: EvidenceKind | null } {
+  const ack = asObj.safeParse(asObj.safeParse(asObj.safeParse(raw).data?.results).data?.ack).data;
+  const ref = (v: unknown): string | null => {
+    const r = idValue.safeParse(v);
+    return r.success ? String(r.data) : null;
+  };
+  return { id: ref(ack?.id), serialized: ref(ack?.serialized), kind: ACK_KIND[String(ack?.ack)] ?? null };
+}
+
 // Kunci pun bisa memuat nomor, nama atau teks: hanya yang berbentuk nama field yang dipertahankan.
 const maskKey = (k: string): string => (k.replace(/\D/g, "").length >= 6 ? "«kunci-angka»" : /^[A-Za-z_][\w.-]{0,59}$/.test(k) ? k : "«kunci-lain»");
 
 // Nilai pilihan pendek yang boleh tampil apa adanya (tanpa angka panjang atau spasi, jadi bukan nomor atau kalimat).
-const ENUM_KEYS = new Set(["type", "direction", "message_type", "group_flag"]);
+const ENUM_KEYS = new Set(["type", "direction", "message_type", "group_flag", "ack"]);
 const isEnum = (v: unknown): boolean => (typeof v === "string" || typeof v === "number") && /^([A-Za-z_-]{1,20}|\d)$/.test(String(v));
 
 /**

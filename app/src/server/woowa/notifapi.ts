@@ -4,7 +4,7 @@
 import { maskPhone } from "@/domain/woowa/phone";
 import type { EvidenceKind } from "@/domain/woowa/types";
 import type { AppMode } from "@/server/env";
-import { isDisconnected, isNotRegistered, parseMsgId, parseReport, parseSendResponse, parseStatusResponse } from "./parse";
+import { isDisconnected, isNotRegistered, maskShape, parseMsgId, parseReport, parseSendResponse, parseStatusResponse } from "./parse";
 import { WoowaLockedError, type LookupResult, type SendRequest, type SendResult, type WoowaTransport } from "./transport";
 
 export const NOTIFAPI_BASE_URL = "https://notifapi.com";
@@ -47,6 +47,7 @@ export class NotifapiTransport implements WoowaTransport {
   readonly real = true;
   /** WooWa tidak mengenal kunci kita: hasil yang hilang tidak bisa dicari, jadi tidak pernah dikirim ulang otomatis. */
   readonly authoritativeLookup = false;
+  lastShape?: unknown;
   readonly #key: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
@@ -151,6 +152,7 @@ export class NotifapiTransport implements WoowaTransport {
     }
     if (r.kind === "not_sent") return { kind: "rejected", retryable: true, code: "NETWORK" };
     let ref: string | null = null;
+    this.lastShape = r.kind === "ok" ? maskShape(r.body) : undefined;
     if (r.kind === "ok") {
       const ok = parseSendResponse(r.body);
       if (ok) {
