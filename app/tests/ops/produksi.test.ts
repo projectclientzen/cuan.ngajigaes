@@ -46,6 +46,7 @@ case "$a" in
   *"exec -T worker sh -c"*/var/backups/ngajigaes*) s="\${@: -1}"; p=/var/backups/ngajigaes; r="${dir}/vol"; s="\${s//$p/$r}"; sh -c "$s";;
   *'WOOWA_SEND_ENABLED:-'*) (cd "${dir}"; f=deploy/env.production; [ ! -e kontainer.env ] || f=kontainer.env; env -i $(grep -E '^WOOWA_' "$f") sh -c "\${@: -1}");;
   *"select code from stores"*) echo ngajigaes;;
+  *"worker-woowa printenv HTTPS_PROXY"*) [ -e "${dir}/orphan" ] || echo http://proksi-keluar:3129;;
   *"printenv HTTPS_PROXY"*) [ -e "${dir}/orphan" ] || echo http://proksi-keluar:3128;;
   *"--entrypoint /srv/deploy-scripts/backup-offsite.sh"*) [ -e "${dir}/backup-gagal" ] && exit 1; echo "x backup-offsite: selesai 1 dtk";;
   *db:migrate*) echo "[x] 0001_a.sql"; grep -q ${BARU} "${dir}/head" && echo "[x] 0002_b.sql"; true;;
@@ -217,12 +218,12 @@ describe("cek-produksi.sh", () => {
     expect(jalankan("cek-produksi.sh").stdout).toContain("egress: batas-egress tidak terpasang");
     writeFileSync(join(dir, "batas"), "");
     const ok = jalankan("cek-produksi.sh");
-    expect(ok.stdout).toContain("egress: batas-egress terpasang, worker lewat proksi LULUS");
+    expect(ok.stdout).toContain("egress: batas-egress terpasang, worker lewat proksi LULUS, worker-woowa lewat proksi LULUS");
     expect(baris(ok.stdout).length).toBeLessThanOrEqual(25);
     writeFileSync(join(dir, "orphan"), "");
     const r = jalankan("cek-produksi.sh");
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("worker lewat proksi GAGAL");
+    expect(r.stdout).toContain("worker lewat proksi GAGAL, worker-woowa lewat proksi GAGAL");
   });
 
   it("worker superuser: butir 17 GAGAL, keluar 1", () => {

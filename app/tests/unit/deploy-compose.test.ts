@@ -100,7 +100,10 @@ describe("deploy/docker-compose.production", () => {
     expect(Object.keys(batas.services).filter((n) => jaringan(n).includes("egress"))).toEqual(["proksi-keluar"]);
     expect(batas.networks.edge.driver_opts["com.docker.network.bridge.enable_ip_masquerade"]).toBe("false");
     for (const n of ["app", "worker", "backup"]) expect(batas.services[n]!.environment, n).toMatchObject({ NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://proksi-keluar:3128" });
+    // R-78: worker-woowa keluar lewat port sendiri yang hanya mengizinkan notifapi.com; daftar layanan lain tidak bertambah.
+    expect(batas.services["worker-woowa"]!.environment).toMatchObject({ NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://proksi-keluar:3129" });
     const proksi = batas.services["proksi-keluar"]!;
+    expect(proksi.environment!.EGRESS_HOSTS_WOOWA).toBe("notifapi.com");
     expect(proksi.environment!.EGRESS_HOSTS).toBe("api.scalev.com graph.facebook.com ${RCLONE_CONFIG_OFFSITE_ENDPOINT:-} ${EGRESS_HOSTS_TAMBAHAN:-}");
     expect(proksi.env_file).toBeUndefined();
     expect(proksi.ports).toBeUndefined();

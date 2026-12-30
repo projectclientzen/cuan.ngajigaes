@@ -345,7 +345,16 @@ $EG exec -T worker node -e "const{META_GRAPH_VERSION:v,META_AD_ACCOUNT_IDS:a,MET
 
 `rilis-produksi.sh` dan `cek-produksi.sh` mengenali pemasangan dari kontainer `proksi-keluar` (ada, hidup atau mati): selama ada, keduanya memakai berkas ini, termasuk saat mundur. Pasang hanya bila checkout produksi sudah memuat skrip versi itu (`grep -c batas-egress deploy/scripts/rilis-produksi.sh` lebih dari 0).
 
-`docker-compose.batas-egress.yml` **menggantikan** `docker-compose.egress.yml`. `worker` dan `backup` hanya di jaringan internal; `app` kehilangan NAT keluar. Ketiganya hanya bisa keluar lewat `proksi-keluar`, yang meneruskan HTTPS ke `api.scalev.com`, `graph.facebook.com` dan host `RCLONE_CONFIG_OFFSITE_ENDPOINT` di `env.ops.production`. Host lain (mis. `notifapi.com` di Fase 4): tulis `EGRESS_HOSTS_TAMBAHAN=...` di `env.ops.production`, lalu `up -d` lagi.
+`docker-compose.batas-egress.yml` **menggantikan** `docker-compose.egress.yml`. `worker`, `worker-woowa` dan `backup` hanya di jaringan internal; `app` kehilangan NAT keluar. Keempatnya hanya bisa keluar lewat `proksi-keluar`:
+
+| Layanan | Port proksi | Host yang diteruskan |
+|---|---|---|
+| `app`, `worker`, `backup` | 3128 | `api.scalev.com`, `graph.facebook.com`, host `RCLONE_CONFIG_OFFSITE_ENDPOINT`, `EGRESS_HOSTS_TAMBAHAN` |
+| `worker-woowa` | 3129 | `notifapi.com` saja |
+
+Pemisahan per port ini mengatur konfigurasi, bukan isolasi antar kontainer: kontainer di jaringan internal secara teknis bisa memanggil port lain.
+
+Fase 4 (kirim WooWa): pengiriman otomatis jalan dari `worker-woowa` tanpa tambahan apa pun. Tombol **Uji internal** dijalankan `app`, jadi butuh `EGRESS_HOSTS_TAMBAHAN=notifapi.com` di `env.ops.production`, lalu `up -d`. Tanpa baris itu uji gagal dan alur tidak bisa dinyalakan.
 
 Butuh `docker compose version` 2.24 ke atas dan `docker run --rm ngajigaes-worker:produksi node -v` 22.21 ke atas. Kurang dari itu: jangan pasang.
 
@@ -354,7 +363,7 @@ EG="docker compose --env-file env.production --env-file env.ops.production -f do
 $EG down && $EG up -d      # down sekali karena jaringan edge dibuat ulang. JANGAN pakai -v (menghapus data). Aplikasi mati kira-kira 1 menit.
 ```
 
-Sesudah terpasang, `$EG` di atas yang dipakai untuk **setiap** `up` manual; `rilis-produksi.sh` memilihnya sendiri. `up` tanpa berkas ini membuka kembali jalan keluar (`cek-produksi.sh` menandainya `worker lewat proksi GAGAL`).
+Sesudah terpasang, `$EG` di atas yang dipakai untuk **setiap** `up` manual; `rilis-produksi.sh` memilihnya sendiri. `up` tanpa berkas ini membuka kembali jalan keluar (`cek-produksi.sh` menandainya `lewat proksi GAGAL`).
 
 Periksa (butir 11 bagian 9 tidak berlaku lagi; pakai ini):
 
@@ -362,6 +371,7 @@ Periksa (butir 11 bagian 9 tidak berlaku lagi; pakai ini):
 P='fetch(process.argv[1],{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),()=>console.log("GAGAL"))'
 for s in app worker backup; do echo "$s: $($EG exec -T $s node -e "$P" https://api.scalev.com/v3) $($EG exec -T $s node -e "$P" https://example.com) $($EG exec -T -e NODE_USE_ENV_PROXY=0 $s node -e "$P" https://1.1.1.1)"; done
 # Lulus: tiap baris "<kode HTTP> GAGAL GAGAL".
+echo "worker-woowa: $($EG exec -T worker-woowa node -e "$P" https://api.scalev.com/v3) $($EG exec -T -e NODE_USE_ENV_PROXY=0 worker-woowa node -e "$P" https://1.1.1.1)"   # Lulus: "GAGAL GAGAL". Jangan uji notifapi.com sebelum Fase 4.
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROD_HOST/masuk   # 200: nginx host masih menjangkau app
 $EG logs --tail 20 proksi-keluar                                    # "tolak <host>:443" = ada yang mencoba keluar ke host lain
 ```
@@ -434,7 +444,7 @@ $UP exec -T worker-woowa sh -c 'echo "$WOOWA_SEND_ENABLED,${WOOWA_API_KEY:+ADA}"
 $UP logs worker-woowa | grep 'transport' | tail -1          # "transport recording"
 $PSQL -Atc "select count(*) from woowa_live_switch where enabled"                              # 0
 $PSQL -Atc "select count(*) from messages where mode <> 'simulation' and status not in ('queued','blocked','cancelled','failed')"   # 0
-grep -c notifapi env.ops.production                         # 0: notifapi.com tidak masuk daftar jalan keluar
+grep -c notifapi env.ops.production                         # 0: app dan worker tidak boleh ke notifapi.com. Di batas-egress (8c) worker-woowa punya jalur sendiri, tetapi tanpa kunci dan flag ia hanya perekam
 ```
 
 Satu baris beda dari komentarnya: matikan (bagian 4) dan lapor.
