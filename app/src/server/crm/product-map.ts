@@ -421,6 +421,12 @@ export async function archiveMap(ctx: AuthContext, rawId: string, reason: string
           and rung_id in (select r.id from theme_rungs r join theme_versions v on v.id = r.version_id where v.theme_id = $2)`,
       [storeUuid, theme.id],
     );
+    // R-80: tawaran tema ini yang sudah antre sebagai pesan juga tidak boleh keluar.
+    await tx.query(
+      `update messages set status = 'blocked', block_code = 'OFFER_CLOSED', hold_code = null, updated_at = $3 where store_id = $1 and source = 'peta' and status = 'queued'
+          and source_ref in (select o.id::text from offer_queue o join theme_rungs g on g.id = o.rung_id join theme_versions v on v.id = g.version_id where v.theme_id = $2)`,
+      [storeUuid, theme.id, await crmNow(storeUuid, tx)],
+    );
     await audit(tx, { action: "product_map.archive", entity: "product_theme", entityId: theme.id, storeUuid, actorId: ctx.user.id, reason });
     await appendOutbox(tx, storeUuid, "product_map", theme.id);
     return { status: "archived" as const };

@@ -380,6 +380,12 @@ export async function cancelPipelineTokens(tx: Queryable, storeUuid: string, pip
     const snap = await loadSnapshot(tx, t.store_id, t.deal_id, t.contact_id);
     await persist(tx, t, wf, cancelToken(toState(t), "PIPELINE_CANCELLED", now), snap, now);
   }
+  // R-80: pesan yang sudah antre (termasuk dari peserta yang tokennya sudah selesai) tidak boleh keluar sesudah dibatalkan.
+  await tx.query(
+    `update messages set status = 'blocked', block_code = 'PIPELINE_CANCELLED', hold_code = null, updated_at = $3 where store_id = $1 and source = 'flow' and status = 'queued'
+        and source_ref in (select ft.id::text from flow_tokens ft join runs r on r.id = ft.run_id where r.pipeline_id = $2)`,
+    [storeUuid, pipelineId, now],
+  );
   return list.length;
 }
 

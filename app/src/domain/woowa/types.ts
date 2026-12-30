@@ -90,6 +90,7 @@ export const CODE_LABEL: Record<string, string> = {
   FREQUENCY_LIMIT: "Melewati batas frekuensi per nomor",
   OFFER_CLOSED: "Tawaran sudah ditutup",
   AFTER_SALES_CLOSED: "Kartu after-sales sudah ditutup",
+  PIPELINE_CANCELLED: "Alur dibatalkan",
   NOT_ALLOWED_TEST: "Nomor bukan daftar uji internal",
   BROADCAST_CANCELLED: "Broadcast dibatalkan",
   EMERGENCY_CANCELLED: "Henti darurat",
