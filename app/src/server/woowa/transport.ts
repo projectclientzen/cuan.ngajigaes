@@ -9,6 +9,8 @@ export interface SendRequest {
   to: string;
   text: string;
   template: { key: string; version: number };
+  /** Dipanggil adaptor nyata tepat sebelum permintaan kirim, sesudah jeda. false = jangan kirim (STOP, henti darurat, jeda). */
+  stillAllowed?: () => Promise<boolean>;
 }
 
 /**

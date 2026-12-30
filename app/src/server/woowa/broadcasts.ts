@@ -8,6 +8,7 @@ import { BROADCAST_MODES, EXCLUSION_LABEL, isMarketing, type BroadcastStatus } f
 import { CrmError } from "@/server/crm/common";
 import { checkMessageStatus, dispatchDue, reconcileUnknown, syncBroadcast, type DispatchDeps } from "./controller";
 import { phoneDestKey } from "./identity";
+import { linkAllowed } from "./locked";
 import type { Broadcast, NewMessage, SegmentSpec } from "./model";
 
 export interface Actor {
@@ -158,6 +159,9 @@ export async function approve(svc: Svc, actor: Actor, id: string, input: { revis
     throw new CrmError(409, "SEND_DISABLED", "Mode Produksi tidak dapat disetujui: pengiriman produksi dimatikan di lingkungan ini (WOOWA_SEND_ENABLED dan CONNECTORS_ENABLED).");
   }
   validateContent({ mode: b.mode, template_key: b.templateKey, template_version: b.templateVersion, link_url: b.linkUrl, internal_numbers: b.internalNumbers, segment: b.segment });
+  if (b.mode !== "simulation" && svc.transport.real && b.linkUrl && !linkAllowed(b.linkUrl)) {
+    throw new CrmError(422, "LINK_DOMAIN", "Domain tautan belum diizinkan untuk kirim nyata (WOOWA_LINK_HOSTS di server).");
+  }
   const now = svc.store.now();
   if (b.linkExpiresAt && b.linkExpiresAt.getTime() <= now.getTime()) throw new CrmError(422, "LINK_EXPIRED", "Tautan penawaran sudah kedaluwarsa.");
   // Bekukan calon penerima pada saat persetujuan.

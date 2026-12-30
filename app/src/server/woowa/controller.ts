@@ -60,9 +60,17 @@ export async function dispatchMessage(deps: DispatchDeps, id: string): Promise<D
   }
 
   // (B) Permintaan keluar. Lewat batas ini hasilnya bisa ambigu.
+  const claimedAt = Date.now();
+  const stillAllowed = async (): Promise<boolean> => {
+    const m = await store.getMessage(id);
+    if (!m) return false;
+    // Jam penyimpanan dibekukan per putaran, jadi waktu yang sudah lewat ditambahkan agar jam kirim tetap tepat.
+    const facts = await store.withDestination(m.destKey, (d) => d.loadSendFacts(m, new Date(now.getTime() + (Date.now() - claimedAt))));
+    return decideSend(metaOf(m), { ...facts, transportReady: true, realTransport: transport.real === true, sendEnabled: deps.sendEnabled }, limits).action === "send";
+  };
   let res: SendResult | { kind: "locked"; halt?: string };
   try {
-    res = await transport.send({ idempotencyKey: a.claim.idempotencyKey, to: a.claim.to, text: a.claim.text, template: a.claim.template });
+    res = await transport.send({ idempotencyKey: a.claim.idempotencyKey, to: a.claim.to, text: a.claim.text, template: a.claim.template, stillAllowed });
   } catch (e) {
     res = e instanceof WoowaLockedError ? { kind: "locked", halt: e.halt } : { kind: "timeout" };
   }
