@@ -1,4 +1,4 @@
-// Audit jalur kirim WooWa (KEAMANAN.md 3r, R-67 dst) terhadap PostgreSQL. Tidak ada jaringan keluar: satu-satunya tujuan
+// Audit jalur kirim WooWa (KEAMANAN.md 3m, R-67 dst) terhadap PostgreSQL. Tidak ada jaringan keluar: satu-satunya tujuan
 // adalah server tiruan di 127.0.0.1.
 import { createHmac } from "node:crypto";
 import type { Pool } from "pg";
