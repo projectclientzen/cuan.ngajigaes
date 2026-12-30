@@ -8,6 +8,20 @@ export function woowaSendUnlocked(env: Pick<Env, "mode" | "woowaSendEnabled" | "
   return env.mode === "live" && env.woowaSendEnabled && env.connectorsEnabled;
 }
 
+/** Tautan https tanpa spasi atau userinfo pada host di WOOWA_LINK_HOSTS (atau subdomainnya). Daftar kosong = tidak ada yang boleh. */
+export function linkAllowed(url: string, source: Record<string, string | undefined> = process.env): boolean {
+  // Spasi dan `\` bisa menyisipkan tautan kedua di teks pesan atau dibaca berbeda oleh WhatsApp.
+  if (/[\s\\@]/.test(url)) return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  const hosts = (source.WOOWA_LINK_HOSTS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+  return u.protocol === "https:" && hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
+}
+
 export class LockedWoowaTransport implements WoowaTransport {
   readonly name = "woowa-locked";
   readonly authoritativeLookup = false;

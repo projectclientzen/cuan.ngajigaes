@@ -70,10 +70,14 @@ export interface Rendered {
   missingLink: boolean;
 }
 
-/** Nama depan, atau sapaan umum bila kosong (PRD 11). */
+/**
+ * Nama depan, atau sapaan umum bila kosong (PRD 11). Nama diketik pembeli di checkout dan nomornya tidak diverifikasi (R-65),
+ * jadi hanya kata yang berbentuk nama yang dipakai: tautan, domain, angka dan tanda format WhatsApp tidak pernah ikut
+ * terkirim dari nomor bisnis (R-71).
+ */
 export function firstName(name: string | null | undefined): string {
-  const t = (name ?? "").replace(/\*/g, "").trim().split(/\s+/)[0];
-  return t ? t : "Kak";
+  const t = (name ?? "").replace(/\*/g, "").trim().split(/\s+/)[0]!.replace(/,+$/, "");
+  return /^\p{L}[\p{L}\p{M}'’-]{0,29}\.?$/u.test(t) ? t : "Kak";
 }
 
 export function renderMessage(t: WoowaTemplate, b: Bindings): Rendered {

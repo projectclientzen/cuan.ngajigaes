@@ -30,8 +30,10 @@ export class RecordingTransport implements WoowaTransport {
   lookupFails = false;
   private script: (req: SendRequest, n: number) => Script;
   private seq = 0;
+  private keepLog: boolean;
 
-  constructor(opts: { script?: Script | ((req: SendRequest, n: number) => Script); authoritativeLookup?: boolean } = {}) {
+  constructor(opts: { script?: Script | ((req: SendRequest, n: number) => Script); authoritativeLookup?: boolean; keepLog?: boolean } = {}) {
+    this.keepLog = opts.keepLog ?? true;
     const s = opts.script ?? "accept";
     this.script = typeof s === "function" ? s : () => s;
     this.authoritativeLookup = opts.authoritativeLookup ?? true;
@@ -48,10 +50,12 @@ export class RecordingTransport implements WoowaTransport {
   async send(req: SendRequest): Promise<SendResult> {
     const n = this.sends.length + 1;
     const action = this.script(req, n);
-    const record = (result: SendResult["kind"]) => this.sends.push({ at: new Date(), request: req, result });
+    const record = (result: SendResult["kind"]) => {
+      if (this.keepLog) this.sends.push({ at: new Date(), request: req, result });
+    };
     const receive = (): string => {
       const providerRef = `rec-${++this.seq}-${randomUUID().slice(0, 8)}`;
-      this.provider.set(req.idempotencyKey, { providerRef, state: "accepted", request: req });
+      if (this.keepLog) this.provider.set(req.idempotencyKey, { providerRef, state: "accepted", request: req });
       return providerRef;
     };
     switch (action) {

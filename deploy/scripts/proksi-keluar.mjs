@@ -1,4 +1,5 @@
-// Proksi keluar (R-59): meneruskan HTTPS (CONNECT) hanya ke host di EGRESS_HOSTS, port 443. Selain itu 403.
+// Proksi keluar (R-59): meneruskan HTTPS (CONNECT) hanya ke host yang diizinkan, port 443. Selain itu 403.
+// Satu daftar per port: 3128 = EGRESS_HOSTS, 3129 = EGRESS_HOSTS_WOOWA (worker-woowa, R-78).
 // Tanpa dependensi; dijalankan image worker oleh docker-compose.batas-egress.yml. Tidak membuka TLS.
 import http from "node:http";
 import net from "node:net";
@@ -41,6 +42,8 @@ export function buatProksi(hosts, { sambung = (host, port) => net.connect(port, 
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const hosts = daftarHost(process.env.EGRESS_HOSTS);
-  buatProksi(hosts).listen(3128, () => console.log(`proksi-keluar :3128, host diizinkan: ${[...hosts].join(" ") || "(tidak ada)"}`));
+  for (const [port, nama] of [[3128, "EGRESS_HOSTS"], [3129, "EGRESS_HOSTS_WOOWA"]]) {
+    const hosts = daftarHost(process.env[nama]);
+    buatProksi(hosts).listen(port, () => console.log(`proksi-keluar :${port}, host diizinkan: ${[...hosts].join(" ") || "(tidak ada)"}`));
+  }
 }

@@ -81,7 +81,7 @@ stat -c '%a' env.production                       # 600
 Jalan keluar ke `notifapi.com`:
 
 - `F=docker-compose.egress.yml`: tidak perlu apa-apa lagi.
-- `F=docker-compose.batas-egress.yml`: tambahkan `notifapi.com` ke `EGRESS_HOSTS_TAMBAHAN` di `env.ops.production` (pertahankan host lain). Berkas itu **tidak** memberi proksi ke `worker-woowa`, jadi uji tombol (lewat `app`) jalan, tetapi otomasi nanti butuh perbaikan berkas itu dulu.
+- `F=docker-compose.batas-egress.yml`: tambahkan `notifapi.com` ke `EGRESS_HOSTS_TAMBAHAN` di `env.ops.production` (pertahankan host lain). Tombol uji jalan di `app`; `worker-woowa` sudah punya jalur sendiri ke `notifapi.com` (KEAMANAN R-78).
 
 ```sh
 $UP up -d
@@ -169,7 +169,7 @@ Jam kirim bawaan: 09.00 sampai 18.00 WIB. Pesan layanan bisa diubah ke 21.00 di 
 | After-sales e-course | sambutan, progres hari 3 dan 10, testimoni hari 14 | sama | layanan | produk, petugas CS, teks | Ya |
 | After-sales webinar | H-1 pukul 10.00, 1 jam sebelum, rekaman 2 jam setelah mulai, cabang dari tag hadir | `webinar_pengingat`, `webinar_rekaman`, `aftersales_testimoni` ({nama}) | layanan | produk, tanggal dan jam di editor, kode tag hadir, petugas CS | Ya, lihat catatan |
 | Peta Produk (per tema) | order produk asal lunas + `delay_hours` per anak tangga, berlaku `valid_hours` | `tawaran_upsell` / `tawaran_cross_sell` | promosi | produk, jeda, masa berlaku, prioritas, tautan | **Tidak** |
-| Broadcast | dijadwalkan manual | `promo_produk` ({nama}, {produk}, {tautan}) atau template tawaran | promosi 09-18 | segmen, produk, tautan https, batas waktu | Ya (tautan diisi di draf) |
+| Broadcast | dijadwalkan manual | `promo_produk` ({nama}, {produk}, {tautan}) atau template tawaran | promosi 09-18 | segmen, produk, tautan https, batas waktu | Ya (tautan diisi di draf; domainnya harus ada di `WOOWA_LINK_HOSTS` pada env server) |
 
 Catatan yang perlu diputuskan sebelum menyalakan:
 

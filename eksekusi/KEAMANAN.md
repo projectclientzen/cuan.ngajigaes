@@ -236,6 +236,46 @@ Untuk Hermes: jalankan `deploy/README-produksi.md` bagian 9 (mencakup R-56, R-57
 
 Sudah diperiksa dan tidak diubah: tanda tangan dibandingkan timing-safe atas isi mentah; isi maksimal 256 KB; 415 untuk jenis lain; dedupe `unique_id` (replay tidak menimpa status lebih baru); karantina dibatasi 500 per jam; `redirect: "error"` pada klien Scalev dan Meta; galat disaring dari token; status integrasi hanya ada atau tidak; rute integrasi memakai toko dari sesi, butuh `settings.write` dan kode authenticator segar; tarik ulang dibatasi 10 per jam dan 90 hari, satu berjalan; order unik per toko dan `external_id`; ekspor CSV menolak rumus; CSP, frame, HSTS dan cookie `__Host-`; peran DB aplikasi tanpa DDL; WooWa butuh mode live, `WOOWA_SEND_ENABLED`, `CONNECTORS_ENABLED`, kunci dan saklar per alur, webhook masuknya 404 tanpa token kuat; awalan R2 dijaga; berkas env tidak masuk image; `npm audit --omit=dev` 0 temuan.
 
+## 3m. Audit jalur kirim WooWa sebelum pesan nyata (Agen BA, `agen/audit-woowa-kirim`, 30 Des 2026)
+
+Cakupan: adaptor, saklar, pengendali, worker, webhook masuk, broadcast, pengaturan, peran, jalan keluar. Basis `adf66eb` (nomor baris di kolom bukti mengacu ke commit itu). Diperiksa dari kode, tes lokal dan server tiruan loopback; **belum di server, belum dengan WooWa nyata, tanpa uji penetrasi**. Tidak ada temuan Critical.
+
+| ID | Temuan dan bukti | Tingkat | Status |
+|---|---|---|---|
+| R-67 | Live dengan kirim mati memakai perekam otoritatif (`index.ts:25`, `tick.ts:29`): "periksa status" dan rekonsiliasi menjawab "tidak ditemukan", pesan nyata `unknown` antre lagi dan terkirim dua kali saat kirim dibuka. | High | **Diperbaiki**: perekam live tidak otoritatif dan tidak bisa mencari; worker hanya merekonsiliasi transport otoritatif. |
+| R-68 | Blokir diperiksa pada `dest_key` saat antre (`pg.ts:371`, bisa `nophone:` atau nomor lama), kirim ke nomor terkini: nomor yang sudah STOP masih bisa menerima. | High | **Diperbaiki**: blokir dan frekuensi memeriksa kedua kunci; klaim menulis kunci nomor yang dituju. |
+| R-69 | STOP atau henti darurat yang datang sesudah klaim tidak dihormati selama cek nomor dan jeda 3-8 dtk (`notifapi.ts:134`, `controller.ts:65`). | Medium | **Diperbaiki**: keadaan dihitung ulang tepat sebelum POST kirim. Sisa: perubahan selama POST berlangsung. |
+| R-70 | STOP dari pengirim yang nomornya tidak terbaca (kontak tersimpan di ponsel) hanya dicatat `unrecognized` (`inbound.ts:115`); kirim jalan terus. | High | **Diperbaiki (gagal tertutup)**: bila kirim terbuka, semua pengiriman dihentikan sampai pemilik mencatat opt-out. **Sisa:** field pengirim payload nyata belum terbukti. |
+| R-71 | Nama dari checkout masuk pesan apa adanya (`templates.ts:74`): nama `bit.ly/x` menjadi tautan dari nomor bisnis (nomor tidak diverifikasi, R-65). | Medium | **Diperbaiki**: hanya kata berbentuk nama, selain itu "Kak". |
+| R-72 | Tautan broadcast boleh domain https apa pun (`broadcasts.ts:26`). | Medium | **Diperbaiki** untuk live: `WOOWA_LINK_HOSTS` diperiksa saat persetujuan dan saat klaim. Kosong = semua tautan ditolak. |
+| R-73 | Broadcast "Uji internal" mengirim sungguhan tanpa saklar per alur; nomor uji broadcast diisi pembuat draf (bisa CS) dan layar persetujuan hanya menampilkan jumlahnya (`broadcasts.ts:71`). Penerima tetap dibatasi kontak berizin; persetujuan butuh pemilik + MFA. Dengan kirim mati, pesannya ditandai "diterima" oleh perekam. | Low | **Terbuka**. Pemilik periksa nomor sebelum menyetujui. |
+| R-74 | Kuota harian dan jeda dihitung per toko dan per proses, kunci WooWa satu untuk semua (`pg.ts:414`): dua toko = kuota dua kali. Uji internal (proses web) punya jeda sendiri. | Low | **Terbuka**, selesaikan sebelum toko kedua mengirim (terkait R-24). |
+| R-75 | Opt-out manual oleh CS hanya berlaku di toko itu (`pg-outbound.ts:91`); STOP lewat webhook lintas toko. | Low | **Terbuka**, keputusan pemilik. |
+| R-76 | Status "sudah diuji" tidak gugur saat template atau versi alur berganti (`live-switch.ts:64`). Pesan produksi yang ditahan saat flag dimatikan lewat env akan keluar saat dinyalakan lagi. | Low | **Terbuka**, prosedur: matikan saklar sebelum ganti versi; sebelum menyalakan env lagi, henti darurat lalu Buka kembali dengan "antrean lama tidak dikirim". |
+| R-77 | Perekam di live menyimpan nomor dan isi pesan di memori tanpa batas (`recording.ts:51`). | Low | **Diperbaiki** (`keepLog: false`). |
+| R-78 | `docker-compose.batas-egress.yml` tidak memberi proksi ke `worker-woowa`: otomasi tidak bisa keluar, pesan menjadi `unknown`. | Medium | **Diperbaiki**: port proksi 3129 hanya `notifapi.com`. Daftar `app`, `worker`, `backup` tidak berubah, jadi **Uji internal** (proses web) butuh `EGRESS_HOSTS_TAMBAHAN=notifapi.com`. Pemisahan per port bukan isolasi antar kontainer. |
+| R-79 | Worker utama ikut menjalankan pekerjaan WooWa (`workers/index.ts:12`): dua pengirim dengan jeda dan pemutus terpisah. | Medium | **Diperbaiki**: dengan adaptor nyata hanya `worker-woowa` yang mengirim dan merekap harian. |
+| R-80 | "Batalkan sisa pekerjaan" alur dan "Arsipkan" tema tidak memblokir pesan yang sudah antre (`pipelines.ts:492`, `product-map.ts:413`). | Medium | **Diperbaiki**. |
+
+Terbukti sesuai harapan (kode dan tes): demo/test selalu perekam walau flag menyala; saklar dan uji kirim hanya pemilik (`settings.write` + MFA 10 menit) dan teraudit; setujui, jadwalkan, lanjutkan, buka kembali hanya pemilik + MFA; CS dan pengamat tidak bisa menyalakan alur atau menyetujui broadcast; jam kirim, jam tenang, kuota dan frekuensi ditegakkan di server; timeout = `unknown` tanpa kirim ulang buta; kunci tujuan + klaim mencegah dua worker mengirim ganda; token webhook waktu-konstan, body dibatasi 64 KB, SQL berparameter; `apiKey` payload tersamar; ack hanya menaikkan status pesan toko `WOOWA_WEBHOOK_STORE`; kunci tidak masuk log, respons atau audit.
+
+Tes: `woowa-audit-kirim.test.ts` (unit dan integrasi), `woowa-siap-kirim.test.ts` "R-80", `deploy-compose.test.ts`, ops `produksi.test.ts`.
+
+**Putusan: LAYAK DENGAN SYARAT** untuk uji internal 4a ([catatan/woowa-uji-4a.md](catatan/woowa-uji-4a.md)), ke nomor tim saja.
+
+Syarat uji internal:
+
+1. Produksi memuat branch ini (R-67 sampai R-80).
+2. Izin tertulis pemilik; risiko nomor utama diblokir WhatsApp diterima.
+3. Semua saklar alur tetap mati; antrean non-simulasi kosong (kueri di runbook).
+4. Bila batas-egress terpasang: `EGRESS_HOSTS_TAMBAHAN=notifapi.com` selama uji.
+
+Syarat tambahan sebelum kirim ke pelanggan (saklar alur atau broadcast Produksi):
+
+1. Uji 4a membuktikan bentuk respons kirim, ack, dan **nomor pengirim pada STOP dari kontak yang tersimpan** (R-70). Bila nomor tidak ada, setiap STOP semacam itu menghentikan semua kirim.
+2. `WOOWA_LINK_HOSTS` diisi domain milik sendiri.
+3. R-73 sampai R-76 diputuskan pemilik.
+
 ## 4. Syarat keamanan untuk paket staging (checklist untuk `deploy/`)
 
 - [x] Peran PostgreSQL: migrasi dan aplikasi dipisah; aplikasi bukan superuser; `ng_purge_runner` hanya ke peran worker; tidak ada `TRUNCATE` (bagian 3k, di berkas compose; periksa di server sesudah naik).

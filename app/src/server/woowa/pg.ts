@@ -11,10 +11,12 @@ import { audit } from "@/server/audit";
 import { CrmError, isUuid } from "@/server/crm/common";
 import { cancelContactTokens } from "@/server/crm/runtime";
 import { appendOutbox } from "@/server/db/outbox";
+import { getEnv } from "@/server/env";
 import { enqueue } from "@/server/db/jobs";
 import { maybeOne, rows, toSafeInt, withTx, type Queryable } from "@/server/db/tx";
 import { NAMA_PILIHAN } from "@/server/scalev/picker";
 import { decryptValue, encryptValue, phoneDestKey } from "./identity";
+import { linkAllowed } from "./locked";
 import type {
   Broadcast, ClaimedSend, DestScope, EventResult, MessageEventRow, MessageFilter, NewBroadcast, NewMessage, OutMessage, ProviderEvent, SegmentSpec, SenderState, StopResult, StorePolicy, WoowaStore,
 } from "./model";
@@ -355,7 +357,8 @@ export class PgWoowaStore implements WoowaStore {
       bind["offer.product_name"] = p?.name ?? "produk";
     }
     if (b) {
-      bind["offer.url"] = b.linkUrl;
+      // R-72: di live, tautan yang benar-benar keluar harus di domain yang diizinkan; selain itu pesan diblokir.
+      bind["offer.url"] = m.mode !== "simulation" && getEnv().mode === "live" && b.linkUrl && !linkAllowed(b.linkUrl) ? null : b.linkUrl;
       if (b.linkExpiresAt && b.linkExpiresAt.getTime() < now.getTime()) expired = true;
     } else if (target) bind["offer.url"] = sample(`https://toko.contoh.test/produk/${target.slice(0, 8)}`);
     return { bindings: bind, expired, e164 };
@@ -368,7 +371,9 @@ export class PgWoowaStore implements WoowaStore {
     const needsLink = tpl ? linkBindingsOf(tpl).length > 0 : false;
     const link = !needsLink || !tpl ? "na" : renderMessage(tpl, bindings).missingLink ? "missing" : expired ? "expired" : "ok";
     const consent = (await maybeOne<{ s: "granted" | "revoked" | "none" }>(c, "select ng_contact_consent($1, 'marketing') as s", [m.contactId]))?.s ?? "none";
-    const blocked = (await maybeOne<{ x: number }>(c, "select 1 as x from message_blocks where store_id = $1 and dest_key = $2", [this.storeId, m.destKey])) !== null;
+    // R-68: kunci saat antre bisa `nophone:` atau nomor lama; blokir dan batas frekuensi mengikuti nomor yang benar-benar dituju.
+    const destKeys = e164 ? [...new Set([m.destKey, phoneDestKey(e164)])] : [m.destKey];
+    const blocked = (await maybeOne<{ x: number }>(c, "select 1 as x from message_blocks where store_id = $1 and dest_key = any($2::text[])", [this.storeId, destKeys])) !== null;
     const p = m.purpose;
     let payment: OrderFact = "na";
     if ((p === "payment_reminder" || p === "post_purchase") && m.context.orderId) {
@@ -409,8 +414,8 @@ export class PgWoowaStore implements WoowaStore {
       eventReminders: kindOf(m.source, m.purpose) === "layanan" && m.templateKey === REMINDER_TEMPLATE && service.maxRemindersPerEvent !== null
         ? await count("and source_ref = $4 and template_key = $5", new Date(0), [m.sourceRef, REMINDER_TEMPLATE])
         : 0,
-      sentAuto24h: await count(`and dest_key = $4 and source <> 'broadcast'${service.skipDailyLimit ? ` and not ${SERVICE_SQL}` : ""}`, new Date(now.getTime() - 86_400_000), [m.destKey]),
-      sentPromo7d: await count(`and dest_key = $4 and purpose in ${MARKETING_SQL}`, new Date(now.getTime() - 7 * 86_400_000), [m.destKey]),
+      sentAuto24h: await count(`and dest_key = any($4::text[]) and source <> 'broadcast'${service.skipDailyLimit ? ` and not ${SERVICE_SQL}` : ""}`, new Date(now.getTime() - 86_400_000), [destKeys]),
+      sentPromo7d: await count(`and dest_key = any($4::text[]) and purpose in ${MARKETING_SQL}`, new Date(now.getTime() - 7 * 86_400_000), [destKeys]),
       sentToday: await count("", wibDayStart(now)),
     };
   }
@@ -433,7 +438,7 @@ export class PgWoowaStore implements WoowaStore {
       return null;
     }
     const attempt = m.attempts + 1;
-    await c.query("update messages set status = 'sending', attempts = $2, claimed_at = $3, hold_code = null, updated_at = $3 where id = $1", [id, attempt, now]);
+    await c.query("update messages set status = 'sending', attempts = $2, claimed_at = $3, hold_code = null, updated_at = $3, dest_key = $4 where id = $1", [id, attempt, now, phoneDestKey(e164)]);
     await c.query("insert into message_attempts (message_id, n, outcome, at) values ($1, $2, 'requested', $3)", [id, attempt, now]);
     return { attempt, to: e164, text: renderMessage(tpl, bindings).text, template: { key: m.templateKey, version: m.templateVersion }, idempotencyKey: m.dedupKey };
   }

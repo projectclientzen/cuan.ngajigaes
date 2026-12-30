@@ -72,14 +72,16 @@ if [ -n "$token" ]; then
 fi
 if [ "${#salah[@]}" = 0 ]; then echo "woowa: mode=$mode LULUS"; else GAGAL=1; echo "woowa: mode=$mode GAGAL ($(IFS=';'; echo "${salah[*]}"))"; fi
 
-# Kontainer proksi bisa tertinggal setelah `up` tanpa berkasnya, jadi periksa worker benar-benar lewat proksi.
+# Kontainer proksi bisa tertinggal setelah `up` tanpa berkasnya, jadi periksa kedua worker benar-benar lewat proksi.
 if [ "$ada" != ya ]; then
   echo "egress: status batas-egress tidak terbaca GAGAL"; GAGAL=1
 elif [ -z "$proksi" ]; then
   echo "egress: batas-egress tidak terpasang"
 else
   vonis test "$("${DC[@]}" exec -T worker printenv HTTPS_PROXY </dev/null 2>/dev/null)" = "http://proksi-keluar:3128"
-  echo "egress: batas-egress terpasang, worker lewat proksi $VONIS"
+  w="$VONIS"
+  vonis test "$("${DC[@]}" exec -T worker-woowa printenv HTTPS_PROXY </dev/null 2>/dev/null)" = "http://proksi-keluar:3129"
+  echo "egress: batas-egress terpasang, worker lewat proksi $w, worker-woowa lewat proksi $VONIS"
 fi
 
 # Sekaligus membuat web membuka koneksi database untuk butir 17.

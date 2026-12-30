@@ -133,6 +133,9 @@ export class NotifapiTransport implements WoowaTransport {
     if ((await this.checkNumber(req.to)) === "not_registered") return { kind: "rejected", retryable: false, code: "NOT_ON_WHATSAPP" };
     const wait = gate().lastSend + this.gapMs() - Date.now();
     if (wait > 0) await sleep(wait);
+    // R-69: cek nomor dan jeda bisa puluhan detik; STOP atau henti darurat bisa datang sementara itu.
+    // Cek yang gagal dianggap "tidak boleh": belum ada yang terkirim, jadi aman diantrekan lagi.
+    if (req.stillAllowed && !(await req.stillAllowed().catch(() => false))) throw new WoowaLockedError("Dibatalkan tepat sebelum kirim: aturan kirim berubah.");
     gate().lastSend = Date.now();
     const phone_no = req.to.replace(/\D/g, "");
     const r = await this.call("async_send_message", { phone_no, message: req.text }, false);

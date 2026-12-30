@@ -5,11 +5,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { isStopKeyword, normalizePhoneId } from "@/domain/woowa/phone";
 import { crmNow } from "@/server/crm/common";
-import { weakSecretReason } from "@/server/env";
+import { getEnv, weakSecretReason } from "@/server/env";
 import { recordReply } from "@/server/crm/product-map";
 import { maybeOne, rows, withTx } from "@/server/db/tx";
 import { decryptValue } from "./identity";
-import { syncBroadcast } from "./controller";
+import { woowaSendUnlocked } from "./locked";
+import { autoStop, syncBroadcast } from "./controller";
 import { maskShape, parseAck, parseInbound } from "./parse";
 import { PgWoowaStore } from "./pg";
 
@@ -93,7 +94,14 @@ async function applyAck(pool: Pool, payload: unknown, storeCode: string | undefi
   return `pesan:${field(m.provider_ref)}`;
 }
 
-export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Record<string, string | undefined> = process.env): Promise<InboundResult> {
+const BLIND_STOP_REASON = "Otomatis: ada balasan STOP tanpa nomor pengirim. Cari di WhatsApp, catat opt-out kontaknya, lalu Buka kembali.";
+
+export async function receiveWoowaWebhook(
+  pool: Pool,
+  rawBody: Buffer,
+  env: Record<string, string | undefined> = process.env,
+  sendUnlocked: () => boolean = () => woowaSendUnlocked(getEnv()),
+): Promise<InboundResult> {
   let payload: unknown;
   try {
     payload = JSON.parse(rawBody.toString("utf8"));
@@ -105,12 +113,21 @@ export async function receiveWoowaWebhook(pool: Pool, rawBody: Buffer, env: Reco
   // balasan yang sama persis di hari lain.
   const basis = m.msgId ? `${m.phone}\n${m.msgId}\n${m.text}` : rawBody.toString("utf8");
   const key = `${digest(basis).toString("hex").slice(0, 40)}:${new Date().toISOString().slice(0, 10)}`;
-  const stop = !m.ignore && m.phone !== null && isStopKeyword(m.text);
+  const stopText = !m.ignore && isStopKeyword(m.text);
+  const stop = stopText && m.phone !== null;
   // STOP tidak pernah dilewati oleh cek ulangan: penghentiannya sudah idempoten sendiri (kunci bukti per toko).
   if (!stop && (await maybeOne(pool, "select 1 as x from woowa_inbound where event_key = $1", [key]))) return { status: 200, body: { status: "duplikat" } };
 
   // Pemrosesan di bawah idempoten (kunci unik per toko), jadi event baru dicatat SETELAH berhasil: gagal = penyedia boleh mengulang.
   let outcome: InboundOutcome = m.ack ? "ack" : m.ignore ? "ignored" : m.phone ? "unknown_number" : "unrecognized";
+  // R-70: nomor pengirim tidak terbaca (mis. kontak tersimpan di ponsel), jadi tidak bisa diblokir. Selama kirim nyata
+  // terbuka, semua pengiriman dihentikan sampai pemilik mencatat opt-out itu.
+  if (stopText && !m.phone && sendUnlocked()) {
+    for (const s of await rows<{ id: string }>(pool, "select id from stores where status = 'active'")) {
+      const now = await crmNow(s.id, pool);
+      await autoStop(new PgWoowaStore(pool, s.id, () => now), BLIND_STOP_REASON, now);
+    }
+  }
   const matched = m.ack ? await applyAck(pool, payload, env.WOOWA_WEBHOOK_STORE?.trim()) : null;
   if (!m.ignore && m.phone) {
     // Satu token = satu toko (R-24): balasan hanya dicatat di toko itu. STOP tetap berlaku di semua toko.

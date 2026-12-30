@@ -10,9 +10,9 @@ import type { AuthContext } from "@/server/auth";
 import { isRestricted, UNRESTRICTED } from "@/server/auth-grants";
 import { maskPhone } from "@/domain/woowa/phone";
 import { CrmError } from "@/server/crm/common";
-import { activatePipeline, createPipeline } from "@/server/crm/pipelines";
+import { activatePipeline, cancelPipeline, createPipeline } from "@/server/crm/pipelines";
 import { requestDataChange } from "@/server/privacy/erase";
-import { activateMap, createTheme, listMaps, saveMapDraft } from "@/server/crm/product-map";
+import { activateMap, archiveMap, createTheme, listMaps, saveMapDraft } from "@/server/crm/product-map";
 import { runTick } from "@/server/crm/runtime";
 import { closePool } from "@/server/db/pool";
 import { withTx } from "@/server/db/tx";
@@ -302,6 +302,21 @@ describe("B9 saklar kirim nyata", () => {
     const key = (await q1<{ dedup_key: string }>("select dedup_key from messages where contact_id = $1 and source = 'peta'", [c])).dedup_key;
     expect(recordingTransport().sends.map((x) => x.request.idempotencyKey)).not.toContain(key);
     await setSwitch(deps(), ownerId, { flow_key: `theme:${themeId}`, on: false });
+  });
+});
+
+describe("R-80: batalkan alur dan arsipkan tema", () => {
+  it("pesan yang sudah antre ikut diblokir", async () => {
+    const c = await contact();
+    await paidOrder(c, at(20, "19:00"));
+    await runUntilOffer(c, 20, "19:05");
+    const queued = async () => (await messagesOf(c)).filter((m) => m.status === "queued").map((m) => m.source);
+    expect(new Set(await queued())).toEqual(new Set(["flow", "peta"]));
+    await archiveMap(owner, themeId, "uji");
+    expect(new Set(await queued())).toEqual(new Set(["flow"]));
+    await cancelPipeline(owner, pipelineId, "uji");
+    expect(await queued()).toEqual([]);
+    expect((await messagesOf(c)).filter((m) => m.status === "blocked").map((m) => m.block_code)).toEqual(expect.arrayContaining(["OFFER_CLOSED", "PIPELINE_CANCELLED"]));
   });
 });
 
