@@ -30,7 +30,7 @@ import { useApi } from "@/features/api";
 import { ExportButton } from "@/features/ExportButton";
 import { PeriodFilter } from "@/features/PeriodFilter";
 import { qs, readPeriod } from "@/features/period";
-import { TargetDialog } from "@/features/target/TargetDialog";
+import { TargetDialog, monthLabel } from "@/features/target/TargetDialog";
 import { Forbidden, LoadError, MetaBanner } from "@/features/ui";
 import styles from "./ringkasan.module.css";
 
@@ -236,7 +236,7 @@ function Body({ data, from, to, roleCan, reload }: { data: OverviewResponse | nu
         {t ? (
           <>
             <GoalCard
-              monthLabel="Desember"
+              monthLabel={monthLabel(t.month)}
               goal={Number(t.goal)}
               actual={t.actual === null ? null : Number(t.actual)}
               basisLabel={t.basis === "gross_profit" ? "gross profit" : undefined}

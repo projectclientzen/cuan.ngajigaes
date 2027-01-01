@@ -17,7 +17,7 @@ export function TargetView() {
   const { data, error, reload } = useApi<TargetResponse>("/api/v1/targets", { revalidateOn: ["target", "order", "payment", "refund", "ad", "source"] });
   const [open, setOpen] = useState(false);
   const t = data?.target;
-  const month = t ? monthLabel(t.month) : "Desember";
+  const month = t ? monthLabel(t.month) : "";
   const gap = t ? Number(t.gap) : 0;
   const isGross = t?.basis === "gross_profit";
   const money = (v: string | null) => (v === null ? "Belum tersedia" : rp(Number(v)));
