@@ -1,4 +1,4 @@
-import { defaultPeriod, liveToday } from "@/domain/metrics";
+import { dataWindow, dateToDay, defaultPeriod, liveToday, MAX_RANGE_DAYS } from "@/domain/metrics";
 
 export interface Preset {
   label: string;
@@ -15,9 +15,12 @@ const DEMO_PRESETS: readonly Preset[] = [
 export function presets(): readonly Preset[] {
   const today = liveToday();
   if (!today) return DEMO_PRESETS;
+  const lastMonthEnd = addDaysIso(`${today.slice(0, 7)}-01`, -1);
   return [
     { label: "Bulan ini", ...defaultPeriod() },
     { label: "7 hari terakhir", from: addDaysIso(today, -6), to: today },
+    { label: "30 hari terakhir", from: addDaysIso(today, -29), to: today },
+    { label: "Bulan lalu", from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd },
     { label: "Hari ini", from: today, to: today },
   ];
 }
@@ -30,7 +33,7 @@ const part = (iso: string) => {
   return { y, m, d };
 };
 
-/** "1 – 15 Des 2026", "15 Des 2026", atau "28 Nov – 3 Des 2026". */
+/** "1 – 15 Des 2026", "15 Des 2026", "28 Nov – 3 Des 2026", atau "28 Des 2026 – 3 Jan 2027". */
 export function periodLabel(from: string, to: string): string {
   const hit = presets().find((p) => p.from === from && p.to === to);
   if (hit) return hit.label;
@@ -38,7 +41,18 @@ export function periodLabel(from: string, to: string): string {
   const b = part(to);
   if (from === to) return `${a.d} ${MONTHS[a.m - 1]} ${a.y}`;
   if (a.y === b.y && a.m === b.m) return `${a.d} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
-  return `${a.d} ${MONTHS[a.m - 1]} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
+  return `${a.d} ${MONTHS[a.m - 1]}${a.y === b.y ? "" : ` ${a.y}`} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
+}
+
+/** Pesan galat rentang pilihan sendiri; null bila sah. Batasnya sama dengan resolvePeriod di server. */
+export function rangeError(from: string, to: string): string | null {
+  if (!ISO.test(from) || !ISO.test(to)) return "Isi tanggal Dari dan Sampai.";
+  if (from > to) return "Tanggal Dari tidak boleh setelah tanggal Sampai.";
+  const { first, last } = dataWindow();
+  if (to > last) return liveToday() ? `Tanggal tidak boleh melewati hari ini (${longDateLabel(last)}).` : `Data hanya sampai ${longDateLabel(last)}.`;
+  if (from < first) return `Data tersedia mulai ${longDateLabel(first)}.`;
+  if (dateToDay(to) - dateToDay(from) + 1 > MAX_RANGE_DAYS) return `Rentang paling panjang ${MAX_RANGE_DAYS} hari.`;
+  return null;
 }
 
 /** Periode dari URL; tidak valid → defaultPeriod(). */

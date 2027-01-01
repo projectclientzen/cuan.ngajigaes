@@ -23,6 +23,9 @@ export function liveToday(): IsoDate | null {
   return process.env.APP_MODE === "live" ? wibDate(new Date()) : null;
 }
 
+/** Panjang rentang periode paling banyak (hari, inklusif). Ditegakkan server dan dialog "Pilih periode". */
+export const MAX_RANGE_DAYS = 366;
+
 /** Hari yang boleh diminta. */
 export function dataWindow(): { first: IsoDate; last: IsoDate } & DayRange {
   const today = liveToday();
@@ -120,7 +123,7 @@ export function resolvePeriod(
   from: string,
   to: string,
   compare: CompareMode = "previous",
-): { ok: true; value: ResolvedPeriod } | { ok: false; message: string } {
+): { ok: true; value: ResolvedPeriod } | { ok: false; message: string; tooLong?: boolean } {
   if (!isIsoDate(from) || !isIsoDate(to)) return { ok: false, message: "Tanggal harus berformat YYYY-MM-DD yang valid." };
   const range = { from: dateToDay(from), to: dateToDay(to) };
   if (range.from > range.to) return { ok: false, message: "Tanggal awal tidak boleh setelah tanggal akhir." };
@@ -129,6 +132,7 @@ export function resolvePeriod(
     return { ok: false, message: `Periode harus berada dalam ${w.first} sampai ${w.last}.` };
   }
   const n = rangeDays(range);
+  if (n > MAX_RANGE_DAYS) return { ok: false, message: `Rentang periode paling panjang ${MAX_RANGE_DAYS} hari.`, tooLong: true };
   const previous = compare === "previous" ? { from: range.from - n, to: range.from - 1 } : null;
   return { ok: true, value: { from, to, range, compare, previous } };
 }
