@@ -2,3 +2,12 @@
 .opt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:46px;padding:0 14px;border:1px solid #dbe4df;border-radius:10px;background:#fff;font-weight:600;font-size:14px}
 .opt:hover{background:#f0f6f3;border-color:#bfcfc9}
 .on{background:#e2f3ed;border-color:#9fd1c1;color:#00634f}
+.custom{margin-top:8px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 4px}
+.form[hidden]{display:none}
+.field{display:grid;gap:5px;min-width:0;font-weight:600;font-size:13px}
+.field input{width:100%;min-width:0;min-height:46px;padding:0 12px;border:1px solid #bfcfc9;border-radius:10px;background:#fff;color:inherit;font:inherit;font-size:16px}
+.field input[aria-invalid]{border-color:#b42318}
+.error{grid-column:1/-1;margin:0;color:#b42318;font-size:13px;font-weight:600}
+.apply{grid-column:1/-1;min-height:46px}
+@media(max-width:479px){.form{grid-template-columns:1fr}}

@@ -27,7 +27,8 @@ export function parsePeriod(input: Record<string, unknown>): Parsed<ResolvedPeri
   const r = periodSchema.safeParse(input);
   if (!r.success) return { ok: false, response: unprocessable(zodMessage(r.error)) };
   const p = resolvePeriod(r.data.from, r.data.to, r.data.compare);
-  return p.ok ? { ok: true, value: p.value } : { ok: false, response: unprocessable(p.message, "INVALID_RANGE") };
+  if (p.ok) return { ok: true, value: p.value };
+  return { ok: false, response: p.tooLong ? errorJson(400, "RANGE_TOO_LONG", p.message) : unprocessable(p.message, "INVALID_RANGE") };
 }
 
 /** Baca dan validasi body JSON. */

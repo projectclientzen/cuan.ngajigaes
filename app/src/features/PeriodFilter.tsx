@@ -2,7 +2,8 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DateFilter } from "@/components/ui";
-import { presets, qs, readPeriod } from "./period";
+import { dataWindow } from "@/domain/metrics";
+import { periodLabel, presets, qs, rangeError, readPeriod } from "./period";
 
 /** Filter periode yang menulis from/to ke URL dan mereset halaman. */
 export function PeriodFilter() {
@@ -14,6 +15,8 @@ export function PeriodFilter() {
     <DateFilter
       options={presets()}
       value={value}
+      label={periodLabel(value.from, value.to)}
+      custom={{ min: dataWindow().first, max: dataWindow().last, validate: rangeError }}
       onChange={(o) => {
         const next: Record<string, string> = {};
         sp.forEach((v, k) => {

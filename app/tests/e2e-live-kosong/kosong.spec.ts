@@ -139,6 +139,8 @@ test("produksi kosong: semua halaman tampil tanpa galat, lalu angka dari tabel t
     for (const angka of [/Omzet lunas\s+Rp150\.000/, /Belanja iklan\s+Rp50\.000/, /Gross profit\s+Rp100\.000/, /Rp25\.000\.000/]) {
       await expect(ringkasan).toContainText(angka, { useInnerText: true });
     }
+    // Judul kartu mengikuti bulan WIB berjalan (dulu tertulis mati "Desember").
+    await expect(page.getByRole("heading", { name: `Target ${new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "Asia/Jakarta" }).format(new Date())}` })).toBeVisible();
     await expect(page.getByText("Belum ada data. Hubungkan Scalev")).toHaveCount(0);
     await expect(ringkasan).toContainText("Kurang Rp24.850.000", { useInnerText: true }); // Rp25.000.000 − omzet Rp150.000
     await expect(ringkasan).not.toContainText("/ hari");
